@@ -154,10 +154,13 @@ func _build() -> void:
 	lash_material.set_shader_parameter(&"is_lash", true)
 	var brow_material := ShaderMaterial.new()
 	brow_material.shader = face_hair
-	for part: Array in [["eyes.glb", _material_of("res://shaders/human_eye.gdshader")], ["brows.glb", brow_material], ["lashes.glb", lash_material]]:
-		var piece: MeshInstance3D = _take_mesh(base + String(part[0]), part[1])
+	for part: Array in [["eyes", _material_of("res://shaders/human_eye.gdshader")]]:
+		var piece := MeshInstance3D.new()
+		piece.mesh = HumanEyes.build_for(_gender)
+		piece.material_override = part[1]
 		_accessories.append(piece)
 		HumanRig.attach_rigid(piece, _skeleton, &"mixamorig_Head")
+	_add_generated_face_hair(face_hair)
 	var style: Dictionary = HumanHair.default_params_for(_gender)
 	style.merge({"side_trim": 0.55, "length": 0.07, "fringe": 0.35, "gravity": 0.7, "parting": 0.2}, true)
 	var hair := MeshInstance3D.new()
@@ -286,6 +289,59 @@ func _material_of(shader_path: String) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = load(shader_path)
 	return material
+
+
+# Brows and lashes grown by HumanBrows on this body (task 105), rigid on the head bone like the eyes; the hairs carry the shape blend shapes.
+func _add_generated_face_hair(face_hair: Shader) -> void:
+	var eyes_mesh: MeshInstance3D = _accessories[_accessories.size() - 1] as MeshInstance3D   # the eyes: the last piece added before this
+	if eyes_mesh == null:
+		return
+	var plus := Vector3.ZERO
+	var minus := Vector3.ZERO
+	var n_plus := 0
+	var n_minus := 0
+	for p: Vector3 in (eyes_mesh.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		if p.x > 0.0:
+			plus += p
+			n_plus += 1
+		else:
+			minus += p
+			n_minus += 1
+	var eyes := PackedVector3Array([plus / maxf(n_plus, 1.0), minus / maxf(n_minus, 1.0)])
+	var body: HumanHairBody = HumanHair.prepare(_mesh.mesh as ArrayMesh)
+	var brow_params: Dictionary = HumanBrows.default_params_for(_gender)
+	brow_params["eyes"] = eyes
+	brow_params["style"] = "thick_arched"
+	var lash_params: Dictionary = {"eyes": eyes, "seed": 1}
+	var file := FileAccess.open("res://assets/models/humans/%s_lash_rows.json" % _gender.to_lower(), FileAccess.READ)
+	if file != null:
+		var data: Dictionary = JSON.parse_string(file.get_as_text())
+		var rows_plus: Array = []
+		var rows_minus: Array = []
+		for row: Array in data["rows"]:
+			var points := PackedVector3Array()
+			var mirrored := PackedVector3Array()
+			for q: Array in row:
+				points.append(Vector3(q[0], q[1], q[2]))
+				mirrored.append(Vector3(-float(q[0]), q[1], q[2]))
+			rows_plus.append(HumanBrows.bind_points(body, points))
+			rows_minus.append(HumanBrows.bind_points(body, mirrored))
+		lash_params["rows_plus"] = rows_plus
+		lash_params["rows_minus"] = rows_minus
+	var parts: Array = [[HumanBrows.build_arrays(body, brow_params), false], [HumanBrows.build_lashes(body, lash_params), true]]
+	for part: Array in parts:
+		var built: Dictionary = part[0]
+		if not built.has("arrays"):
+			continue
+		var material := ShaderMaterial.new()
+		material.shader = face_hair
+		if part[1]:
+			material.set_shader_parameter(&"is_lash", true)
+		var piece := MeshInstance3D.new()
+		piece.mesh = HumanHair.make_mesh(built)
+		piece.material_override = material
+		_accessories.append(piece)
+		HumanRig.attach_rigid(piece, _skeleton, &"mixamorig_Head")
 
 
 # The mesh instance of a glb, taken out of its scene (the glb of an accessory carries a copy of the skeleton we do not want).

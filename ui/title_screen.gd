@@ -5,6 +5,9 @@ extends Control
 ## last choice instead of blank.
 
 const CHARACTER_CREATOR_SCENE := "res://ui/character_creator.tscn"
+## The parametric human editor: New Game > editor > "Save and continue" > the planet lab (task 106)
+const HUMAN_EDITOR_SCENE := "res://tests/manual/humans/human_body_lab.tscn"
+const EDITOR_FLOW_META := &"character_editor_flow"
 
 @onready var new_game_button: Button = $Panel/Margin/VBox/NewGameButton
 @onready var quit_button: Button = $Panel/Margin/VBox/QuitButton
@@ -16,7 +19,8 @@ func _ready() -> void:
 
 
 func _on_new_game_pressed() -> void:
-	get_tree().change_scene_to_file(CHARACTER_CREATOR_SCENE)
+	Engine.set_meta(EDITOR_FLOW_META, true)
+	get_tree().change_scene_to_file(HUMAN_EDITOR_SCENE)
 
 
 func _on_quit_pressed() -> void:

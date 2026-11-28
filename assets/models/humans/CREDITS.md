@@ -1,6 +1,6 @@
 # Credits for assets in this folder
 
-- `male_brows_mf.glb`, `female_brows_mf.glb`, `male_lashes_mf.glb`, `female_lashes_mf.glb`: the LAYOUT of the hairs (root positions, direction, length) comes from the
+- (removed, generated now) `male_brows_mf.glb`, `female_brows_mf.glb`, `male_lashes_mf.glb`, `female_lashes_mf.glb`: the LAYOUT of the hairs (root positions, direction, length) comes from the
   MakeHuman community asset packs "Eyebrows 01" (`mindfront_eyebrows_11`) and "Eyelashes 01" (`mindfront_eyelashes_01`) by **Mindfront (Sweden)**, licence **CC0** (stated in each item's
   `.mhclo` header: "license CC0"; source https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html and .../eyelashes01.html). CC0 needs no credit; it is given anyway.
   The geometry in these files is rebuilt by our own script `tools/blender/fit_mindfront.py` (fitted to our bodies, own strip width, own shape-key binding).

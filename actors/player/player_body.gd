@@ -307,7 +307,10 @@ var _foot_ik_pelvis_rate := 0.25
 ## Instantiates character_scene and finds its Skeleton3D/AnimationPlayer/mesh generically - mesh
 ## is "the first MeshInstance3D found", matching MotusMan's own single-mesh shape today.
 func _setup_character_scene() -> void:
-	character = character_scene.instantiate() as Node3D
+	# a character built in code (the editor's saved human, HumanAvatar, task 106) instead of a scene file
+	_character_is_avatar = _avatar != null
+	character = _avatar if _avatar != null else character_scene.instantiate() as Node3D
+	_avatar = null
 	character.name = &"Character"
 	add_child(character)
 	skeleton = character.find_child("Skeleton3D", true, false) as Skeleton3D
@@ -320,8 +323,13 @@ func _setup_character_scene() -> void:
 	anim_player.root_node = anim_player.get_path_to(skeleton.get_parent())
 	var meshes := character.find_children("*", "MeshInstance3D", true, false)
 	mesh = meshes[0] as MeshInstance3D if not meshes.is_empty() else null
-	_target_humanoid_map = _detect_target_humanoid_map(skeleton, character_scene.resource_path)
+	_target_humanoid_map = _detect_target_humanoid_map(skeleton, "" if _character_is_avatar else character_scene.resource_path)
 	_retarget_config = HumanoidRetargeter.build_bone_map_config(BONE_MAP, _target_humanoid_map)
+
+## A prebuilt character node to adopt in the next _setup_character_scene() (HumanAvatar.build); consumed there.
+var _avatar: Node3D = null
+## True while the character is a built one (no catalog entry: no stored cosmetics, no catalog humanoid map).
+var _character_is_avatar := false
 
 func _ready() -> void:
 	_apply_stored_profile_character()
@@ -330,6 +338,12 @@ func _ready() -> void:
 
 ## Spawns as the Creator's chosen catalog character (ui/character_creator.gd via PlayerProfile).
 func _apply_stored_profile_character() -> void:
+	if PlayerProfile.human_character != "":
+		# the character saved by the parametric human editor (task 106)
+		_avatar = HumanAvatar.build_saved(PlayerProfile.human_character)
+		if _avatar != null:
+			return
+		push_warning("PlayerBody: the saved character '%s' could not be loaded; the default character instead" % PlayerProfile.human_character)
 	if not PlayerProfile.has_profile:
 		return
 	var model_path: String = _stored_profile_info().get("model_path", "")
@@ -344,6 +358,8 @@ var _cosmetic_attachments: Dictionary = {}
 
 ## Applies the Creator's cosmetic choices if character_scene matches the stored kind_id.
 func _apply_stored_profile_cosmetics() -> void:
+	if _character_is_avatar:
+		return
 	var info := _stored_profile_info()
 	if String(info.get("model_path", "")) != character_scene.resource_path:
 		return
@@ -417,7 +433,7 @@ func _build_character_visuals() -> void:
 	_apply_stored_profile_cosmetics()
 ## Swaps the live player's visible skin at runtime. Rebuilds the character
 ## subtree, restores equipped/held attachments, and updates modifiers.
-func swap_character(new_character_scene: PackedScene) -> void:
+func swap_character(new_character_scene: PackedScene, new_avatar: Node3D = null) -> void:
 	var previous_torch_visible := is_instance_valid(_flashlight_model) and _flashlight_model.visible
 	var previous_item := _equipped_item
 	if character != null:
@@ -436,6 +452,7 @@ func swap_character(new_character_scene: PackedScene) -> void:
 	_equipped_model = null
 	_cosmetic_attachments = {}
 	character_scene = new_character_scene
+	_avatar = new_avatar
 	_setup_character_scene()
 	_build_character_visuals()
 	set_equipped_item(previous_item)
@@ -881,8 +898,8 @@ func _clip_strides(clip: String) -> int:
 ## included) import with either a real texture or an intentional flat
 ## preview color (Mixamo's "Beta" material), and should be left alone.
 func _apply_skin_texture_fallback() -> void:
-	if mesh == null:
-		return
+	if mesh == null or _character_is_avatar:
+		return   # (a built character keeps its own skin: character_scene still names the default model, whose texture does not fit its UVs)
 	var existing := mesh.get_active_material(0) as BaseMaterial3D
 	if existing != null and existing.albedo_texture != null:
 		return

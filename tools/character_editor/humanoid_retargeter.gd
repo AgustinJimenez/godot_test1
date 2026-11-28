@@ -19,6 +19,9 @@ extends RefCounted
 ## or target rig of its own.
 
 const RETARGET_SAMPLE_HZ := 30.0
+## An arm whose rest direction (shoulder to hand) differs from the source's by more than this (rad, about 20 degrees) always gets the arm matching,
+## even for a clip retargeted without it: a T-pose clip lowers the arms 90 degrees from the horizontal, which on an A-pose body swings them past the body (crossed).
+const ARM_REST_GAP := 0.35
 
 
 ## - bone_map: source bone name -> target bone name, covering every bone
@@ -193,6 +196,8 @@ static func retarget_clip(src_skeleton: Skeleton3D, src_animation: Animation,
 	var arm_position_scale := (
 			_skeleton_height(target_skeleton, config.hips_target, config.head_target)
 			/ maxf(_skeleton_height(src_skeleton, config.hips_source, config.head_source), 0.0001))
+	var arm_rest_differs := _arm_rest_differs(src_skeleton, target_skeleton, config)
+	var arm_config := _with_source_forearms(src_skeleton, config) if arm_rest_differs else config
 	var sample_count := int(ceil(src_animation.length * RETARGET_SAMPLE_HZ)) + 1
 	var foot_pins: Array = [Vector3.ZERO, Vector3.ZERO]
 	var foot_pinned: Array = [false, false]
@@ -240,9 +245,9 @@ static func retarget_clip(src_skeleton: Skeleton3D, src_animation: Animation,
 				anim.track_insert_key(out_rot_track[target_name], time, local.basis.get_rotation_quaternion())
 			if target_name == config.hips_target and out_pos_track >= 0:
 				anim.track_insert_key(out_pos_track, time, local.origin)
-		if match_arm_positions:
+		if match_arm_positions or arm_rest_differs:
 			_match_arm_skeleton_positions(anim, src_skeleton, target_skeleton, target_global,
-					out_rot_track, source_to_target_facing, arm_position_scale, config)
+					out_rot_track, source_to_target_facing, arm_position_scale, arm_config)
 		# hip_axis: [source left hip, source right hip, target left upleg, target right upleg]. The facing difference is then
 		# measured from those two axes on this frame (the rest poses of a GVHMR clip carry the first frame's turn), and the
 		# hips' travel is turned by the same yaw so the character moves the way its body is facing.
@@ -289,6 +294,47 @@ static func retarget_clip(src_skeleton: Skeleton3D, src_animation: Animation,
 			_lock_planted_feet(anim, target_skeleton, target_global, out_rot_track, foot_lock, time,
 					foot_pins, foot_pinned, foot_floor_y)
 	return anim
+
+
+## The config with every arm chain's "source_forearm" filled in (the parent of the source hand) where it is missing: the action-clip configs leave it out, which
+## switches the arm matching off, and the matching is what a clip needs on a body whose arms rest in another pose.
+static func _with_source_forearms(src_skeleton: Skeleton3D, config: BoneMapConfig) -> BoneMapConfig:
+	var copy := BoneMapConfig.new()
+	copy.bone_map = config.bone_map
+	copy.hips_source = config.hips_source
+	copy.hips_target = config.hips_target
+	copy.head_source = config.head_source
+	copy.head_target = config.head_target
+	copy.shoulder_l_source = config.shoulder_l_source
+	copy.shoulder_l_target = config.shoulder_l_target
+	copy.shoulder_r_source = config.shoulder_r_source
+	copy.shoulder_r_target = config.shoulder_r_target
+	for chain: Dictionary in config.arm_chains:
+		var filled := chain.duplicate()
+		if not filled.has("source_forearm"):
+			var hand := src_skeleton.find_bone(StringName(chain["source_hand"]))
+			var parent := src_skeleton.get_bone_parent(hand) if hand >= 0 else -1
+			if parent >= 0:
+				filled["source_forearm"] = String(src_skeleton.get_bone_name(parent))
+		copy.arm_chains.append(filled)
+	return copy
+
+
+## True when an arm's rest direction (shoulder to hand, in the skeleton's own space) differs between the two rigs by more than ARM_REST_GAP.
+static func _arm_rest_differs(src_skeleton: Skeleton3D, target_skeleton: Skeleton3D, config: BoneMapConfig) -> bool:
+	for chain: Dictionary in config.arm_chains:
+		var side_left: bool = String(chain["target_shoulder"]).contains("Left")
+		var src_shoulder := src_skeleton.find_bone(config.shoulder_l_source if side_left else config.shoulder_r_source)
+		var src_hand := src_skeleton.find_bone(StringName(chain["source_hand"]))
+		var target_shoulder := target_skeleton.find_bone(StringName(chain["target_shoulder"]))
+		var target_hand := target_skeleton.find_bone(StringName(chain["target_hand"]))
+		if src_shoulder < 0 or src_hand < 0 or target_shoulder < 0 or target_hand < 0:
+			continue
+		var src_dir := (src_skeleton.get_bone_global_rest(src_hand).origin - src_skeleton.get_bone_global_rest(src_shoulder).origin).normalized()
+		var target_dir := (target_skeleton.get_bone_global_rest(target_hand).origin - target_skeleton.get_bone_global_rest(target_shoulder).origin).normalized()
+		if src_dir.angle_to(target_dir) > ARM_REST_GAP:
+			return true
+	return false
 
 
 ## Retargets a clip meant to be layered as an ADDITIVE (delta-from-rest-pose)

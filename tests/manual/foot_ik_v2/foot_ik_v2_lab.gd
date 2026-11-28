@@ -191,9 +191,45 @@ var _worst_step_spot := ""
 ## the walk the player actually sees (found by recording the suite in a window: the left leg shook there and every headless check passed).
 func _enter_tree() -> void:
 	PlayerTempWalk.use_in_headless = "--temp-walk" in SESSION.user_args()
+	_use_parametric_human()
+
+
+## Run by hand (no check flag), the player is the parametric human the game uses (task 106): the character saved by the editor (the profile's, else the first one
+## in user://characters, else the editor's default male), so the foot IK is tuned on that rig. The checks keep the stock character (their numbers were measured on it);
+## `--stock-character` keeps it by hand too. The player is built in its own _ready, after this.
+func _use_parametric_human() -> void:
+	var args: PackedStringArray = SESSION.user_args()
+	if "--stock-character" in args:
+		return
+	for arg: String in args:
+		if arg.contains("check"):
+			return
+	var saved: String = PlayerProfile.human_character
+	if saved.is_empty():
+		var names: PackedStringArray = CharacterStore.list_characters("user://characters")
+		saved = names[0] if not names.is_empty() else ""
+	if not saved.is_empty():
+		_profile_character_before = PlayerProfile.human_character
+		PlayerProfile.human_character = saved # (the variable only: nothing is written to the profile file)
+		_restore_profile_character = true
+		return
+	var body: Node = find_child("Player", true, false)
+	var player_body: Node = body.find_child("PlayerBody", true, false) if body != null else null
+	if player_body == null and body != null and body.get_script() != null and "_avatar" in body:
+		player_body = body
+	if player_body != null and "_avatar" in player_body:
+		player_body._avatar = HumanAvatar.build({"gender": "male"})
+
+
+## The comparison row's ~20 players are stock dummies (each avatar costs about 8 s to build): only the lab's own Player is the parametric human. Its _ready has run
+## by the time the lab's does, so the profile's character is put back here, before the row spawns its players.
+var _restore_profile_character := false
+var _profile_character_before := ""
 
 
 func _ready() -> void:
+	if _restore_profile_character:
+		PlayerProfile.human_character = _profile_character_before
 	_build_terrain()
 	Engine.physics_ticks_per_second = 60
 	for arg: String in SESSION.user_args(): # physics tick rate other than the project's 60 (AGENT_TASKS/098: the "60" in the rates)
@@ -781,8 +817,8 @@ func _body_fields() -> Dictionary:
 		out["hips_local_pose"] = _v3(player.skeleton.get_bone_pose(hips_bone).origin)
 		out["hips_rest"] = _v3(player.skeleton.get_bone_rest(hips_bone).origin)
 		out["hips_global_pose_now"] = _v3(player.skeleton.get_bone_global_pose(hips_bone).origin)
-		out["hips_parent"] = String(player.skeleton.get_bone_name(
-				player.skeleton.get_bone_parent(hips_bone)))
+		var hips_parent := player.skeleton.get_bone_parent(hips_bone)
+		out["hips_parent"] = String(player.skeleton.get_bone_name(hips_parent)) if hips_parent >= 0 else "" # (the parametric human's hips are the root)
 	var modifiers := {}
 	for child: Node in player.skeleton.get_children():
 		if child is SkeletonModifier3D:

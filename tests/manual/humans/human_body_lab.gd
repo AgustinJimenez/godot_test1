@@ -174,10 +174,6 @@ const HAIR_PRESETS: Dictionary = {
 	"Wet messy": {&"side_trim": 0.55, &"length": 0.18, &"volume": 0.6, &"curl": 0.0, &"fringe": 0.3, &"sweep": 0.1, &"quiff": 0.3, &"swept": 0.1, &"hug": 0.6, &"gravity": 1.7, &"parting": 0.2, &"messy": 0.45, &"wave": 0.6, &"gaps": 0.6, &"wisps": 0.5, &"strips": 1.0, &"wet": 0.8, &"scalp_layer": 1.0, &"shine": 0.6, &"back_length": 0.5, &"tousle": 0.8, &"target_hairs": 40000, &"strand_width": 0.0011, &"strands": 40, &"points": 14},
 	"Curly": {&"side_trim": 0.1, &"length": 0.12, &"volume": 1.3, &"curl": 0.9, &"fringe": 0.6, &"sweep": 0.0, &"hug": 0.0, &"gravity": 0.6, &"parting": 0.0, &"strands": 36, &"points": 10},
 }
-const EYE_SCENES: Dictionary = {
-	"Female": "res://assets/models/humans/female_eyes.glb",
-	"Male": "res://assets/models/humans/male_eyes.glb",
-}
 ## Height slider -1..1 maps to blend-shape weight -HEIGHT_RANGE..HEIGHT_RANGE (full 1.0 is about
 ## 1.4 m taller than the base, far too much).
 const HEIGHT_RANGE: float = 0.6
@@ -369,8 +365,16 @@ var _skin_tex_path: String = ""   # --skin-tex=<absolute png>: a skin diffuse ma
 var _wet: float = 0.0
 var _wet_slider: HSlider = null
 var _brow_given: bool = false
-var _face_hair_suffix: String = "_mf"   # the Mindfront (CC0, MakeHuman) brow and lash layout fitted by tools/blender/fit_mindfront.py (*_brows_mf.glb)
+var _face_hair_suffix: String = "_mf"   # the Mindfront (CC0, MakeHuman) brow and lash layout fitted by tools/blender/fit_mindfront.py
 var _brow_density: float = 0.8
+# Generated brows (task 105): HumanBrows grows them from curves on the baked face, nothing stored.
+const BROW_GENERATED: Dictionary = {"_mf": "thick_flat", "_mf03": "thin_straight", "_mf06": "thick_arched", "_mf09": "medium_arched"}
+var _brow_height_mm: float = 3.0   # mm over the measured layouts (the stored Mindfront brows sit low)
+var _brow_thickness: float = 1.0
+var _brow_info: String = ""
+var _lash_length: float = 1.0
+var _lash_curl: float = 0.6
+var _lash_binds: Dictionary = {}   # gender -> {plus: [bind, bind], minus: [bind, bind]}: the lid-rim rows tied to the NEUTRAL body's vertices (HumanBrows.bind_points)
 var _eye_material: ShaderMaterial
 var _eye_color: Color = Color(0.32, 0.2, 0.1)
 var _eye_color_other: Color = Color(0.25, 0.45, 0.7)
@@ -485,6 +489,8 @@ func _ready() -> void:
 		elif arg.begins_with("--brow="):
 			_hair_color = Color.html(arg.trim_prefix("--brow="))
 			_brow_given = true
+		elif arg.begins_with("--brow-height="):
+			_brow_height_mm = float(arg.trim_prefix("--brow-height="))
 		elif arg.begins_with("--density="):
 			_brow_density = float(arg.trim_prefix("--density="))
 		elif arg == "--solo":
@@ -1095,6 +1101,18 @@ func _build_ui() -> void:
 	random_character.pressed.connect(_on_random_character)
 	character_row.add_child(random_character)
 	_fill_character_list()
+	# the way on (task 106): save this character, then the planet (the title screen's New Game comes here too)
+	# bottom-right corner of the screen, outside the scrolling panel (so it is always in view)
+	var play := Button.new()
+	play.theme = _panel_theme()
+	play.text = "Save and continue to the planet"
+	play.tooltip_text = "Save this character (under the name above, \"player\" when empty), then create the planet and walk it as this character"
+	play.custom_minimum_size = Vector2(320.0, 56.0)
+	play.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
+	play.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	play.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	play.pressed.connect(_on_save_and_continue)
+	layer.add_child(play)
 	# one tab per part of the character, so the list stays short
 	var tabs := TabContainer.new()
 	tabs.custom_minimum_size = Vector2(410.0, 0.0)
@@ -1168,6 +1186,10 @@ func _build_ui() -> void:
 	brow_style_row.add_child(brow_style)
 	_add_color_row(brows_tab, "Brow and lash colour", _hair_color, _on_hair_color_changed)
 	_add_range_slider(brows_tab, "Brow density", 0.2, 1.0, _brow_density, _on_brow_density_changed)
+	_add_range_slider(brows_tab, "Brow height (mm over the layout)", -4.0, 10.0, _brow_height_mm, _on_brow_height_changed)
+	_add_range_slider(brows_tab, "Brow and lash hair thickness", 0.5, 1.5, _brow_thickness, _on_brow_thickness_changed)
+	_add_range_slider(brows_tab, "Lash length", 0.5, 1.5, _lash_length, _on_lash_length_changed)
+	_add_range_slider(brows_tab, "Lash curl", 0.0, 1.0, _lash_curl, _on_lash_curl_changed)
 	# head hair (the native HumanHair class): the style and look in one tab, the amount of hair (and its cost) in another
 	var hair_tab := _add_tab(tabs, "Hair")
 	# the hairstyle: one dropdown (a row of a dozen buttons was confusing), with the reset beside it
@@ -1585,11 +1607,12 @@ func _set_gender(gender_name: String) -> void:
 	_underwear_mesh.material_override = _cloth_material
 	_load_clothes()
 	# The eyes too: two spheres that move with the head under the same shape weights.
-	var eyes_packed: PackedScene = load(EYE_SCENES[gender_name])
-	var eyes: Node3D = eyes_packed.instantiate() as Node3D
-	_body.add_child(eyes)
-	_eyes_mesh = _find_mesh(eyes)
+	# (generated by the native HumanEyes from a small table, nothing stored but assets/models/humans/<gender>_eye_shapes.json)
+	_eyes_mesh = MeshInstance3D.new()
+	_eyes_mesh.name = "GeneratedEyes"
+	_eyes_mesh.mesh = HumanEyes.build_for(gender_name)
 	_eyes_mesh.material_override = _eye_material
+	_body.add_child(_eyes_mesh)
 	if _mh_hair != "":
 		var pieces: PackedStringArray = _mh_hair.split(":")
 		var shell: Node3D = (load("res://assets/models/humans/mh_hair/%s_%s.glb" % [gender_name.to_lower(), pieces[0]]) as PackedScene).instantiate() as Node3D
@@ -1632,15 +1655,138 @@ func _load_face_hair() -> void:
 				root = root.get_parent()
 			if root != null:
 				root.queue_free()
-	var base_path: String = "res://assets/models/humans/%s_" % _gender.to_lower()
-	var brows: Node3D = (load(base_path + "brows" + _face_hair_suffix + ".glb") as PackedScene).instantiate() as Node3D
-	_body.add_child(brows)
-	_brows_mesh = _find_mesh(brows)
+	_brows_mesh = null
+	_build_generated_brows()
+	_lashes_mesh = null
+	_build_generated_lashes()
+
+
+# The brows grown on the face: the body with the face shapes baked in (like the head hair) and the eye centres from the eyes baked the same way; the hairs
+# follow the height / weight / muscle shapes by themselves. Takes a few ms, so it is rebuilt each time the face sliders rest (_update_landmarks).
+func _face_baked(source: Mesh) -> ArrayMesh:
+	var names := PackedStringArray()
+	var values := PackedFloat32Array()
+	for key: StringName in _face_values:
+		if absf(float(_face_values[key])) > 0.0001:
+			names.append(String(key))
+			values.append(float(_face_values[key]))
+	if names.is_empty():
+		return source as ArrayMesh
+	return HumanHair.bake_shapes(source as ArrayMesh, names, values)
+
+
+func _eye_centres() -> PackedVector3Array:
+	var baked: ArrayMesh = _face_baked(_eyes_mesh.mesh)
+	var plus := Vector3.ZERO
+	var minus := Vector3.ZERO
+	var n_plus := 0
+	var n_minus := 0
+	for p: Vector3 in baked.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		if p.x > 0.0:
+			plus += p
+			n_plus += 1
+		else:
+			minus += p
+			n_minus += 1
+	if n_plus == 0 or n_minus == 0:
+		return PackedVector3Array()
+	return PackedVector3Array([plus / float(n_plus), minus / float(n_minus)])
+
+
+func _build_generated_brows() -> void:
+	if _mesh == null or _eyes_mesh == null:
+		return
+	var eyes: PackedVector3Array = _eye_centres()
+	if eyes.size() < 2:
+		return
+	var started := Time.get_ticks_usec()
+	var params: Dictionary = HumanBrows.default_params_for(_gender)
+	params["eyes"] = eyes
+	params["style"] = BROW_GENERATED.get(_face_hair_suffix, "thick_arched")
+	params["height"] = _brow_height_mm
+	params["thickness"] = _brow_thickness
+	var built: Dictionary = HumanBrows.build_arrays(HumanHair.prepare(_face_baked(_mesh.mesh)), params)
+	if _brows_mesh != null and is_instance_valid(_brows_mesh):
+		_brows_mesh.queue_free()
+		_brows_mesh = null
+	if not built.has("arrays"):
+		_brow_info = "Brows: none grown (no skin in front of the eyes)"
+		return
+	_brows_mesh = MeshInstance3D.new()
+	_brows_mesh.name = "GeneratedBrows"
+	_brows_mesh.mesh = HumanHair.make_mesh(built)
 	_brows_mesh.material_override = _brow_material
-	var lashes: Node3D = (load(base_path + "lashes" + ("_mf" if _face_hair_suffix != "" else "") + ".glb") as PackedScene).instantiate() as Node3D
-	_body.add_child(lashes)
-	_lashes_mesh = _find_mesh(lashes)
+	_body.add_child(_brows_mesh)
+	_apply()   # (the body's current height / weight / muscle on the new mesh)
+	_brow_info = "Brows: %d + %d hairs, %d missed the skin, %.1f ms" % [built["hairs_left"], built["hairs_right"], built["missed"], (Time.get_ticks_usec() - started) / 1000.0]
+
+
+# The lid-rim rows of the left eye (MakeHuman's eyelash helper points, assets/models/humans/<gender>_lash_rows.json) tied to the neutral body's nearest vertices,
+# and the mirror for the right eye; once per gender.
+func _lash_rows() -> Dictionary:
+	if _lash_binds.has(_gender):
+		return _lash_binds[_gender]
+	var file := FileAccess.open("res://assets/models/humans/%s_lash_rows.json" % _gender.to_lower(), FileAccess.READ)
+	if file == null:
+		return {}
+	var data: Dictionary = JSON.parse_string(file.get_as_text())
+	var neutral = HumanHair.prepare(_mesh.mesh as ArrayMesh)
+	var plus: Array = []
+	var minus: Array = []
+	for row: Array in data["rows"]:
+		var points := PackedVector3Array()
+		var mirrored := PackedVector3Array()
+		for p: Array in row:
+			points.append(Vector3(p[0], p[1], p[2]))
+			mirrored.append(Vector3(-float(p[0]), p[1], p[2]))
+		plus.append(HumanBrows.bind_points(neutral, points))
+		minus.append(HumanBrows.bind_points(neutral, mirrored))
+	_lash_binds[_gender] = {"plus": plus, "minus": minus}
+	return _lash_binds[_gender]
+
+
+func _build_generated_lashes() -> void:
+	if _mesh == null or _eyes_mesh == null:
+		return
+	var eyes: PackedVector3Array = _eye_centres()
+	var rows: Dictionary = _lash_rows()
+	if eyes.size() < 2 or rows.is_empty():
+		return
+	var started := Time.get_ticks_usec()
+	var params: Dictionary = {"eyes": eyes, "rows_plus": rows["plus"], "rows_minus": rows["minus"], "length": _lash_length, "curl": _lash_curl, "thickness": _brow_thickness, "seed": 1}
+	var built: Dictionary = HumanBrows.build_lashes(HumanHair.prepare(_face_baked(_mesh.mesh)), params)
+	if _lashes_mesh != null and is_instance_valid(_lashes_mesh):
+		_lashes_mesh.queue_free()
+		_lashes_mesh = null
+	if not built.has("arrays"):
+		return
+	_lashes_mesh = MeshInstance3D.new()
+	_lashes_mesh.name = "GeneratedLashes"
+	_lashes_mesh.mesh = HumanHair.make_mesh(built)
 	_lashes_mesh.material_override = _lash_material
+	_body.add_child(_lashes_mesh)
+	_apply()
+	_brow_info += "  Lashes: %d upper + %d lower, %.1f ms" % [built["hairs_upper"], built["hairs_lower"], (Time.get_ticks_usec() - started) / 1000.0]
+
+
+func _on_lash_length_changed(value: float) -> void:
+	_lash_length = value
+	_landmarks_dirty_ms = Time.get_ticks_msec()
+
+
+func _on_lash_curl_changed(value: float) -> void:
+	_lash_curl = value
+	_landmarks_dirty_ms = Time.get_ticks_msec()
+
+
+func _on_brow_height_changed(value: float) -> void:
+	_brow_height_mm = value
+	_landmarks_dirty_ms = Time.get_ticks_msec()   # (rebuilt when the slider rests, with the skin's landmarks)
+
+
+func _on_brow_thickness_changed(value: float) -> void:
+	_brow_thickness = value
+	_landmarks_dirty_ms = Time.get_ticks_msec()
 
 
 func _on_brow_style(index: int) -> void:
@@ -2340,7 +2486,7 @@ func _character_state() -> Dictionary:
 		"skin_file": _skin_file, "skin_values": _skin_values.duplicate(), "skin_shave_set": _skin_shave_set,
 		"eye_color": _eye_color, "eye_color_other": _eye_color_other, "different_eyes": _different_eyes,
 		"iris_deg": _iris_deg, "pupil": _pupil, "sclera_tint": _sclera_tint, "veins": _veins,
-		"brow_style": _face_hair_suffix, "brow_density": _brow_density, "brow_color": _hair_color, "brow_given": _brow_given,
+		"brow_style": _face_hair_suffix, "brow_density": _brow_density, "brow_height": _brow_height_mm, "brow_thickness": _brow_thickness, "lash_length": _lash_length, "lash_curl": _lash_curl, "brow_color": _hair_color, "brow_given": _brow_given,
 		"hair_color": _head_hair_color, "tip_color": _tip_color, "tip_mix": _tip_mix,
 		"hair_preset": _hair_preset_name, "hair_style": _hair_style.duplicate(), "hair_zones": _hair_zones.duplicate(true),
 		"wet": _wet, "scalp_layer": _scalp_layer, "target_hairs": _target_hairs,
@@ -2372,6 +2518,10 @@ func _apply_character_state(state: Dictionary) -> void:
 	_veins = float(state.get("veins", _veins))
 	_face_hair_suffix = str(state.get("brow_style", _face_hair_suffix))
 	_brow_density = float(state.get("brow_density", _brow_density))
+	_brow_height_mm = float(state.get("brow_height", _brow_height_mm))
+	_brow_thickness = float(state.get("brow_thickness", _brow_thickness))
+	_lash_length = float(state.get("lash_length", _lash_length))
+	_lash_curl = float(state.get("lash_curl", _lash_curl))
 	_brow_given = bool(state.get("brow_given", _brow_given))
 	_tip_mix = float(state.get("tip_mix", _tip_mix))
 	_hair_preset_name = str(state.get("hair_preset", _hair_preset_name))
@@ -2487,6 +2637,25 @@ func _save_character(character_name: String) -> void:
 		_character_name = clean
 		_fill_character_list()
 		print("HUMAN_LAB saved character ", clean, " in ", _characters_dir)
+
+
+## Set (Engine meta) by the title screen's New Game: this lab is the game's character editor and offers "Save and continue to the planet".
+const EDITOR_FLOW_META: StringName = &"character_editor_flow"
+const PLANET_SCENE: String = "res://tests/manual/planet/planet_lab.tscn"
+
+
+# The game's way on from the editor: save the character, make it the player's (PlayerProfile.human_character) and open the planet lab's start menu
+# (a new planet or a saved one); the player there is built from the saved character (HumanAvatar).
+func _on_save_and_continue() -> void:
+	var clean: String = HairStyleStore.clean_name(_character_name_edit.text)
+	if clean.is_empty():
+		clean = "player"
+	_save_character(clean)
+	if CharacterStore.load_character(_characters_dir, clean).is_empty():
+		push_error("The character could not be saved; staying in the editor")
+		return
+	PlayerProfile.set_human_character(clean)
+	get_tree().change_scene_to_file(PLANET_SCENE)
 
 
 func _on_character_selected(index: int) -> void:
@@ -2647,6 +2816,9 @@ func _update_landmarks() -> void:
 		if _eyes_mesh != null:
 			_set_eye_centre(_shaped_body_mesh(_eyes_mesh))
 		_set_joints()
+		if _brows_mesh != null and _eyes_mesh != null:
+			_build_generated_brows()
+			_build_generated_lashes()
 
 
 # A mesh with every blend shape it shows now baked in (height, weight, muscle and face): for the body, where the skin shader's VERTEX really is.

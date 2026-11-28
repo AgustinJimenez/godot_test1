@@ -24,7 +24,7 @@ run() {
 	fi
 }
 run bodies tools/blender/make_bodies.py -- "${work}"
-run eyes tools/blender/make_eyes.py -- "${work}"
+python tools/blender/eye_shapes.py   # (the eyes are generated at run time by the native HumanEyes from this table: no glb)
 run underwear tools/blender/make_underwear.py -- "${work}"
 for outfit in assets/models/humans/outfits/*.json; do   # (every outfit's garments, inside out; the skin weights come from the rigged bodies in the project)
 	name="$(basename "${outfit}" .json)"
