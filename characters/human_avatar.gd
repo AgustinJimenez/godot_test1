@@ -23,18 +23,54 @@ const META_RIG: StringName = &"human_rig"
 
 
 ## The saved character `character_name` (CharacterStore, `dir`) as a game character, or null when there is no such character.
-static func build_saved(character_name: String, dir: String = "user://characters") -> Node3D:
+static func build_saved(character_name: String, dir: String = "user://characters", simulate_cloth: bool = false, hair_async: bool = false) -> Node3D:
 	var state: Dictionary = CharacterStore.load_character(dir, character_name)
 	if state.is_empty():
 		return null
-	return build(state)
+	return build(state, 1, simulate_cloth, hair_async)
+
+
+# The glutes dented when a thigh swung back (the weights changed from the pelvis to the thigh over a few millimetres): HumanRig.smooth_skin averages the weights of the
+# vertices that carry the pelvis or a thigh with their neighbours, so the change takes a hand's width.
+const HIP_SMOOTH_BONES: Array[String] = ["mixamorig_Hips", "mixamorig_LeftUpLeg", "mixamorig_RightUpLeg"]
+const HIP_SMOOTH_PASSES := 80
+const HIP_SMOOTH_AMOUNT := 0.5
+
+
+static func _smooth_hip_skin(mesh: ArrayMesh, skeleton: Skeleton3D) -> ArrayMesh:
+	var bones := PackedInt32Array()
+	for bone_name: String in HIP_SMOOTH_BONES:
+		var bone: int = skeleton.find_bone(bone_name)
+		if bone >= 0:
+			bones.append(bone)
+	var smoothed: ArrayMesh = HumanRig.smooth_skin(mesh, bones, HIP_SMOOTH_PASSES, HIP_SMOOTH_AMOUNT)
+	return smoothed if smoothed != null else mesh
+
+
+# "--avatar-profile" prints how long each stage of a build takes
+static var _lap_start := 0
+static var _lap_last := 0
+
+
+static func _lap(label: String) -> void:
+	if not OS.get_cmdline_user_args().has("--avatar-profile"):
+		return
+	var now := Time.get_ticks_usec()
+	if label == "begin":
+		_lap_start = now
+	else:
+		print("HUMAN_AVATAR_BUILD %-22s %6.0f ms (at %6.0f ms)" % [label, (now - _lap_last) / 1000.0, (now - _lap_start) / 1000.0])
+	_lap_last = now
 
 
 static func rig_of(avatar: Node) -> HumanRig:
 	return avatar.get_meta(META_RIG, null) as HumanRig
 
 
-static func build(state: Dictionary, hair_lod: int = 1) -> Node3D:
+## `simulate_cloth`: the garments the recipes mark as cloth (shirt, trousers) hang and swing on the GPU cloth solver instead of following the skeleton (needs a renderer
+## with a RenderingDevice: ignored headless).
+static func build(state: Dictionary, hair_lod: int = 1, simulate_cloth: bool = false, hair_async: bool = false) -> Node3D:
+	_lap("begin")
 	var gender: String = str(state.get("gender", "Male"))
 	if not BODIES.has(gender):
 		gender = "Male"
@@ -47,6 +83,9 @@ static func build(state: Dictionary, hair_lod: int = 1) -> Node3D:
 	var base: String = "res://assets/models/humans/%s_" % gender.to_lower()
 	# the rigged glb has only the six body shapes: the face shapes come from the body glb (the same vertices) onto the rigged skin
 	body.mesh = _with_face_shapes(body.mesh as ArrayMesh, base + "body.glb")
+	_lap("load glb + face shapes")
+	body.mesh = _smooth_hip_skin(body.mesh as ArrayMesh, skeleton)
+	_lap("hip skin smoothing")
 
 	var skin: ShaderMaterial = _skin_material(state)
 	body.material_override = skin
@@ -60,6 +99,7 @@ static func build(state: Dictionary, hair_lod: int = 1) -> Node3D:
 	underwear.material_override = cloth
 	HumanRig.attach_skinned(underwear, body, skeleton)
 	pieces.append(underwear)
+	_lap("underwear")
 
 	# the eyes (generated) and the brows and lashes (generated on the face as the face shapes make it), rigid on the head bone
 	var eyes := MeshInstance3D.new()
@@ -75,16 +115,27 @@ static func build(state: Dictionary, hair_lod: int = 1) -> Node3D:
 		HumanRig.attach_rigid(piece, skeleton, HEAD_BONE)
 		pieces.append(piece)
 
+	_lap("eyes, brows, lashes")
 	var outfit: Dictionary = _outfit(state, gender, body, skeleton, underwear)
+	_lap("outfit")
 	pieces.append_array(outfit["pieces"])
 	root.set_meta(&"human_outfit", outfit["name"])
 	root.set_meta(&"human_footwear_lift", outfit["lift"])   # (metres the wearer stands above the ground in these shoes: ClothSetup.footwear_lift)
 
-	var hair: MeshInstance3D = _head_hair(state, gender, face_body, skin, hair_lod)
-	if hair != null:
-		HumanRig.attach_rigid(hair, skeleton, HEAD_BONE)
-		pieces.append(hair)
+	# the head hair: grown here (the avatar is whole when this returns), or on a worker thread while the avatar is already in use (`hair_async`: it appears a few seconds later)
+	var hair_params: Dictionary = _hair_params(state, gender, hair_lod)
+	if not hair_params.is_empty():
+		var head_rest: Transform3D = skeleton.get_bone_global_rest(skeleton.find_bone(HEAD_BONE))   # (before the shapes move the rest: the hair is grown on the unshaped head)
+		var hair_job := HairJob.new()
+		hair_job.name = "HairJob"
+		hair_job.setup(state, hair_params, face_body, skin, skeleton, head_rest)
+		root.add_child(hair_job)
+		if hair_async:
+			hair_job.start()
+		else:
+			hair_job.finish_now()
 
+	_lap("head hair")
 	# the six body shapes: the skeleton's rest follows them (HumanRig), the meshes show them; the face shapes only on the meshes
 	var rig := HumanRig.new()
 	if not rig.setup(skeleton, pieces, HumanRig.load_data(entry[1])):
@@ -102,7 +153,108 @@ static func build(state: Dictionary, hair_lod: int = 1) -> Node3D:
 	rig.apply(weights)
 	root.set_meta(META_RIG, rig)
 	root.set_meta(&"human_gender", gender)
+	_lap("rig + shapes")
+	if simulate_cloth and outfit["pieces"].size() > 0 and RenderingServer.get_rendering_device() != null:
+		_simulate_cloth(root, skeleton, body, outfit)
+		_lap("cloth setup")
 	return root
+
+
+# --- the clothes as cloth ---
+
+# The garments the recipes mark as cloth are given to GPUClothSolvers, as the body lab does it: the solver reads the base vertices of the meshes, so the body
+# (a hidden copy, the collider) and those garments are BAKED to the shapes they show now; the skeleton moves them, the solver lets the cloth hang and swing.
+# The solvers are children of the avatar's root and start when it enters the tree. The shoes stay skinned.
+const SHIRT_TRAVEL := 0.05
+const HEM_BAND := 0.2        # (metres above the lowest vertex of the shirt that keep the full travel)
+const BODY_TRAVEL_SHARE := 0.4
+
+
+# The garment's free weight (vertex colour blue) scaled down above the hem band: the hem swings, the sleeves and the chest stay near the skin.
+static func _loosen_hem(mesh: ArrayMesh) -> ArrayMesh:
+	var arrays: Array = mesh.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	if colors.size() != vertices.size() or vertices.is_empty():
+		return mesh
+	var lowest := INF
+	for v: Vector3 in vertices:
+		lowest = minf(lowest, v.y)
+	for i in vertices.size():
+		if vertices[i].y > lowest + HEM_BAND:
+			colors[i].b *= BODY_TRAVEL_SHARE
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var result := ArrayMesh.new()
+	result.add_surface_from_arrays(mesh.surface_get_primitive_type(0), arrays, [], {}, mesh.surface_get_format(0) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
+	result.surface_set_material(0, mesh.surface_get_material(0))
+	return result
+
+
+static func _simulate_cloth(root: Node3D, skeleton: Skeleton3D, body: MeshInstance3D, outfit: Dictionary) -> void:
+	var garments: Array = outfit["garments"]
+	var pieces: Array = outfit["pieces"]
+	var simulated: Array = []
+	for i: int in garments.size():
+		if ClothSetup.is_simulated(garments[i]):
+			simulated.append(i)
+	if simulated.is_empty():
+		return
+	var collider := MeshInstance3D.new()
+	collider.name = "ClothCollider"
+	collider.mesh = _baked_shapes(body)
+	collider.skin = body.skin
+	collider.visible = false
+	skeleton.add_child(collider)
+	collider.skeleton = NodePath("..")
+	var solvers: Array = []
+	for i: int in simulated:
+		var piece: MeshInstance3D = pieces[i]
+		piece.mesh = _baked_shapes(piece)
+		var solver := GPUClothSolver.new()
+		solver.name = String(garments[i]["name"]) + "Cloth"
+		ClothSetup.configure(solver, garments[i])
+		solver.cloth_material = piece.material_override
+		if not (garments[i].get("covers", []) as Array).has("forearm"):
+			solver.weld_epsilon = 0.01   # (the trousers: their middle seam has vertices a few mm apart and drew a dark line down the back; 1 cm closes it; on the shirt it opened holes in the sleeves)
+		if (garments[i].get("covers", []) as Array).has("forearm"):
+			# the shirt: free 4-8 cm from the skinned shape the sleeve lagged and the swinging arm showed through it, but 2 cm made the hem stiff: the travel is 5 cm and
+			# only the hem's band keeps the whole of it (the rest of the shirt has half of it and follows the skin a little)
+			solver.max_travel_distance = SHIRT_TRAVEL
+			piece.mesh = _loosen_hem(piece.mesh as ArrayMesh)
+		solver.use_final_pose = true   # (the pose after the foot IK: read from outside the modifiers the cloth followed the leg's pose before the IK moved it)
+		piece.material_override = null   # (the solver puts its own copy on the surface; an instance override would win over it and show the skinned mesh)
+		solver.target_mesh = NodePath("../" + String(root.get_path_to(piece)))
+		solver.skeleton = NodePath("../" + String(root.get_path_to(skeleton)))
+		solver.body_mesh = NodePath("../" + String(root.get_path_to(collider)))
+		solvers.append(solver)
+	ClothSetup.connect_peers(solvers)
+	for solver: GPUClothSolver in solvers:
+		root.add_child(solver)
+	root.set_meta(&"human_cloth_solvers", solvers)
+
+
+# The mesh as it is drawn now: its blend shapes added into the base vertices, no shapes left (the cloth solver reads only the base vertices).
+static func _baked_shapes(target: MeshInstance3D) -> ArrayMesh:
+	var source: ArrayMesh = target.mesh as ArrayMesh
+	var baked := ArrayMesh.new()
+	var relative: bool = source.blend_shape_mode == Mesh.BLEND_SHAPE_MODE_RELATIVE
+	for surface: int in source.get_surface_count():
+		var arrays: Array = source.surface_get_arrays(surface)
+		var shapes: Array = source.surface_get_blend_shape_arrays(surface)
+		var base: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var vertices: PackedVector3Array = base.duplicate()
+		for shape: int in source.get_blend_shape_count():
+			var amount: float = target.get_blend_shape_value(shape)
+			if absf(amount) < 0.00001:
+				continue
+			var moved: PackedVector3Array = (shapes[shape] as Array)[Mesh.ARRAY_VERTEX]
+			for v: int in vertices.size():
+				vertices[v] += (moved[v] if relative else moved[v] - base[v]) * amount
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		var flags: int = source.surface_get_format(surface) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
+		baked.add_surface_from_arrays(source.surface_get_primitive_type(surface), arrays, [], {}, flags)
+		baked.surface_set_material(surface, source.surface_get_material(surface))
+	return baked
 
 
 # --- the skin ---
@@ -334,9 +486,9 @@ static func _take_mesh(path: String) -> MeshInstance3D:
 # One HumanHair build (the head hair and the beard together) from the saved style: the editor's own parameters (human_body_lab.gd _rebuild_hair_now) at the
 # game's level of detail, with the hair shader's saved colours. Returns null for a character saved without a hair style (bald). Also gives the skin shader the
 # scalp's weights (the skin darkens to the hair root colour under the hair) and the lips.
-static func _head_hair(state: Dictionary, gender: String, face_body: ArrayMesh, skin: ShaderMaterial, hair_lod: int) -> MeshInstance3D:
+static func _hair_params(state: Dictionary, gender: String, hair_lod: int) -> Dictionary:
 	if not (state.get("hair_style") is Dictionary):
-		return null
+		return {}
 	var lod: int = clampi(hair_lod, 0, HAIR_LODS.size() - 1)
 	var lod_row: Array = HAIR_LODS[lod]
 	var params: Dictionary = HumanHair.default_params()
@@ -371,10 +523,14 @@ static func _head_hair(state: Dictionary, gender: String, face_body: ArrayMesh, 
 	if int(params.get(&"strands", 0)) > 8:
 		var locks: float = float(params.get(&"locks", 4200)) * float(params.get(&"lock_share", 1.0))
 		params[&"strands"] = clampi(int(round(float(target) * float(lod_row[0]) / (maxf(locks, 1.0) * 0.58))), 3, 96)
-	var built_data: Dictionary = HumanHair.build_arrays(HumanHair.prepare(face_body), params)
-	var mesh: ArrayMesh = HumanHair.make_mesh(built_data)
-	if mesh == null:
-		return null
+	params["scalp_layer_used"] = scalp_layer   # (not a hair parameter: carried to the material)
+	return params
+
+
+# The hair's node: its mesh and material, from the grown arrays.
+static func _hair_piece(state: Dictionary, params: Dictionary, mesh: ArrayMesh, skin: ShaderMaterial) -> MeshInstance3D:
+	var scalp_layer: float = float(params.get("scalp_layer_used", 1.0))
+	var wet: float = float(state.get("wet", 0.0))
 	var material := ShaderMaterial.new()
 	material.shader = load("res://shaders/human_hair.gdshader")
 	var colour: Color = state["hair_color"] if state.get("hair_color") is Color else Color(0.15, 0.09, 0.05)
@@ -513,7 +669,7 @@ static func _nearest(lookup: Dictionary, key: Vector3i) -> int:
 # The saved outfit's garments skinned with the body's weights (as the underwear), the way the rig lab wears them (the cloth simulation is the labs'; the game wears
 # them skinned): {"name", "pieces", "lift"}. An unknown or unbuilt outfit leaves the underwear.
 static func _outfit(state: Dictionary, gender: String, body: MeshInstance3D, skeleton: Skeleton3D, underwear: MeshInstance3D) -> Dictionary:
-	var result: Dictionary = {"name": "underwear", "pieces": [], "lift": 0.0}
+	var result: Dictionary = {"name": "underwear", "pieces": [], "lift": 0.0, "garments": []}
 	var wanted: String = str(state.get("clothes", "")).to_lower().replace(" ", "_")
 	if wanted == "" or wanted == "underwear" or not wanted in ClothSetup.outfit_names():
 		return result
@@ -548,4 +704,60 @@ static func _outfit(state: Dictionary, gender: String, body: MeshInstance3D, ske
 	result["name"] = outfit["name"]
 	result["pieces"] = pieces
 	result["lift"] = ClothSetup.footwear_lift(outfit["garments"])
+	result["garments"] = outfit["garments"]
 	return result
+
+
+## Grows the head hair and puts it on the head bone (a BoneAttachment3D: the hair is rigid on the head, so it needs no skin of its own, and skinning a mesh this big cost
+## four seconds). `start()` grows it on a worker thread and attaches it when it is ready (a few seconds later, in the main thread's _process); `finish_now()` does it all here.
+class HairJob extends Node:
+	var _state: Dictionary
+	var _params: Dictionary
+	var _body: HumanHairBody
+	var _skin: ShaderMaterial
+	var _skeleton: Skeleton3D
+	var _head_rest: Transform3D
+	var _task := -1
+	var _built: Dictionary = {}
+
+	func setup(state: Dictionary, params: Dictionary, face_body: ArrayMesh, skin: ShaderMaterial, skeleton: Skeleton3D, head_rest: Transform3D) -> void:
+		_state = state
+		_params = params
+		_skin = skin
+		_skeleton = skeleton
+		_head_rest = head_rest
+		_body = HumanHair.prepare(face_body)   # (main thread: it reads the mesh)
+		set_process(false)
+
+	func start() -> void:
+		_task = WorkerThreadPool.add_task(_grow, false, "head hair")
+		set_process(true)
+
+	func _grow() -> void:
+		_built = HumanHair.build_arrays(_body, _params)
+
+	func _process(_delta: float) -> void:
+		if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
+			WorkerThreadPool.wait_for_task_completion(_task)
+			_task = -1
+			_attach()
+			queue_free()
+
+	func finish_now() -> void:
+		_grow()
+		_attach()
+		queue_free()
+
+	func _attach() -> void:
+		var mesh: ArrayMesh = HumanHair.make_mesh(_built)
+		_built = {}
+		if mesh == null or not is_instance_valid(_skeleton):
+			return
+		var piece: MeshInstance3D = HumanAvatar._hair_piece(_state, _params, mesh, _skin)
+		var attachment := BoneAttachment3D.new()
+		attachment.name = "HairAttachment"
+		attachment.bone_name = HumanAvatar.HEAD_BONE
+		_skeleton.add_child(attachment)
+		piece.transform = _head_rest.affine_inverse()   # (the hair's vertices are in the skeleton's space as it was grown; the bone brings them along)
+		attachment.add_child(piece)
+		HumanAvatar._lap("hair attached")

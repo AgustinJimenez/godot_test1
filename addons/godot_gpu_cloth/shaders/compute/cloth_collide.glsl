@@ -9,6 +9,8 @@ layout(set = 0, binding = 0, std430) restrict readonly buffer Positions     { ve
 layout(set = 0, binding = 1, std430) restrict buffer Predicted              { vec4 predicted[];      };
 layout(set = 0, binding = 4, std430) restrict readonly buffer Colliders     { vec4 colliders[];      };
 layout(set = 0, binding = 5, std430) restrict readonly buffer SkinnedTargets { vec4 skinned_targets[]; };
+// LOCAL PATCH: the colliders as they were at the start of the frame; capsules are blended from these to colliders[] by pad_g2 (offset 92) = collider_blend
+layout(set = 0, binding = 6, std430) restrict readonly buffer CollidersPrev { vec4 colliders_prev[]; };
 
 layout(push_constant, std430) uniform Params {
     float dt;
@@ -28,7 +30,9 @@ layout(push_constant, std430) uniform Params {
     // Rotational counter-rotation quaternion — only consumed by predict.
     float pad_qx, pad_qy, pad_qz, pad_qw;
     // Gravity Y, Z, pads — only consumed by predict.
-    float pad_gy, pad_gz, pad_g1, pad_g2;
+    // pad_g1 (offset 88): LOCAL PATCH, free_side. > 0.5 = a particle belongs on the side of a capsule it was on at the substep start, not on the side its
+    // skinned/rest position is on, so a collider can pass through a cloth hanging free (no garment shape to keep it on one side).
+    float pad_gy, pad_gz, free_side, collider_blend;
 };
 
 void main() {
@@ -51,15 +55,32 @@ void main() {
 
         if (shape_type < 0.5) {
             // Capsule / Sphere
-            vec3  a   = colliders[c * 4].xyz;
-            vec3  b   = colliders[c * 4 + 1].xyz;
-            float r   = colliders[c * 4].w;
+            vec4  c0  = colliders[c * 4];
+            vec4  c1  = colliders[c * 4 + 1];
+            if (collider_blend < 0.9999) {
+                c0 = mix(colliders_prev[c * 4], c0, collider_blend);
+                c1 = mix(colliders_prev[c * 4 + 1], c1, collider_blend);
+            }
+            vec3  a   = c0.xyz;
+            vec3  b   = c1.xyz;
+            float r   = c0.w;
+            // the capsule as it stood when the substep began (the side a particle is on is judged against that, not against where the collider has since moved to)
+            vec3  a_s = a;
+            vec3  b_s = b;
+            if (collider_blend < 0.9999) {
+                float blend_start = max(collider_blend - pad10, 0.0);
+                a_s = mix(colliders_prev[c * 4].xyz, colliders[c * 4].xyz, blend_start);
+                b_s = mix(colliders_prev[c * 4 + 1].xyz, colliders[c * 4 + 1].xyz, blend_start);
+            }
             vec3  ab  = b - a;
             float ab2 = dot(ab, ab);
 
-            float t_sk       = (ab2 > 1e-12) ? clamp(dot(skin_pos - a, ab) / ab2, 0.0, 1.0) : 0.0;
+            vec3  side_pos   = (free_side > 0.5) ? substep_start : skin_pos;
+            vec3  ab_s       = b_s - a_s;
+            float ab2_s      = dot(ab_s, ab_s);
+            float t_sk       = (ab2_s > 1e-12) ? clamp(dot(side_pos - a_s, ab_s) / ab2_s, 0.0, 1.0) : 0.0;
+            vec3  skin_diff  = side_pos - (a_s + ab_s * t_sk);
             vec3  closest_sk = a + ab * t_sk;
-            vec3  skin_diff  = skin_pos - closest_sk;
             float skin_dist  = length(skin_diff);
 
             // Step 1 - hemisphere plane: ALWAYS run, regardless of whether pos

@@ -29,6 +29,7 @@ var _lines: MeshInstance3D
 var _label: Label
 var _player: AnimationPlayer
 var _walk_time: float = 0.4
+var _ual := ""   # --ual=Jump_Start: a clip of the Universal Animation Library (the player's) in place of the walk, root motion kept
 var _face: bool = false
 var _sweep: float = 0.0
 var _base_yaw: float = 0.0
@@ -58,6 +59,8 @@ func _ready() -> void:
 			_muscle = float(arg.trim_prefix("--muscle="))
 		elif arg.begins_with("--pose="):
 			_pose = arg.trim_prefix("--pose=")
+		elif arg.begins_with("--ual="):
+			_ual = arg.trim_prefix("--ual=")
 		elif arg.begins_with("--time="):
 			_walk_time = float(arg.trim_prefix("--time="))
 		elif arg.begins_with("--yaw="):
@@ -372,6 +375,9 @@ func _play_walk() -> void:
 	if _player != null:
 		_player.queue_free()
 		_player = null
+	if _ual != "":
+		_play_ual()
+		return
 	var source: Node = (load(WALK_CLIP) as PackedScene).instantiate()
 	var source_skeleton: Skeleton3D = source.find_child("Skeleton3D", true, false) as Skeleton3D
 	var source_animation: Animation = (source.get_node("AnimationPlayer") as AnimationPlayer).get_animation(&"mixamo_com")
@@ -393,8 +399,29 @@ func _play_walk() -> void:
 		_player.seek(_walk_time, true)
 
 
+func _play_ual() -> void:
+	var source: Node = (load(PlayerBody.UAL_PATH) as PackedScene).instantiate()
+	var source_skeleton: Skeleton3D = source.find_child("Skeleton3D", true, false) as Skeleton3D
+	var source_player: AnimationPlayer = source.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	var source_animation: Animation = null
+	for library_name: StringName in source_player.get_animation_library_list():
+		if source_player.get_animation_library(library_name).has_animation(StringName(_ual)):
+			source_animation = source_player.get_animation_library(library_name).get_animation(StringName(_ual))
+	var config: HumanoidRetargeter.BoneMapConfig = HumanoidRetargeter.build_bone_map_config(PlayerBody.BONE_MAP, CharacterEditorRigHandler.full_map_from_prefix(_skeleton, "mixamorig_"))
+	var clip: Animation = HumanoidRetargeter.retarget_clip(source_skeleton, source_animation, _skeleton, config, false)
+	clip.loop_mode = Animation.LOOP_LINEAR
+	source.free()
+	var library := AnimationLibrary.new()
+	library.add_animation(&"walk", clip)
+	_player = AnimationPlayer.new()
+	_player.add_animation_library(&"", library)
+	_skeleton.get_parent().add_child(_player)
+	_player.root_node = NodePath("..")
+	_player.play(&"walk")
+
+
 func _pose_body() -> void:
-	if _pose == "walk":
+	if _pose == "walk" or _ual != "":
 		_play_walk()
 		return
 	if _player != null:

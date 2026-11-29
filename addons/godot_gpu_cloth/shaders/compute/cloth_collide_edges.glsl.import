@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bekw1kr0udn38"
+path="res://.godot/imported/cloth_collide_edges.glsl-138da315fb1eb54225e8dca81a4a83db.res"
+
+[deps]
+
+source_file="res://addons/godot_gpu_cloth/shaders/compute/cloth_collide_edges.glsl"
+dest_files=["res://.godot/imported/cloth_collide_edges.glsl-138da315fb1eb54225e8dca81a4a83db.res"]
+
+[params]
+

@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 #include <unordered_map>
 
 namespace godot {
@@ -129,6 +130,7 @@ void HumanRig::_bind_methods() {
 	ClassDB::bind_static_method("HumanRig", D_METHOD("shape_weights", "height", "weight", "muscle"), &HumanRig::shape_weights);
 	ClassDB::bind_static_method("HumanRig", D_METHOD("skin_to_bone", "mesh"), &HumanRig::skin_to_bone);
 	ClassDB::bind_static_method("HumanRig", D_METHOD("transfer_skin", "cloth", "body"), &HumanRig::transfer_skin);
+	ClassDB::bind_static_method("HumanRig", D_METHOD("smooth_skin", "mesh", "bones", "passes", "amount"), &HumanRig::smooth_skin);
 	ClassDB::bind_static_method("HumanRig", D_METHOD("attach_rigid", "mesh", "skeleton", "bone"), &HumanRig::attach_rigid);
 	ClassDB::bind_static_method("HumanRig", D_METHOD("attach_skinned", "cloth", "body", "skeleton"), &HumanRig::attach_skinned);
 	ClassDB::bind_method(D_METHOD("setup", "skeleton", "meshes", "data"), &HumanRig::setup);
@@ -214,9 +216,79 @@ Ref<ArrayMesh> HumanRig::transfer_skin(const Ref<ArrayMesh> &p_cloth, const Ref<
 		if (best < 0) {
 			best = 0;
 		}
+		// the weights of the body vertices around the nearest one, blended by inverse square distance: copying the one nearest vertex made the cloth's weights jump
+		// where the body's do (a shirt hem over the buttocks split along the middle as the legs swung, each side taking its own thigh)
+		const double radius = std::min(std::max(std::sqrt(best_distance) + 0.012, 0.05), 3.0 * cell);
+		const double radius_squared = radius * radius;
+		const int span = std::min(int(std::ceil(radius / cell)), 3);
+		constexpr int MAX_BONES = 48;
+		int ids[MAX_BONES];
+		double sums[MAX_BONES];
+		int used = 0;
+		for (int x = cx - span; x <= cx + span; x++) {
+			for (int y = cy - span; y <= cy + span; y++) {
+				for (int z = cz - span; z <= cz + span; z++) {
+					auto found = cells.find(key(x, y, z));
+					if (found == cells.end()) {
+						continue;
+					}
+					for (int index : found->second) {
+						const double d = double(body_vertices[index].distance_squared_to(v));
+						if (d > radius_squared) {
+							continue;
+						}
+						const double w = 1.0 / (d + 1e-5);
+						for (int k = 0; k < 4; k++) {
+							const float bw = body_weights[index * 4 + k];
+							if (bw <= 0.0f) {
+								continue;
+							}
+							const int id = body_bones[index * 4 + k];
+							int slot = 0;
+							while (slot < used && ids[slot] != id) {
+								slot++;
+							}
+							if (slot == used) {
+								if (used == MAX_BONES) {
+									continue;
+								}
+								ids[used] = id;
+								sums[used] = 0.0;
+								used++;
+							}
+							sums[slot] += w * double(bw);
+						}
+					}
+				}
+			}
+		}
+		if (used == 0) { // (nothing inside the radius: the nearest vertex's own)
+			for (int k = 0; k < 4; k++) {
+				bones.ptrw()[i * 4 + k] = body_bones[best * 4 + k];
+				weights.ptrw()[i * 4 + k] = body_weights[best * 4 + k];
+			}
+			continue;
+		}
+		int chosen[4] = { 0, 0, 0, 0 };
+		double chosen_weight[4] = { 0.0, 0.0, 0.0, 0.0 };
+		for (int k = 0; k < 4 && k < used; k++) { // the four heaviest bones
+			int top = -1;
+			for (int slot = 0; slot < used; slot++) {
+				bool taken = false;
+				for (int c = 0; c < k; c++) {
+					taken = taken || chosen[c] == ids[slot];
+				}
+				if (!taken && (top < 0 || sums[slot] > sums[top])) {
+					top = slot;
+				}
+			}
+			chosen[k] = ids[top];
+			chosen_weight[k] = sums[top];
+		}
+		const double total = chosen_weight[0] + chosen_weight[1] + chosen_weight[2] + chosen_weight[3];
 		for (int k = 0; k < 4; k++) {
-			bones.ptrw()[i * 4 + k] = body_bones[best * 4 + k];
-			weights.ptrw()[i * 4 + k] = body_weights[best * 4 + k];
+			bones.ptrw()[i * 4 + k] = chosen[k];
+			weights.ptrw()[i * 4 + k] = total > 0.0 ? float(chosen_weight[k] / total) : (k == 0 ? 1.0f : 0.0f);
 		}
 	}
 	return with_skin(p_cloth, bones, weights);
@@ -245,6 +317,102 @@ bool HumanRig::attach_rigid(MeshInstance3D *p_mesh, Skeleton3D *p_skeleton, cons
 	p_mesh->set_transform(Transform3D());
 	p_mesh->set_skeleton_path(NodePath(".."));
 	return true;
+}
+
+Ref<ArrayMesh> HumanRig::smooth_skin(const Ref<ArrayMesh> &p_mesh, const PackedInt32Array &p_bones, int p_passes, double p_amount) {
+	if (p_mesh.is_null() || p_mesh->get_surface_count() < 1) {
+		return Ref<ArrayMesh>();
+	}
+	Array arrays = p_mesh->surface_get_arrays(0);
+	PackedVector3Array vertices = arrays[Mesh::ARRAY_VERTEX];
+	PackedInt32Array bones = arrays[Mesh::ARRAY_BONES];
+	PackedFloat32Array weights = arrays[Mesh::ARRAY_WEIGHTS];
+	PackedInt32Array indices = arrays[Mesh::ARRAY_INDEX];
+	const int count = vertices.size();
+	if (count == 0 || bones.size() != count * 4 || weights.size() != count * 4) {
+		return Ref<ArrayMesh>(); // (a 4-bone mesh: the format flag for 8 bones is not set here)
+	}
+	std::vector<char> region(count, 0);
+	for (int i = 0; i < count; i++) {
+		for (int k = 0; k < 4; k++) {
+			if (weights[i * 4 + k] > 0.0f && p_bones.has(bones[i * 4 + k])) {
+				region[i] = 1;
+			}
+		}
+	}
+	std::vector<std::vector<int>> neighbours(count);
+	for (int t = 0; t + 2 < indices.size(); t += 3) {
+		for (int e = 0; e < 3; e++) {
+			const int from = indices[t + e], to = indices[t + (e + 1) % 3];
+			if (region[from]) {
+				neighbours[from].push_back(to);
+			}
+			if (region[to]) {
+				neighbours[to].push_back(from);
+			}
+		}
+	}
+	using Weights = std::vector<std::pair<int, double>>; // (bone, weight), a few entries
+	std::vector<Weights> current(count);
+	for (int i = 0; i < count; i++) {
+		for (int k = 0; k < 4; k++) {
+			if (weights[i * 4 + k] > 0.0f) {
+				current[i].push_back({ bones[i * 4 + k], double(weights[i * 4 + k]) });
+			}
+		}
+	}
+	const double amount = std::min(std::max(p_amount, 0.0), 1.0);
+	std::vector<Weights> next;
+	for (int pass = 0; pass < p_passes; pass++) {
+		next = current;
+		for (int i = 0; i < count; i++) {
+			if (!region[i] || neighbours[i].empty()) {
+				continue;
+			}
+			Weights mixed;
+			auto add = [&mixed](int bone, double weight) {
+				for (auto &entry : mixed) {
+					if (entry.first == bone) {
+						entry.second += weight;
+						return;
+					}
+				}
+				mixed.push_back({ bone, weight });
+			};
+			for (const auto &entry : current[i]) {
+				add(entry.first, entry.second * (1.0 - amount));
+			}
+			const double share = amount / double(neighbours[i].size());
+			for (int other : neighbours[i]) {
+				for (const auto &entry : current[other]) {
+					add(entry.first, entry.second * share);
+				}
+			}
+			next[i] = mixed;
+		}
+		current.swap(next);
+	}
+	for (int i = 0; i < count; i++) {
+		if (!region[i]) {
+			continue;
+		}
+		Weights &w = current[i];
+		std::sort(w.begin(), w.end(), [](const std::pair<int, double> &a, const std::pair<int, double> &b) { return a.second > b.second; });
+		double total = 0.0;
+		for (size_t k = 0; k < w.size() && k < 4; k++) {
+			total += w[k].second;
+		}
+		for (int k = 0; k < 4; k++) {
+			if (size_t(k) < w.size() && total > 0.0) {
+				bones.ptrw()[i * 4 + k] = w[k].first;
+				weights.ptrw()[i * 4 + k] = float(w[k].second / total);
+			} else {
+				bones.ptrw()[i * 4 + k] = 0;
+				weights.ptrw()[i * 4 + k] = 0.0f;
+			}
+		}
+	}
+	return with_skin(p_mesh, bones, weights);
 }
 
 bool HumanRig::attach_skinned(MeshInstance3D *p_cloth, MeshInstance3D *p_body, Skeleton3D *p_skeleton) {

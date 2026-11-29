@@ -17,3 +17,10 @@ vendored. The large upstream demo assets are intentionally excluded.
 - `cloth_output.glsl` normalizes area-weighted normals after scaling by their largest component. The upstream `dot(normal, normal) > 1e-8` test replaced valid normals on small triangles with UP, causing bright spots. True zero sums still use UP.
 - Solver teardown releases valid uniform sets before their dependent buffers, checks peer sets on the render thread, and detaches output textures before freeing them. `RID.is_valid()` alone does not detect a set automatically destroyed when a peer frees its buffers.
 - Optional `body_collider_preparer` / `body_collider_packer` callbacks accept packed mesh/skin/shape data and current bone poses. The human labs use native `HumanRig` methods to pack the exact arm surface with all four bone weights; no per-triangle GDScript skinning. Its outward-wound triangles enable signed nearest-surface contact (extra skinned-target binding, 32-byte push constants). This native path restores contact after fishing/peer constraints; the original proxy path retains its two-sided contact mode.
+
+## Local change (2026-11-28)
+
+`src/cloth_pose_tap.gd` and `GPUClothSolver.use_final_pose` (off by default): the solver reads the skeleton pose after the other skeleton modifiers (a foot IK) through a tap modifier placed last, instead of the pose from outside the modifier stack. Used by `HumanAvatar` (task 106).
+- `request_positions()` / `latest_positions` (gpu_cloth_solver.gd): a readback of the particle positions for the cloth lab (tests/manual/cloth/cloth_lab.gd).
+- free_side_collision (local patch): primitive collider side from the substep-start position (cloth_collide.glsl pad_g1 @88), for cloth hanging free.
+- edge_collision (local patch): shaders/compute/cloth_collide_edges.glsl, the cloth's edges against the primitive capsules (side from the substep start), per constraint group inside the iteration loop.

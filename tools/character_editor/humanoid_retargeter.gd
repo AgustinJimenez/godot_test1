@@ -248,6 +248,8 @@ static func retarget_clip(src_skeleton: Skeleton3D, src_animation: Animation,
 		if match_arm_positions or arm_rest_differs:
 			_match_arm_skeleton_positions(anim, src_skeleton, target_skeleton, target_global,
 					out_rot_track, source_to_target_facing, arm_position_scale, arm_config)
+		if arm_rest_differs:
+			_retarget_fingers(anim, src_skeleton, target_skeleton, arm_config, out_rot_track)
 		# hip_axis: [source left hip, source right hip, target left upleg, target right upleg]. The facing difference is then
 		# measured from those two axes on this frame (the rest poses of a GVHMR clip carry the first frame's turn), and the
 		# hips' travel is turned by the same yaw so the character moves the way its body is facing.
@@ -318,6 +320,68 @@ static func _with_source_forearms(src_skeleton: Skeleton3D, config: BoneMapConfi
 				filled["source_forearm"] = String(src_skeleton.get_bone_name(parent))
 		copy.arm_chains.append(filled)
 	return copy
+
+
+const FINGER_NAMES: PackedStringArray = ["Thumb", "Index", "Middle", "Ring", "Pinky"]
+
+
+## The hand's own frame from its bones (not from the bones' rolls, which differ between rigs): y from the wrist to the middle finger's root, x across the hand
+## (index to pinky root), z their cross. The same rule on both rigs, so a vector in one hand's frame is the same vector in the other's.
+static func _hand_frame(skeleton: Skeleton3D, hand: StringName, finger_prefix: String) -> Basis:
+	var wrist := skeleton.find_bone(hand)
+	var middle := skeleton.find_bone(StringName(finger_prefix + "Middle1"))
+	var index := skeleton.find_bone(StringName(finger_prefix + "Index1"))
+	var pinky := skeleton.find_bone(StringName(finger_prefix + "Pinky1"))
+	if wrist < 0 or middle < 0 or index < 0 or pinky < 0:
+		return Basis.IDENTITY
+	var along := (skeleton.get_bone_global_rest(middle).origin - skeleton.get_bone_global_rest(wrist).origin).normalized()
+	var across := skeleton.get_bone_global_rest(pinky).origin - skeleton.get_bone_global_rest(index).origin
+	across = (across - along * along.dot(across)).normalized()
+	return Basis(across, along, across.cross(along).normalized())
+
+
+## The fingers' curl and spread carried over through the hand's own frame: a finger bone's rotation relative to the hand, beyond its rest, is taken in the source
+## hand's frame and put into the target hand's frame. Copying the bones' local rotations through the rest poses turned a curl into a twist along the finger
+## when the two hands rest in other poses (a T-pose clip's curl on an A-pose hand).
+static func _retarget_fingers(anim: Animation, src_skel: Skeleton3D, target_skel: Skeleton3D, config: BoneMapConfig, out_rot_track: Dictionary) -> void:
+	var reverse: Dictionary = {}
+	for source_name: StringName in config.bone_map:
+		reverse[config.bone_map[source_name]] = source_name
+	for chain: Dictionary in config.arm_chains:
+		var target_hand := StringName(chain["target_hand"])
+		var source_hand := StringName(chain["source_hand"])
+		var source_prefix := String(source_hand)
+		var target_prefix := String(target_hand)
+		var src_hand_idx := src_skel.find_bone(source_hand)
+		var target_hand_idx := target_skel.find_bone(target_hand)
+		if src_hand_idx < 0 or target_hand_idx < 0:
+			continue
+		var src_frame := _hand_frame(src_skel, source_hand, source_prefix)
+		var target_frame := _hand_frame(target_skel, target_hand, target_prefix)
+		var src_hand_rest := src_skel.get_bone_global_rest(src_hand_idx).basis
+		var target_hand_rest := target_skel.get_bone_global_rest(target_hand_idx).basis
+		# source hand-local vector -> target hand-local vector
+		var to_target := (target_hand_rest.inverse() * target_frame) * (src_hand_rest.inverse() * src_frame).inverse()
+		var src_hand_pose := _manual_global_pose(src_skel, src_hand_idx).basis
+		for finger: String in FINGER_NAMES:
+			var parent_in_hand := Basis.IDENTITY # (the previous joint's rotation relative to the hand, in the target)
+			for joint in range(1, 4):
+				var target_name := StringName("%s%s%d" % [target_prefix, finger, joint])
+				if not reverse.has(target_name) or not out_rot_track.has(target_name):
+					break
+				var src_idx := src_skel.find_bone(reverse[target_name])
+				var target_idx := target_skel.find_bone(target_name)
+				if src_idx < 0 or target_idx < 0:
+					break
+				var src_in_hand := src_hand_pose.inverse() * _manual_global_pose(src_skel, src_idx).basis
+				var src_rest_in_hand := src_hand_rest.inverse() * src_skel.get_bone_global_rest(src_idx).basis
+				var curl := src_in_hand * src_rest_in_hand.inverse()
+				var target_rest_in_hand := target_hand_rest.inverse() * target_skel.get_bone_global_rest(target_idx).basis
+				var target_in_hand := (to_target * curl * to_target.inverse()) * target_rest_in_hand
+				var local := parent_in_hand.inverse() * target_in_hand
+				var track: int = out_rot_track[target_name]
+				anim.track_set_key_value(track, anim.track_get_key_count(track) - 1, Basis(local.get_rotation_quaternion()).get_rotation_quaternion())
+				parent_in_hand = target_in_hand
 
 
 ## True when an arm's rest direction (shoulder to hand, in the skeleton's own space) differs between the two rigs by more than ARM_REST_GAP.

@@ -240,6 +240,23 @@ extends Node3D
 ## Native signed contact affects only the body region near the animated target.
 ## Separate from max_travel_distance: an unlimited leash must still collide.
 @export var body_collider_contact_reach: float = 0.04
+## LOCAL PATCH (godot_test1): primitive colliders decide which side of themselves a particle belongs on from where it was at the start of the substep, not from
+## its skinned/rest position. For cloth that hangs free (a curtain, a flag) so a collider can pass through it; garments keep the default (off).
+@export var free_side_collision: bool = false
+## LOCAL PATCH (godot_test1): also collide the cloth's EDGES with the primitive capsules (cloth_collide_edges.glsl), so a collider cannot pass through the cloth
+## between two particles. Costs one more dispatch per constraint group per iteration.
+@export var edge_collision: bool = false
+var _collide_edges_shader: RID
+var _collide_edges_pipeline: RID
+var _collide_edges_uniform_set: RID
+var _collide_edges_push: PackedByteArray
+var _collide_edges_blend := 1.0
+## LOCAL PATCH (godot_test1): the primitive colliders move from their pose of the previous frame to the current one ACROSS the substeps (capsules only), instead of
+## standing at the current pose for all of them. A collider that travels more than the cloth's clearance in one frame (a fast rod) would otherwise start every frame
+## already inside the cloth, which no contact method can undo.
+@export var interpolate_colliders: bool = false
+var _colliders_prev_buffer: RID
+var _prev_col_bytes: PackedByteArray
 var _native_collider_data: Dictionary = {}
 ## Minimum bone-weight a vertex needs to be claimed by that bone for radius
 ## fitting. Verts in joint regions (knee, elbow, neck-to-shoulder) often have
@@ -456,6 +473,22 @@ var _skin_collide_uniform_set: RID
 # ---------------------------------------------------------------------------
 var _mesh_instance_node: MeshInstance3D
 var _skeleton_node: Skeleton3D
+## Read the skeleton's FINAL pose (after the other skeleton modifiers, a foot IK for one) instead of the pose before them: a ClothPoseTap is added to the skeleton,
+## last in its modifier order (ClothPoseTap.move_last() after adding another modifier). Off: the plain Skeleton3D read, as before.
+@export var use_final_pose: bool = false
+const POSE_TAP := preload("res://addons/godot_gpu_cloth/src/cloth_pose_tap.gd")
+var _pose_tap: SkeletonModifier3D
+
+
+func _bone_pose(bone: int) -> Transform3D:
+	if _pose_tap != null and bone < (_pose_tap.get("poses") as Array).size():
+		return (_pose_tap.get("poses") as Array)[bone]
+	return _skeleton_node.get_bone_global_pose(bone)
+
+
+## The tap of this solver (null unless use_final_pose); the owner of the skeleton calls move_last() on it after adding modifiers.
+func get_pose_tap() -> SkeletonModifier3D:
+	return _pose_tap
 var _skin: Skin
 # When false, the solver runs in "unrigged" mode: skeleton + skin are absent,
 # the simulation coordinate frame is the solver's own local space, the skin
@@ -640,7 +673,7 @@ func _exit_tree() -> void:
 	# Hazard 8 — every free_rid must run on the render thread that owns the main RD.
 	var rids: Array = [
 		_positions_buffer, _predicted_buffer, _velocities_buffer,
-		_constraints_buffer, _colliders_buffer,
+		_constraints_buffer, _colliders_buffer, _colliders_prev_buffer,
 		_rest_positions_buffer, _bone_indices_buffer, _bone_weights_skin_buffer,
 		_bone_transforms_buffer, _skinned_targets_buffer, _cloth_weights_buffer,
 		_face_normals_buffer, _indices_gpu_buffer,
@@ -655,20 +688,20 @@ func _exit_tree() -> void:
 		_normals_pipeline, _output_pipeline,
 		_fishing_pipeline, _pin_override_pipeline,
 		_skin_collide_pipeline, _collide_tris_pipeline, _skin_collide_tris_pipeline,
-		_peer_collide_pipeline, _peer_skin_collide_pipeline,
+		_peer_collide_pipeline, _peer_skin_collide_pipeline, _collide_edges_pipeline,
 		_skin_shader, _predict_shader, _solve_shader,
 		_update_shader, _collide_shader, _warm_start_shader,
 		_normals_shader, _output_shader,
 		_fishing_shader, _pin_override_shader,
 		_skin_collide_shader, _collide_tris_shader, _skin_collide_tris_shader,
-		_peer_collide_shader, _peer_skin_collide_shader,
+		_peer_collide_shader, _peer_skin_collide_shader, _collide_edges_shader,
 	]
 	# Free uniform sets BEFORE buffers: freeing a buffer automatically destroys
 	# the sets that reference it. RID.is_valid() only tests for a nonzero handle,
 	# so it cannot detect those destroyed sets (including sets owned by peers).
 	var uniform_sets: Array = [
 		_skin_uniform_set, _predict_uniform_set, _solve_uniform_set,
-		_update_uniform_set, _collide_uniform_set, _warm_start_uniform_set,
+		_update_uniform_set, _collide_uniform_set, _warm_start_uniform_set, _collide_edges_uniform_set,
 		_normals_uniform_set, _output_uniform_set,
 		_fishing_uniform_set, _pin_override_uniform_set,
 		_skin_collide_uniform_set, _collide_tris_uniform_set, _skin_collide_tris_uniform_set,
@@ -734,6 +767,10 @@ func _initialize() -> void:
 	# the rigged path to run — half-rigged setups (skin but no skeleton, or
 	# vice versa) fall back to unrigged and warn.
 	_skeleton_node = get_node_or_null(skeleton) as Skeleton3D
+	if use_final_pose and _skeleton_node != null and _pose_tap == null:
+		_pose_tap = POSE_TAP.new()
+		_pose_tap.name = "ClothPoseTap_" + String(name)
+		_skeleton_node.add_child(_pose_tap)
 	_skin = _mesh_instance_node.get_skin()
 	_use_skinning = (_skeleton_node != null and _skin != null)
 	_ref_node = _skeleton_node if _use_skinning else (self as Node3D)
@@ -1109,7 +1146,7 @@ func _initialize() -> void:
 				if bone_idx < 0:
 					bone_matrices[bi] = Transform3D.IDENTITY
 				else:
-					bone_matrices[bi] = _skeleton_node.get_bone_global_pose(bone_idx) * _skin.get_bind_pose(bi)
+					bone_matrices[bi] = _bone_pose(bone_idx) * _skin.get_bind_pose(bi)
 			for w in _particle_count:
 				var sv: int = _first_sv[w]
 				var v: Vector3 = _welded_positions[w]
@@ -1456,6 +1493,8 @@ func _gpu_do_init(init_data: Dictionary) -> void:
 	lambda_init_bytes.resize(max(_constraint_count * 4, 16))
 	_lambda_buffer            = _rd.storage_buffer_create(lambda_init_bytes.size(), lambda_init_bytes)
 	_colliders_buffer         = _rd.storage_buffer_create(max(col_bytes.size(), 64), col_bytes)
+	_colliders_prev_buffer    = _rd.storage_buffer_create(max(col_bytes.size(), 64), col_bytes)
+	_prev_col_bytes           = col_bytes
 	_rest_positions_buffer    = _rd.storage_buffer_create(rest_bytes.size(),      rest_bytes)
 	_bone_indices_buffer      = _rd.storage_buffer_create(bone_idx_bytes.size(),  bone_idx_bytes)
 	_bone_weights_skin_buffer = _rd.storage_buffer_create(bone_w_bytes.size(),    bone_w_bytes)
@@ -1518,6 +1557,8 @@ func _gpu_do_init(init_data: Dictionary) -> void:
 	_normals_shader     = _load_shader(_plugin_dir + "/shaders/compute/cloth_normals.glsl")
 	_output_shader      = _load_shader(_plugin_dir + "/shaders/compute/cloth_output.glsl")
 	_skin_collide_shader = _load_shader(_plugin_dir + "/shaders/compute/cloth_skin_collide.glsl")
+	if edge_collision:
+		_collide_edges_shader = _load_shader(_plugin_dir + "/shaders/compute/cloth_collide_edges.glsl")
 	if _collider_tris.size() > 0:
 		_collide_tris_shader = _load_shader(_plugin_dir + "/shaders/compute/cloth_collide_triangles.glsl")
 		_skin_collide_tris_shader = _load_shader(_plugin_dir + "/shaders/compute/cloth_skin_collide_triangles.glsl")
@@ -1543,6 +1584,8 @@ func _gpu_do_init(init_data: Dictionary) -> void:
 	_normals_pipeline    = _rd.compute_pipeline_create(_normals_shader)
 	_output_pipeline     = _rd.compute_pipeline_create(_output_shader)
 	_skin_collide_pipeline = _rd.compute_pipeline_create(_skin_collide_shader)
+	if edge_collision:
+		_collide_edges_pipeline = _rd.compute_pipeline_create(_collide_edges_shader)
 	if _collider_tris.size() > 0:
 		_collide_tris_pipeline = _rd.compute_pipeline_create(_collide_tris_shader)
 		_skin_collide_tris_pipeline = _rd.compute_pipeline_create(_skin_collide_tris_shader)
@@ -1585,7 +1628,17 @@ func _gpu_do_init(init_data: Dictionary) -> void:
 		_make_uniform(1, _predicted_buffer),
 		_make_uniform(4, _colliders_buffer),
 		_make_uniform(5, _skinned_targets_buffer),
+		_make_uniform(6, _colliders_prev_buffer),
 	])
+	if edge_collision:
+		_collide_edges_uniform_set = _create_uniform_set(_collide_edges_shader, [
+			_make_uniform(0, _positions_buffer),
+			_make_uniform(1, _predicted_buffer),
+			_make_uniform(3, _constraints_buffer),
+			_make_uniform(4, _colliders_buffer),
+			_make_uniform(6, _colliders_prev_buffer),
+		])
+		_collide_edges_push = PackedByteArray(); _collide_edges_push.resize(32)
 	_warm_start_uniform_set = _create_uniform_set(_warm_start_shader, [
 		_make_uniform(0, _positions_buffer),
 		_make_uniform(1, _predicted_buffer),
@@ -1835,7 +1888,7 @@ func _simulate(delta: float) -> void:
 	# Gravity Y and Z (X is at offset 4); padding for non-predict shaders.
 	_pbd_push.encode_float(80, local_gravity.y)
 	_pbd_push.encode_float(84, local_gravity.z)
-	_pbd_push.encode_float(88, 0.0)
+	_pbd_push.encode_float(88, 1.0 if free_side_collision else 0.0)
 	_pbd_push.encode_float(92, 0.0)
 
 	var push_copy        := _pbd_push.duplicate()
@@ -1862,7 +1915,12 @@ func _gpu_do_simulate(
 	if bone_bytes.size() > 0:
 		_rd.buffer_update(_bone_transforms_buffer, 0, bone_bytes.size(), bone_bytes)
 	if col_bytes.size() > 0:
+		if _prev_col_bytes.size() == col_bytes.size():
+			_rd.buffer_update(_colliders_prev_buffer, 0, _prev_col_bytes.size(), _prev_col_bytes)
+		else:
+			_rd.buffer_update(_colliders_prev_buffer, 0, col_bytes.size(), col_bytes)
 		_rd.buffer_update(_colliders_buffer, 0, col_bytes.size(), col_bytes)
+		_prev_col_bytes = col_bytes
 	if _has_anchors and pin_bytes.size() > 0:
 		_rd.buffer_update(_pin_overrides_buffer, 0, pin_bytes.size(), pin_bytes)
 	if tri_bytes.size() > 0:
@@ -1927,6 +1985,9 @@ func _gpu_do_simulate(
 			_rd.compute_list_add_barrier(cl)
 
 	for _s in p_substeps:
+		# the colliders' place for this substep (1 = the current pose; less, between last frame's pose and this one)
+		push.encode_float(92, float(_s + 1) / float(p_substeps) if interpolate_colliders else 1.0)
+		_collide_edges_blend = float(_s + 1) / float(p_substeps) if interpolate_colliders else 1.0
 		# PREDICT
 		_rd.compute_list_bind_compute_pipeline(cl, _predict_pipeline)
 		_rd.compute_list_bind_uniform_set(cl, _predict_uniform_set, 0)
@@ -1962,6 +2023,18 @@ func _gpu_do_simulate(
 				_rd.compute_list_set_push_constant(cl, push, 96)
 				_rd.compute_list_dispatch(cl, groups, 1, 1)
 				_rd.compute_list_add_barrier(cl)
+				if edge_collision:
+					_rd.compute_list_bind_compute_pipeline(cl, _collide_edges_pipeline)
+					_rd.compute_list_bind_uniform_set(cl, _collide_edges_uniform_set, 0)
+					_collide_edges_push.encode_u32(8, _collider_count)
+					_collide_edges_push.encode_float(12, _collide_edges_blend)
+					_collide_edges_push.encode_float(16, 1.0 / float(p_substeps))
+					for grp in _constraint_groups:
+						_collide_edges_push.encode_u32(0, int(grp.offset))
+						_collide_edges_push.encode_u32(4, int(grp.count))
+						_rd.compute_list_set_push_constant(cl, _collide_edges_push, 32)
+						_rd.compute_list_dispatch(cl, ceili(float(grp.count) / 64.0), 1, 1)
+						_rd.compute_list_add_barrier(cl)
 				_rd.compute_list_bind_compute_pipeline(cl, _solve_pipeline)
 				_rd.compute_list_bind_uniform_set(cl, _solve_uniform_set, 0)
 
@@ -2921,7 +2994,7 @@ func _pack_bone_matrices() -> PackedByteArray:
 		var bone_idx: int = _bind_to_bone[bi]
 		if bone_idx < 0:
 			continue
-		var m: Transform3D = _skeleton_node.get_bone_global_pose(bone_idx) * _skin.get_bind_pose(bi)
+		var m: Transform3D = _bone_pose(bone_idx) * _skin.get_bind_pose(bi)
 		var off := bi * 48
 		data.encode_float(off +  0, m.basis.x.x); data.encode_float(off +  4, m.basis.y.x)
 		data.encode_float(off +  8, m.basis.z.x); data.encode_float(off + 12, m.origin.x)
@@ -2974,8 +3047,8 @@ func _pack_colliders() -> PackedByteArray:
 	# a single point, which the capsule SDF handles correctly.
 	if _use_skinning:
 		for ac in _auto_colliders:
-			var a_skel: Vector3 = _skeleton_node.get_bone_global_pose(ac.bone_a).origin
-			var b_skel: Vector3 = _skeleton_node.get_bone_global_pose(ac.bone_b).origin
+			var a_skel: Vector3 = _bone_pose(ac.bone_a).origin
+			var b_skel: Vector3 = _bone_pose(ac.bone_b).origin
 			# Capsule layout matches GPUClothCollider.pack_collider_data:
 			#   vec4[0]: a.xyz, radius
 			#   vec4[1]: b.xyz, shape_type=0.0
@@ -2995,7 +3068,7 @@ func _pack_colliders() -> PackedByteArray:
 		# so the existing collide shader handles it as a sphere without changes.
 		# Center = bone_pose * local_offset (vert's current skinned position).
 		for sp in _auto_spheres:
-			var center: Vector3 = _skeleton_node.get_bone_global_pose(sp.bone) * sp.local_offset
+			var center: Vector3 = _bone_pose(sp.bone) * sp.local_offset
 			var off := write_idx * 64
 			data.encode_float(off +  0, center.x)
 			data.encode_float(off +  4, center.y)
@@ -3197,7 +3270,7 @@ func _pack_collider_tris() -> PackedByteArray:
 	if not _native_collider_data.is_empty() and body_collider_packer.is_valid():
 		var poses: Array = []
 		for i in _skeleton_node.get_bone_count():
-			poses.append(_skeleton_node.get_bone_global_pose(i))
+			poses.append(_bone_pose(i))
 		return body_collider_packer.call(_native_collider_data, poses)
 	# Cache each bone's pose just once per frame — many tris share bones.
 	var bone_poses: Dictionary = {}
@@ -3209,7 +3282,7 @@ func _pack_collider_tris() -> PackedByteArray:
 			if bone_poses.has(bi):
 				pose = bone_poses[bi]
 			else:
-				pose = _skeleton_node.get_bone_global_pose(bi)
+				pose = _bone_pose(bi)
 				bone_poses[bi] = pose
 			var world: Vector3 = pose * v.local
 			_collider_tri_bytes.encode_float(write +  0, world.x)
@@ -3332,6 +3405,37 @@ func _ensure_debug_setup() -> void:
 	_debug_setup_done = true
 
 
+## The simulated particles' positions in the reference frame (solver-local when unrigged), as of a few frames ago: request_positions() asks for them and they
+## arrive in latest_positions on a later frame. For tests and tuning labs only (it stalls the render thread for the readback).
+var latest_positions: PackedVector3Array
+## The process frame (Engine.get_process_frames) at which the request for latest_positions was made.
+var latest_positions_frame := -1
+var _position_requests: Array[int] = []
+
+
+func request_positions() -> void:
+	if _rd != null:
+		_position_requests.append(Engine.get_process_frames())
+		RenderingServer.call_on_render_thread(_read_positions_render)
+
+
+func _read_positions_render() -> void:
+	if not _rd or not _positions_buffer.is_valid():
+		return
+	call_deferred("_store_positions", _rd.buffer_get_data(_positions_buffer))
+
+
+func _store_positions(data: PackedByteArray) -> void:
+	if not _position_requests.is_empty():
+		latest_positions_frame = _position_requests.pop_front()
+	var count: int = mini(_particle_count, data.size() / 16)
+	var result := PackedVector3Array()
+	result.resize(count)
+	for i in count:
+		result[i] = Vector3(data.decode_float(i * 16), data.decode_float(i * 16 + 4), data.decode_float(i * 16 + 8))
+	latest_positions = result
+
+
 # Render thread: read positions and velocities back, queue draw on game thread.
 func _debug_readback() -> void:
 	if not _rd:
@@ -3401,12 +3505,12 @@ func _draw_debug_colliders(im: ImmediateMesh) -> void:
 	# Auto-collider capsules (rigged mode only — array is empty otherwise).
 	if _use_skinning:
 		for ac in _auto_colliders:
-			var a_skel: Vector3 = _skeleton_node.get_bone_global_pose(ac.bone_a).origin
-			var b_skel: Vector3 = _skeleton_node.get_bone_global_pose(ac.bone_b).origin
+			var a_skel: Vector3 = _bone_pose(ac.bone_a).origin
+			var b_skel: Vector3 = _bone_pose(ac.bone_b).origin
 			_draw_capsule_wireframe(im, a_skel, b_skel, ac.radius, auto_color)
 		# Sphere cloud — each sphere drawn as 3 orthogonal circles for clarity.
 		for sp in _auto_spheres:
-			var center: Vector3 = _skeleton_node.get_bone_global_pose(sp.bone) * sp.local_offset
+			var center: Vector3 = _bone_pose(sp.bone) * sp.local_offset
 			_draw_sphere_wireframe(im, center, sp.radius, sphere_color)
 
 	# Manual GPUClothColliders — capsule and sphere only (skip boxes for now).
@@ -3434,7 +3538,7 @@ func _draw_debug_colliders(im: ImmediateMesh) -> void:
 				if bone_poses.has(bi):
 					pose = bone_poses[bi]
 				else:
-					pose = _skeleton_node.get_bone_global_pose(bi)
+					pose = _bone_pose(bi)
 					bone_poses[bi] = pose
 				pts.append(pose * v.local)
 			im.surface_set_color(tri_color); im.surface_add_vertex(pts[0])

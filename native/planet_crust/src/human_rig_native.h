@@ -67,6 +67,9 @@ public:
 	//   attach_skinned(cloth, body, skeleton) transfer_skin + the body skin's bind names + the instance moved under the skeleton: the underwear
 	static Ref<ArrayMesh> skin_to_bone(const Ref<ArrayMesh> &p_mesh);
 	static Ref<ArrayMesh> transfer_skin(const Ref<ArrayMesh> &p_cloth, const Ref<ArrayMesh> &p_body);
+	// A copy of a 4-bone skinned mesh whose vertices that carry one of `p_bones` have their weights averaged with their neighbours' `p_passes` times (each pass keeps 1 - p_amount
+	// of its own): the glutes dented when a thigh swung back because the pelvis-to-thigh change took a few millimetres. Pass the hips and thighs.
+	static Ref<ArrayMesh> smooth_skin(const Ref<ArrayMesh> &p_mesh, const PackedInt32Array &p_bones, int p_passes, double p_amount);
 	static bool attach_rigid(MeshInstance3D *p_mesh, Skeleton3D *p_skeleton, const StringName &p_bone);
 	static bool attach_skinned(MeshInstance3D *p_cloth, MeshInstance3D *p_body, Skeleton3D *p_skeleton);
 	// The JSON written by make_rig.py as a Dictionary ({} when the file is missing or broken).

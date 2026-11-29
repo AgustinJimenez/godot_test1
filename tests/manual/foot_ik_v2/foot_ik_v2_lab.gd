@@ -218,7 +218,7 @@ func _use_parametric_human() -> void:
 	if player_body == null and body != null and body.get_script() != null and "_avatar" in body:
 		player_body = body
 	if player_body != null and "_avatar" in player_body:
-		player_body._avatar = HumanAvatar.build({"gender": "male"})
+		player_body._avatar = HumanAvatar.build({"gender": "male", "clothes": "villager"}, 1, player_body.simulate_avatar_cloth) # (the editor's default: the villager clothes, simulated)
 
 
 ## The comparison row's ~20 players are stock dummies (each avatar costs about 8 s to build): only the lab's own Player is the parametric human. Its _ready has run

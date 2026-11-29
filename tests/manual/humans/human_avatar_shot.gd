@@ -1,19 +1,32 @@
 extends SceneTree
 ## A picture of a saved character as the game builds it (HumanAvatar, task 106), lit by a plain sun.
-## godot --path . --screen 1 --windowed --script tests/manual/humans/human_avatar_shot.gd -- --character=NAME --out=PNG [--yaw=DEG] [--face] [--walk]
-## --walk plays the Mixamo walk clip on the avatar (retargeted by the clip's own bone names).
+## godot --path . --screen 1 --windowed --script tests/manual/humans/human_avatar_shot.gd -- --character=NAME --out=PNG [--yaw=DEG] [--face] [--hips] [--walk] [--clip=FBX] [--time=SECONDS]
+## --walk poses the avatar at --time= of the Mixamo walk (retargeted as the game does); --yaw=180 looks at the back.
 
 var _frames := 0
 var _out := ""
 var _avatar: Node3D
+var _walk := false
+var _walk_time := 0.4
+var _clip := "res://assets/models/action_adventure_pack/walking.fbx"
+var _skeleton: Skeleton3D
+var _cloth := false
+var _play := false
+var _ual := ""   # --ual=CLIP: a clip of the Universal Animation Library (the player's own: Jump, Walk, ...) retargeted the way the game does
+var _anim: Animation
+var _camera: Camera3D
+var _cam_off := Vector3.ZERO
 
 
 func _init() -> void:
 	var name := "avatar_test"
 	var yaw := 0.0
 	var face := false
+	var hips := false
+	var torso := false
 	var walk := false
 	var pose := false
+	var walk_time := 0.4
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--character="):
 			name = arg.trim_prefix("--character=")
@@ -23,11 +36,26 @@ func _init() -> void:
 			yaw = float(arg.trim_prefix("--yaw="))
 		elif arg == "--face":
 			face = true
+		elif arg == "--hips":
+			hips = true
+		elif arg == "--torso":   # the camera on the arms and chest
+			torso = true
 		elif arg == "--walk":
 			walk = true
+		elif arg == "--cloth":
+			_cloth = true
+		elif arg.begins_with("--ual="):
+			_ual = arg.trim_prefix("--ual=")
+			walk = true
+		elif arg == "--play":
+			_play = true
 		elif arg == "--pose":
 			pose = true
-	_avatar = HumanAvatar.build_saved(name)
+		elif arg.begins_with("--clip="):
+			_clip = arg.trim_prefix("--clip=")
+		elif arg.begins_with("--time="):
+			walk_time = float(arg.trim_prefix("--time="))
+	_avatar = HumanAvatar.build_saved(name, "user://characters", _cloth)
 	if _avatar == null:
 		print("HUMAN_AVATAR_SHOT no character ", name)
 		quit(1)
@@ -52,7 +80,11 @@ func _init() -> void:
 	get_root().add_child(root)
 	var skeleton: Skeleton3D = _avatar.find_children("*", "Skeleton3D", true, false)[0]
 	var head_y: float = skeleton.get_bone_global_rest(skeleton.find_bone("mixamorig_Head")).origin.y
-	if face:
+	if hips:
+		camera.look_at_from_position(Vector3(0.0, head_y * 0.52, head_y * 0.75), Vector3(0.0, head_y * 0.5, 0.0))
+	elif torso:
+		camera.look_at_from_position(Vector3(0.0, head_y * 0.85, head_y * 1.0), Vector3(0.0, head_y * 0.85, 0.0))
+	elif face:
 		camera.look_at_from_position(Vector3(0.0, head_y + 0.05, 0.75), Vector3(0.0, head_y + 0.05, 0.0))
 	else:
 		camera.look_at_from_position(Vector3(0.0, head_y * 0.55, head_y * 1.5), Vector3(0.0, head_y * 0.52, 0.0))
@@ -65,24 +97,97 @@ func _init() -> void:
 			skeleton.set_bone_pose_rotation(i, skeleton.get_bone_rest(i).basis.get_rotation_quaternion() * Quaternion(Vector3.FORWARD, deg_to_rad(70.0 if bone.contains("Left") else -70.0)))
 		var knee: int = skeleton.find_bone("mixamorig_LeftLeg")
 		skeleton.set_bone_pose_rotation(knee, skeleton.get_bone_rest(knee).basis.get_rotation_quaternion() * Quaternion(Vector3.RIGHT, deg_to_rad(-60.0)))
-	if walk:
-		var clip_root: Node = (load("res://assets/models/action_adventure_pack/walking.fbx") as PackedScene).instantiate()
+	_walk = walk
+	_walk_time = walk_time
+	_skeleton = skeleton
+	_camera = camera
+
+
+func _apply_walk() -> void:
+	var skeleton: Skeleton3D = _skeleton
+	var walk_time := _walk_time
+	if _anim != null:
+		_pose(_anim, skeleton, walk_time)
+		return
+	if _walk and _ual != "":
+		var player_constants: Dictionary = (load("res://actors/player/player_body.gd") as GDScript).get_script_constant_map()   # (loaded here, not named: the player script needs the game's autoloads to compile)
+		var ual_root: Node = (load(player_constants["UAL_PATH"]) as PackedScene).instantiate()
+		var ual_player := ual_root.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		var ual_skeleton := ual_root.find_child("Skeleton3D", true, false) as Skeleton3D
+		var ual_source: Animation = null
+		for library_name: StringName in ual_player.get_animation_library_list():
+			if ual_player.get_animation_library(library_name).has_animation(StringName(_ual)):
+				ual_source = ual_player.get_animation_library(library_name).get_animation(StringName(_ual))
+		var ual_map := {}
+		for bone_index: int in skeleton.get_bone_count():
+			var bone_name := skeleton.get_bone_name(bone_index)
+			if bone_name.begins_with("mixamorig_"):
+				ual_map[bone_name.trim_prefix("mixamorig_")] = bone_name
+		var ual_config := HumanoidRetargeter.build_bone_map_config(player_constants["BONE_MAP"], ual_map)
+		_anim = HumanoidRetargeter.retarget_clip(ual_skeleton, ual_source, skeleton, ual_config, false)
+		print("HUMAN_AVATAR_SHOT ual ", _ual, " length ", _anim.length, " tracks ", _anim.get_track_count())
+		ual_root.free()
+		_pose(_anim, skeleton, walk_time)
+		return
+	if _walk:
+		# the Mixamo walk the way the game retargets it (HumanoidRetargeter + the avatar's own bone names), the pose at --time= set straight on the skeleton
+		var clip_root: Node = (load(_clip) as PackedScene).instantiate()
 		var clip_player := clip_root.find_child("AnimationPlayer", true, false) as AnimationPlayer
-		var animation: Animation = clip_player.get_animation(clip_player.get_animation_list()[0]).duplicate()
-		var library := AnimationLibrary.new()
-		library.add_animation(&"walk", animation)
-		var player := AnimationPlayer.new()
-		_avatar.add_child(player)
-		player.root_node = player.get_path_to(skeleton.get_parent())
-		player.add_animation_library(&"", library)
-		player.play(&"walk")
-		player.seek(0.4, true)
-		player.pause()
+		var source_skeleton := clip_root.find_child("Skeleton3D", true, false) as Skeleton3D
+		var source: Animation = null
+		for library_name: StringName in clip_player.get_animation_library_list():
+			for clip_name: StringName in clip_player.get_animation_library(library_name).get_animation_list():
+				if clip_name != &"RESET":
+					source = clip_player.get_animation_library(library_name).get_animation(clip_name)
+		var humanoid_map := {}
+		for bone_index: int in skeleton.get_bone_count():
+			var bone_name := skeleton.get_bone_name(bone_index)
+			if bone_name.begins_with("mixamorig_"):
+				humanoid_map[bone_name.trim_prefix("mixamorig_")] = bone_name
+		var prefix = HumanoidRetargeter.detect_bone_prefix(source_skeleton)
+		print("HUMAN_AVATAR_SHOT prefix ", prefix, " source bones ", source_skeleton.get_bone_count(), " clip ", source.get_path() if source else "none", " tracks ", source.get_track_count() if source else -1)
+		var config := UniversalAnimationPools.mixamo_to_target_map_config(prefix if prefix != null else "mixamorig_", humanoid_map)
+		var animation: Animation = _anim if _anim != null else HumanoidRetargeter.retarget_clip(source_skeleton, source, skeleton, config, true, false)
+		if _anim == null:
+			HumanoidRetargeter.make_clip_in_place(animation)
+		_anim = animation
+		_pose(animation, skeleton, walk_time)
+		print("HUMAN_AVATAR_SHOT walk tracks ", animation.get_track_count(), " lleg ", skeleton.get_bone_pose_rotation(skeleton.find_bone("mixamorig_LeftUpLeg")), " rest ", skeleton.get_bone_rest(skeleton.find_bone("mixamorig_LeftUpLeg")).basis.get_rotation_quaternion())
 		clip_root.free()
+
+
+func _pose(animation: Animation, skeleton: Skeleton3D, walk_time: float) -> void:
+	for track: int in animation.get_track_count():
+		var bone := skeleton.find_bone(animation.track_get_path(track).get_subname(0))
+		if bone < 0:
+			continue
+		if animation.track_get_type(track) == Animation.TYPE_ROTATION_3D:
+			skeleton.set_bone_pose_rotation(bone, animation.rotation_track_interpolate(track, walk_time))
+		elif animation.track_get_type(track) == Animation.TYPE_POSITION_3D:
+			skeleton.set_bone_pose_position(bone, animation.position_track_interpolate(track, walk_time))
+	if _play and _camera != null:
+		var hips := skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("mixamorig_Hips")).origin
+		if _cam_off == Vector3.ZERO:
+			_cam_off = _camera.global_position - hips
+		_camera.global_position = hips + _cam_off
 
 
 func _process(_delta: float) -> bool:
 	_frames += 1
+	if _play:
+		if _frames >= 5:
+			_walk_time = fposmod((_frames - 5) / 60.0 * 1.0, _anim.length if _anim != null else 1.0)
+			_apply_walk()
+		var first := 8 if _ual != "" else 91
+		var step := 5 if _ual != "" else 7
+		if _frames >= first and (_frames - first) % step == 0 and _out != "":
+			var path := _out.replace(".png", "_%d.png" % _frames)
+			get_root().get_texture().get_image().save_png(path)
+			if _frames >= first + step * (14 if _ual != "" else 7):
+				quit(0)
+		return false
+	if _frames == 5:
+		_apply_walk()
 	if _frames == 30 and _out != "":
 		get_root().get_texture().get_image().save_png(_out)
 		print("HUMAN_AVATAR_SHOT saved ", _out)

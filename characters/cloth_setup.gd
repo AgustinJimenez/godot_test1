@@ -260,6 +260,11 @@ static func configure(solver: GPUClothSolver, garment: Dictionary) -> void:
 	# drawn 4 mm out along the normal (hides the skin where free cloth sinks onto capsules inside the body)
 	solver.cloth_render_offset = 0.004
 	solver.body_collider_thickness = 0.006
+	# the cloth's own contact settings (so every scene that shows it behaves the same): the capsules move across the substeps instead of jumping a frame at once, and
+	# the cloth's EDGES collide with them (an edge cannot run through an arm between two particles). "--cloth-edges=off" for a comparison.
+	var edges := not OS.get_cmdline_user_args().has("--cloth-edges=off")
+	solver.interpolate_colliders = edges
+	solver.edge_collision = edges
 	if covers.has("forearm"):
 		# a sleeve hangs loose over the arm: the exact arm surface, weighted like the body, packed in native code (plan 3: near characters only)
 		solver.body_collider_voxel_resolution = 1

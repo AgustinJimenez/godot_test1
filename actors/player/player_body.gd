@@ -326,6 +326,8 @@ func _setup_character_scene() -> void:
 	_target_humanoid_map = _detect_target_humanoid_map(skeleton, "" if _character_is_avatar else character_scene.resource_path)
 	_retarget_config = HumanoidRetargeter.build_bone_map_config(BONE_MAP, _target_humanoid_map)
 
+## The saved human's shirt and trousers hang and swing on the GPU cloth solver (about 1 ms a frame each); off: they follow the skeleton like skin.
+@export var simulate_avatar_cloth := true
 ## A prebuilt character node to adopt in the next _setup_character_scene() (HumanAvatar.build); consumed there.
 var _avatar: Node3D = null
 ## True while the character is a built one (no catalog entry: no stored cosmetics, no catalog humanoid map).
@@ -335,12 +337,22 @@ func _ready() -> void:
 	_apply_stored_profile_character()
 	_setup_character_scene()
 	_build_character_visuals()
+	call_deferred(&"_cloth_pose_taps_last")
+
+## The cloth solvers of the saved human read the skeleton's final pose through a tap that has to be the LAST modifier (after the foot IK and the others added above).
+func _cloth_pose_taps_last() -> void:
+	if character == null or not character.has_meta(&"human_cloth_solvers"):
+		return
+	for solver: Variant in character.get_meta(&"human_cloth_solvers"):
+		var tap: SkeletonModifier3D = (solver as GPUClothSolver).get_pose_tap() if is_instance_valid(solver) else null
+		if tap != null:
+			tap.call(&"move_last")
 
 ## Spawns as the Creator's chosen catalog character (ui/character_creator.gd via PlayerProfile).
 func _apply_stored_profile_character() -> void:
 	if PlayerProfile.human_character != "":
 		# the character saved by the parametric human editor (task 106)
-		_avatar = HumanAvatar.build_saved(PlayerProfile.human_character)
+		_avatar = HumanAvatar.build_saved(PlayerProfile.human_character, "user://characters", simulate_avatar_cloth, true)   # (the hair grows on a worker thread: the scene opens in about a second and a half, the hair follows)
 		if _avatar != null:
 			return
 		push_warning("PlayerBody: the saved character '%s' could not be loaded; the default character instead" % PlayerProfile.human_character)
