@@ -1430,7 +1430,7 @@ func _clip_sweep() -> void:
 		print("CLIP_SWEEP %s: worst %s %.1f mm |%s" % [label, worst_key, worst, text])
 		if worst > CLIP_SWEEP_LIMIT * 1000.0:
 			failures.append("%s: %s %.1f mm" % [label, worst_key, worst])
-	var amount := 0.0
+	var amount := 0.0 if OS.get_environment("CLIPFROM") == "" else float(OS.get_environment("CLIPFROM")) # (CLIPFROM=0.7: only the closed end of the sweep, CLIPITEMS=0: no items, for quick tries)
 	while amount <= 1.0001:
 		_grip_manual = true
 		_grip_slider.value = amount
@@ -1440,13 +1440,13 @@ func _clip_sweep() -> void:
 		for frame in 30:
 			await get_tree().physics_frame
 			worst_of.call(seen)
-		report.call("empty hand %.2f" % amount, seen)
+		report.call("empty hand %.2f (index relief %s deg)" % [amount, str((modifier._fist_relief.get("Index", []) as Array).map(func(r): return snappedf(rad_to_deg(r as float), 1.0)))], seen)
 		amount += CLIP_SWEEP_STEP
 	_grip_slider.value = 0.0 # (the items are picked up by an open hand, as in the game)
 	for frame in 60:
 		await get_tree().physics_frame
 	_grip_manual = false
-	for id in _items:
+	for id in (_items if OS.get_environment("CLIPITEMS") != "0" else []):
 		if id == "none":
 			continue
 		_reset_item(id)

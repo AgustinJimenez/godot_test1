@@ -97,10 +97,13 @@ var relax_scale := RELAX_SCALE_DEFAULT ## 0..1: how much of the relaxed pose the
 const FIST_THUMB_IP_BEND := 70.0 ## degrees: how far the thumb's end joint bends in a fist (a real thumb about 40-60; 0: not used, the end joint takes all the folding)
 const FIST_THUMB_PULL_PASSES := 12 ## how many times the thumb's end is drawn down onto the fingers in a fist
 const FIST_THUMB_PULL_MAX := 0.03 ## m: a thumb farther than this from the fingers is not drawn onto them
-const FIST_THUMB_LAY := 1.4 ## the thumb's flesh as a share of its radius, as it lies on the fingers (the room left round them while pushing it out is generous: the pull brings it onto the skin)
+const FIST_THUMB_LAY := 1.2 ## the thumb's flesh as a share of its radius, as it lies on the fingers (the room left round them while pushing it out is generous: the pull brings it onto the skin)
 const FIST_THUMB_LIFT := 0.05 ## m: how far above the target the thumb's base bone aims in a fist
 const FIST_THUMB_SWING := 60.0 ## degrees: the most the thumb's base bone turns from the animation's pose to lie over the fingers in a fist
 const SKIN_CLIP_SIDEWAYS := 0.004 ## m: a point counts as under another part's skin only within this of the line through the nearest vertex along its normal (`skin_clipping`)
+const FIST_THUMB_START := 0.6 ## the share of a fist the fingers have closed to before the thumb starts to come over them
+const FIST_THUMB_PRESS := 0.001 ## m: how far a fist's fingertip and the thumb's skin may go into each other before the finger opens
+const FIST_THUMB_END_OPEN := 0.4 ## rad: the most a fist's fingertip opens at its end joint to stay out of the thumb
 const FIST_CHECK_EVERY := 3 ## frames between two looks at a closing hand's fingers against its palm
 const FIST_CLIP_THUMB := 0.001 ## m: how far the thumb's skin may go into the palm holding an item
 const FIST_CLIP_MIDDLE := 0.0015 ## m: how far a finger's middle bone may go into the palm in a fist (a palm is soft)
@@ -261,7 +264,7 @@ func _process_modification_with_delta(delta: float) -> void:
 			var closures: Dictionary = _item_closures(skel, relax_side) if (relax_side == &"right" and grip_radius > 0.0 and close_amount < 0.0) else {} # (an item to grip: the fingers close on it by the closure each one has found)
 			_relax_hand(skel, relax_side, _relax_amount * (1.0 if grip_radius > 0.0 else 1.0 - _grip_amount), closures)
 			if close_amount > 0.0 and closures.is_empty():
-				_close_thumb(skel, relax_side, close_amount * _relax_amount * (1.0 - _grip_amount))
+				_close_thumb(skel, relax_side, clampf((close_amount - FIST_THUMB_START) / (1.0 - FIST_THUMB_START), 0.0, 1.0) * _relax_amount * (1.0 - _grip_amount)) # (the fingers curl first, then the thumb comes over them: it is never inside their curl)
 			if relax_side == &"right" and close_amount > 0.0 and closures.is_empty() and Engine.get_physics_frames() % FIST_CHECK_EVERY == 0:
 				_relieve_fist(skel)
 			elif relax_side == &"right" and close_amount < 0.0:
@@ -850,18 +853,27 @@ func _relieve_fist(skel: Skeleton3D) -> void:
 	var clip := palm_clipping(skel)
 	if clip.is_empty():
 		return
+	var thumb_clip := skin_clipping(skel, 0.012, [["Thumb", "Index"], ["Thumb", "Middle"], ["Thumb", "Ring"]]) # (the thumb lies over the curled fingers: a finger stops on it too)
 	for finger in ["Index", "Middle", "Ring", "Pinky"]:
 		var relief: Array = _fist_relief.get(finger, [0.0, 0.0, 0.0])
 		var per_bone: Array = clip.get(finger + "_bones", [0.0, 0.0, 0.0])
 		var over := maxf((per_bone[1] as float) * 0.001 / FIST_CLIP_MIDDLE, (per_bone[2] as float) * 0.001 / FIST_CLIP_END) # (1: the most the middle bone and the fingertip may go into the palm)
-		if over > 1.0:
+		var in_thumb := 0.0 # (m: the finger's end bone and the thumb's skin in each other, either way)
+		for key in [finger + ">Thumb", "Thumb>" + finger]:
+			var where: Array = thumb_clip.get(key + "@", [])
+			if where.size() == 2 and (where[0] if key.begins_with(finger) else where[1]) >= 2:
+				in_thumb = maxf(in_thumb, (thumb_clip.get(key, 0.0) as float) * 0.001)
+		var thumb_over := in_thumb / FIST_THUMB_PRESS
+		if thumb_over > 1.0: # (on the thumb: the end joint opens, the bone that touches stops; the others keep their curl and so the thumb's aim, which is on the middle bones)
+			relief[2] = minf((relief[2] as float) + FIST_RELIEF_STEP * minf(thumb_over, 3.0), FIST_THUMB_END_OPEN)
+		if over > 1.0: # (in the palm: the knuckle opens first, the curl is kept)
 			var step := FIST_RELIEF_STEP * minf(over, 3.0)
 			for joint in [0, 1, 2]:
 				var room: float = (FIST_RELIEF_MAX[joint] as float) - (relief[joint] as float)
 				if room > 0.0:
 					relief[joint] = (relief[joint] as float) + minf(step, room)
 					break
-		elif over < 0.75: # (room to close again)
+		elif over < 0.75 and thumb_over < 0.5: # (room to close again)
 			for joint in [2, 1, 0]:
 				if (relief[joint] as float) > 0.0:
 					relief[joint] = maxf((relief[joint] as float) - FIST_RELIEF_STEP * 0.25, 0.0)
@@ -1524,7 +1536,7 @@ func _close_thumb(skel: Skeleton3D, side: StringName, weight: float) -> void:
 		palm_centre = (base_points[0] + base_points[1] + base_points[2] + base_points[3]) * 0.25 # (the knuckles' middle)
 	var over := middle_points[0].lerp(middle_points[1], FIST_THUMB_OVER)
 	var outward := normal # (a fist: the thumb pad rests on the outer face of the curled index and middle fingers' middle bones: the side away from the palm)
-	var target_point := over + outward * ((FINGER_RADIUS["Index"] as float) + (FINGER_RADIUS["Thumb"] as float) * 0.8)
+	var target_point := over + outward * ((FINGER_RADIUS["Index"] as float) + (FINGER_RADIUS["Thumb"] as float) * 2.0)
 	var lengths := [original[0].distance_to(original[1]), original[1].distance_to(original[2]), original[2].distance_to(original[3])]
 	var p := original.duplicate()
 	var first_was := (original[1] - original[0]).normalized() # (the base bone turns toward the finger it lies over, by at most a thumb's turn; the other two bones bend in the plane that holds the target, arching away from the palm)
