@@ -399,6 +399,8 @@ func _physics_process(_delta: float) -> void:
 		player.carry_item(item)
 	_phase_frame += 1
 	hands.modifier.record_bones = true
+	if _check:
+		hands.modifier.contact_view_touch = TOUCH_GAP # (the per-bone skin report, from the first item on)
 	hands.modifier.use_real_item_shape = not _proxy_shape
 	if OS.get_environment("CLOSURE") != "" and hands.carried != null: # (a closure to try on the item, instead of the one it carries)
 		hands.carried.grip_closure = float(OS.get_environment("CLOSURE"))
@@ -1463,7 +1465,13 @@ func _clip_sweep() -> void:
 		for frame in 240:
 			await get_tree().physics_frame
 			worst_of.call(seen)
-		report.call("picking up and holding " + id, seen)
+		var settled := {} # (the hand as it holds the item once the grip has settled: what is seen while it is carried)
+		for frame in 60:
+			await get_tree().physics_frame
+			worst_of.call(settled)
+		print("CLIP_SWEEP %s: fingers fanned out for their neighbours %s rad (grip %.2f, looks %d)" % [id, str(modifier._spread_extra), modifier._grip_amount, modifier._spread_checks])
+		report.call("picking up " + id, seen)
+		report.call("holding " + id, settled)
 	print("CLIP_SWEEP %s%s" % ["PASS" if failures.is_empty() else "FAIL ", "; ".join(failures)])
 	get_tree().quit()
 
