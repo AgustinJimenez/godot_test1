@@ -361,6 +361,9 @@ func _physics_process(_delta: float) -> void:
 	if _has_arg_prefix("--fist-profile=") and not _palm_check_started and Engine.get_physics_frames() > 60 and player != null and player.item_hands != null and player.item_hands.modifier != null:
 		_palm_check_started = true
 		_fist_profile()
+	if "--clip-sweep" in OS.get_cmdline_user_args() and not _palm_check_started and Engine.get_physics_frames() > 60 and player != null and player.item_hands != null and player.item_hands.modifier != null:
+		_palm_check_started = true
+		_clip_sweep()
 	if "--palm-check" in OS.get_cmdline_user_args() and not _palm_check_started and Engine.get_physics_frames() > 60 and player != null and player.item_hands != null and player.item_hands.modifier != null:
 		_palm_check_started = true
 		_palm_check()
@@ -1397,6 +1400,75 @@ func _palm_check() -> void:
 	get_tree().quit()
 
 
+## `--clip-sweep` (headless ok): the hand's real skin against itself (`skin_clipping`: thumb in a finger, a finger in its neighbour, a finger in the palm) at every grip from extended to a fist (steps of
+## `CLIP_SWEEP_STEP`) and all through picking up and holding each item. One `CLIP_SWEEP` line per step (the worst pair, then every pair deeper than 0.5 mm); fails when any pair goes deeper than `CLIP_SWEEP_LIMIT`.
+func _clip_sweep() -> void:
+	var modifier := player.item_hands.modifier
+	modifier.skin_clip_on = true
+	var failures: Array[String] = []
+	var worst_of := func(into: Dictionary) -> void:
+		var clip: Dictionary = modifier.debug_skin_clip
+		for key in clip:
+			if key == "worst" or key == "worst_pair" or (key as String).ends_with("@") or (key as String).ends_with("^"):
+				continue
+			if (clip[key] as float) > (into.get(key, 0.0) as float):
+				into[key] = clip[key]
+				into[key + "@"] = clip.get(key + "@", [])
+	var report := func(label: String, seen: Dictionary) -> void:
+		var worst := 0.0
+		var worst_key := "-"
+		var text := ""
+		for key in seen:
+			if (key as String).ends_with("@"):
+				continue
+			var depth: float = seen[key]
+			if depth > worst:
+				worst = depth
+				worst_key = key
+			if depth > 0.5:
+				text += "  %s %.1f%s" % [key, depth, str(seen.get(key + "@", []))]
+		print("CLIP_SWEEP %s: worst %s %.1f mm |%s" % [label, worst_key, worst, text])
+		if worst > CLIP_SWEEP_LIMIT * 1000.0:
+			failures.append("%s: %s %.1f mm" % [label, worst_key, worst])
+	var amount := 0.0
+	while amount <= 1.0001:
+		_grip_manual = true
+		_grip_slider.value = amount
+		for frame in 60:
+			await get_tree().physics_frame
+		var seen := {}
+		for frame in 30:
+			await get_tree().physics_frame
+			worst_of.call(seen)
+		report.call("empty hand %.2f" % amount, seen)
+		amount += CLIP_SWEEP_STEP
+	_grip_slider.value = 0.0 # (the items are picked up by an open hand, as in the game)
+	for frame in 60:
+		await get_tree().physics_frame
+	_grip_manual = false
+	for id in _items:
+		if id == "none":
+			continue
+		_reset_item(id)
+		for frame in 5:
+			await get_tree().physics_frame
+		player.item_hands.pick_up(_pickup)
+		var seen := {}
+		var waited := 0
+		while player.item_hands.mode != PlayerItemHands.Mode.IDLE and waited < 1500:
+			await get_tree().physics_frame
+			worst_of.call(seen)
+			waited += 1
+		for frame in 240:
+			await get_tree().physics_frame
+			worst_of.call(seen)
+		report.call("picking up and holding " + id, seen)
+	print("CLIP_SWEEP %s%s" % ["PASS" if failures.is_empty() else "FAIL ", "; ".join(failures)])
+	get_tree().quit()
+
+
+const CLIP_SWEEP_STEP := 0.1 ## the grip steps of the clip sweep
+const CLIP_SWEEP_LIMIT := 0.002 ## m: the deepest one part of the hand's skin may go into another
 const THUMB_OVER_FINGER_LIMIT := 0.0095 ## m: the deepest the thumb's proximal and end bones may go into a finger (the thumb lies on the index in a fist: soft flesh)
 const PALM_CLIP_LIMIT := 0.003 ## m: the deepest a finger's skin may go into the palm
 

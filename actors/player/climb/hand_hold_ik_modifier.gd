@@ -100,6 +100,7 @@ const FIST_THUMB_PULL_MAX := 0.03 ## m: a thumb farther than this from the finge
 const FIST_THUMB_LAY := 1.4 ## the thumb's flesh as a share of its radius, as it lies on the fingers (the room left round them while pushing it out is generous: the pull brings it onto the skin)
 const FIST_THUMB_LIFT := 0.05 ## m: how far above the target the thumb's base bone aims in a fist
 const FIST_THUMB_SWING := 60.0 ## degrees: the most the thumb's base bone turns from the animation's pose to lie over the fingers in a fist
+const SKIN_CLIP_SIDEWAYS := 0.004 ## m: a point counts as under another part's skin only within this of the line through the nearest vertex along its normal (`skin_clipping`)
 const FIST_CHECK_EVERY := 3 ## frames between two looks at a closing hand's fingers against its palm
 const FIST_CLIP_THUMB := 0.001 ## m: how far the thumb's skin may go into the palm holding an item
 const FIST_CLIP_MIDDLE := 0.0015 ## m: how far a finger's middle bone may go into the palm in a fist (a palm is soft)
@@ -181,6 +182,8 @@ var _palm_skin: Array = [] ## the hand's own skin (the vertices of the hand bone
 var _fist_relief: Dictionary = {} ## finger -> [rad x3]: how much less each joint of a finger closes in a fist, found so that its skin stays out of the palm
 var palm_check_on := false ## the labs: every few frames `debug_palm_clip` is measured, how far the fingers' skin has gone into the palm
 var debug_palm_clip: Dictionary = {}
+var skin_clip_on := false ## the labs' clip sweep: every few frames `debug_skin_clip` is measured, the hand's skin against itself (`skin_clipping`)
+var debug_skin_clip: Dictionary = {}
 var _contact_native: RefCounted = null ## `HandContactNative` (native/planet_crust) when it is built: the skinning of the hand's vertices and the nearest per bone; null: the script does it
 var _contact_bones: PackedInt32Array = [] ## the bones the native skinning reads (their poses are handed over each look)
 var _hand_skin: Dictionary = {} ## finger -> its skin vertices for the closure refinement ([position, influences, in the tip region]); built once
@@ -272,6 +275,8 @@ func _process_modification_with_delta(delta: float) -> void:
 		anim_valid = true
 	if weight <= 0.0 and foot_weight <= 0.0 and lean <= 0.0 and hips_drop <= 0.0 and _grip_amount <= 0.0:
 		head_shift = Vector3.ZERO
+		if skin_clip_on and Engine.get_physics_frames() % 6 == 1:
+			debug_skin_clip = skin_clipping(skel)
 		return
 	if _head_idx == -2 and player_body != null:
 		_head_idx = skel.find_bone(player_body.resolve_bone_name(&"Head"))
@@ -298,6 +303,8 @@ func _process_modification_with_delta(delta: float) -> void:
 			var way := (to_local.basis * knee_way).normalized()
 			debug_ankle[side] = _reach(skel, _leg_bones[side],
 					to_local * (foot_targets[side] as Vector3), foot_weight, way, way)
+	if skin_clip_on and Engine.get_physics_frames() % 6 == 1:
+		debug_skin_clip = skin_clipping(skel)
 	if record_bones:
 		for role in DEBUG_ROLES:
 			var index := skel.find_bone(player_body.resolve_bone_name(role))
@@ -963,6 +970,109 @@ func thumb_into_fingers(skel: Skeleton3D) -> Dictionary:
 	return {"deepest": deepest * 1000.0, "count": count, "finger": which, "points": points, "per_bone": per_bone}
 
 
+## The hand's real skin against itself (the labs' clip sweep): the skin of every digit (and the palm) skinned with its normals, then for each pair of parts that can meet, every vertex of one against the
+## nearest vertex of the other (within `reach`): it is inside when it lies behind that vertex's surface and the two surfaces face each other. The skin round each knuckle (bone 0 of a digit, and the palm) is skipped
+## against its neighbour where they join in the rest pose. Returns {"pair": deepest mm} per pair ("Thumb>Index": the thumb's skin in the index), and "worst", "worst_pair".
+func skin_clipping(skel: Skeleton3D, reach: float = 0.012, only_pairs: Array = []) -> Dictionary:
+	_ensure_hand_skin(skel)
+	var parts := {}
+	for finger in ["Thumb", "Index", "Middle", "Ring", "Pinky"]:
+		var positions := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var joints := PackedInt32Array()
+		for record in _hand_skin.get(finger, []):
+			if (record as Array).size() < 5:
+				continue
+			var position := Vector3.ZERO
+			var normal := Vector3.ZERO
+			var weight_sum := 0.0
+			for influence in record[1]:
+				var pose := skel.get_bone_global_pose(influence[0] as int)
+				var bind: Transform3D = influence[1]
+				position += (pose * bind * (record[0] as Vector3)) * (influence[2] as float)
+				normal += (pose.basis * bind.basis * (record[4] as Vector3)) * (influence[2] as float)
+				weight_sum += influence[2] as float
+			if weight_sum < 0.5:
+				continue
+			positions.append(position / weight_sum)
+			normals.append(normal.normalized())
+			joints.append(mini(record[3] as int, 2))
+		parts[finger] = [positions, normals, joints]
+	var palm_positions := PackedVector3Array()
+	var palm_normals := PackedVector3Array()
+	var palm_joints := PackedInt32Array()
+	for record in _palm_skin:
+		var position := Vector3.ZERO
+		var normal := Vector3.ZERO
+		var weight_sum := 0.0
+		for influence in record[2]:
+			var pose := skel.get_bone_global_pose(influence[0] as int)
+			var bind: Transform3D = influence[1]
+			position += (pose * bind * (record[0] as Vector3)) * (influence[2] as float)
+			normal += (pose.basis * bind.basis * (record[1] as Vector3)) * (influence[2] as float)
+			weight_sum += influence[2] as float
+		if weight_sum < 0.5:
+			continue
+		palm_positions.append(position / weight_sum)
+		palm_normals.append(normal.normalized())
+		palm_joints.append(-1)
+	parts["Palm"] = [palm_positions, palm_normals, palm_joints]
+	var pairs := [["Thumb", "Index"], ["Thumb", "Middle"], ["Thumb", "Ring"], ["Thumb", "Palm"], ["Index", "Middle"], ["Middle", "Ring"], ["Ring", "Pinky"],
+		["Index", "Palm"], ["Middle", "Palm"], ["Ring", "Palm"], ["Pinky", "Palm"]]
+	if not only_pairs.is_empty():
+		pairs = only_pairs
+	var result := {"worst": 0.0, "worst_pair": ""}
+	var reach_sq := reach * reach
+	for pair in pairs:
+		for flip in 2:
+			var a_name: String = pair[flip]
+			var b_name: String = pair[1 - flip]
+			if a_name == "Palm":
+				continue # (the palm is the surface the fingers are measured against)
+			var a: Array = parts[a_name]
+			var b: Array = parts[b_name]
+			var a_pos: PackedVector3Array = a[0]
+			var a_joint: PackedInt32Array = a[2]
+			var b_pos: PackedVector3Array = b[0]
+			var b_nrm: PackedVector3Array = b[1]
+			var b_joint: PackedInt32Array = b[2]
+			var a_nrm: PackedVector3Array = a[1]
+			var deepest := 0.0
+			var where := [-1, -1]
+			var out := Vector3.ZERO
+			for i in a_pos.size():
+				if a_joint[i] < 1 and a_name != "Thumb": # (a finger's base bone lies in the hand and against its neighbours by itself)
+					continue
+				var nearest := reach_sq
+				var at := -1
+				for j in b_pos.size():
+					if b_joint[j] == 0 and b_name != "Thumb" and b_name != "Palm":
+						continue
+					var d := a_pos[i].distance_squared_to(b_pos[j])
+					if d < nearest:
+						nearest = d
+						at = j
+				if at < 0:
+					continue
+				if a_nrm[i].dot(b_nrm[at]) > -0.2: # (the two surfaces must face each other: side by side is not inside)
+					continue
+				var height := (a_pos[i] - b_pos[at]).dot(b_nrm[at])
+				if height < 0.0 and nearest - height * height > SKIN_CLIP_SIDEWAYS * SKIN_CLIP_SIDEWAYS:
+					continue # (off to the side of that vertex rather than under it: the nearest vertex is at an edge of the skin, not over the point)
+				if height < 0.0 and -height > deepest:
+					deepest = -height
+					where = [a_joint[i], b_joint[at]]
+					out = b_nrm[at] # (the way out of b for a's skin)
+			var key := "%s>%s" % [a_name, b_name]
+			result[key] = deepest * 1000.0
+			result[key + "@"] = where
+			result[key + "^"] = out
+			if deepest * 1000.0 > (result["worst"] as float):
+				result["worst"] = deepest * 1000.0
+				result["worst_pair"] = key
+	return result
+
+
 ## The nearest skin of each of a finger's three bones (the first, second, third; the tip belongs to the third) to the item's mesh, m (INF where the finger has none).
 func _bone_gaps(skel: Skeleton3D, finger: String, center: Vector3, half_axis: Vector3) -> Array[float]:
 	var near: Array[float] = [INF, INF, INF]
@@ -1314,7 +1424,7 @@ func _ensure_hand_skin(skel: Skeleton3D) -> void:
 				var entry: Array = bone_of[strongest_bone]
 				if not _hand_skin.has(entry[0]):
 					_hand_skin[entry[0]] = []
-				(_hand_skin[entry[0]] as Array).append([vertices[v], influences, entry[1], entry[2]])
+				(_hand_skin[entry[0]] as Array).append([vertices[v], influences, entry[1], entry[2], (normals as PackedVector3Array)[v] if normals != null else Vector3.ZERO])
 	_build_native_contact()
 
 
