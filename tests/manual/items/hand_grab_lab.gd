@@ -10,8 +10,8 @@ const PICKUP_SCENE := preload("res://levels/props/item_pickup.tscn")
 const PEDESTAL_TOP := 1.05
 const PEDESTAL_AT := Vector3(0.1, 0.0, -0.36)
 const INTERACTIVE_ITEMS := {KEY_1: "apple", KEY_2: "stone", KEY_3: "metal_bar", KEY_4: "medikit"}
-const VIEWS := {"side": Vector3(0.45, 0.05, 0.0), "front": Vector3(0.0, 0.05, -0.45), "back": Vector3(0.0, 0.05, 0.45), "above": Vector3(0.0, 0.45, -0.2), "tips_low": Vector3(-0.30, -0.10, -0.30), "profile_a": Vector3.ZERO, "profile_b": Vector3.ZERO}
-const SETTLE := 160 ## frames the hand needs to reach the carry pose
+const VIEWS := {"side": Vector3(0.45, 0.05, 0.0), "front": Vector3(0.0, 0.05, -0.45), "back": Vector3(0.0, 0.05, 0.45), "above": Vector3(0.0, 0.45, -0.2), "tips_low": Vector3(-0.30, -0.10, -0.30), "below": Vector3(0.0, -0.45, -0.12), "left": Vector3(-0.45, 0.05, 0.0), "below_back": Vector3(0.25, -0.38, 0.30), "above_back": Vector3(-0.2, 0.38, 0.3), "front_low": Vector3(0.1, -0.22, -0.42), "profile_a": Vector3.ZERO, "profile_b": Vector3.ZERO}
+const SETTLE := 300 ## frames the hand needs to reach the carry pose
 const GAP_MAX := 0.005 ## m: a finger's skin must be this close to the item at its nearest point (a fingertip pad gives a few mm)
 const PALM_MAX := 0.012 ## m: the item rests on the palm
 const CLIP_MAX := 0.001 ## m: a finger's skin may be this far into the item (the skin is soft)
@@ -48,6 +48,10 @@ var _label: Label
 var _show_text := true
 var _bones_overlay: MeshInstance3D
 var _show_bones := false
+var _contact_dots := OS.get_environment("CONTACT_DOTS") == "1" ## also a small dot on every skin point that touches (many): V key
+var _show_contacts := true ## spheres where the hand's skin meets the item (green), and at the nearest skin point of each finger bone that does not (yellow: a gap up to 4 mm, red: more)
+var _contact_view: MultiMeshInstance3D
+var _contact_text := ""
 var _hide_skin := false
 var _held_shift := Vector3.ZERO
 var _ui_shot_path := ""
@@ -87,6 +91,14 @@ const FINGER_PAINT := {"Thumb": Color(1.0, 0.1, 0.1), "Index": Color(1.0, 0.9, 0
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	_shots = "--grab-shots" in args
+	for arg in args:
+		if arg.begins_with("--demo-phase="):
+			DEMO_PHASE = int(arg.substr(13))
+		if arg.begins_with("--demo-items="):
+			DEMO_ITEMS.clear()
+			for id in arg.substr(13).split(","):
+				DEMO_ITEMS.append(id)
+	_show_contacts = OS.get_environment("NOCONTACT").is_empty() # (NOCONTACT=1: the pictures without the contact spheres)
 	_check = "--grab-check" in args
 	_no_grip = "--no-grip" in args
 	_proxy_shape = "--proxy-shape" in args # (the fingers close on the sphere / cylinder stand-in of each item, as before the real surface)
@@ -248,6 +260,10 @@ func _input(event: InputEvent) -> void:
 			_show_text = not _show_text
 		elif key == KEY_B:
 			_show_bones = not _show_bones
+		elif key == KEY_C:
+			_show_contacts = not _show_contacts
+		elif key == KEY_V:
+			_contact_dots = not _contact_dots
 		elif key == KEY_M:
 			_hide_skin = not _hide_skin
 		elif key == KEY_K:
@@ -265,6 +281,16 @@ func _input(event: InputEvent) -> void:
 
 
 func _update_interactive(delta: float) -> void:
+	for user_arg in OS.get_cmdline_user_args(): # (`--digit=Index`: only that digit closes, in the interactive lab and the demo too)
+		if user_arg.begins_with("--digit=") and player != null and player.item_hands != null and player.item_hands.modifier != null:
+			player.item_hands.modifier.only_digit = user_arg.substr(8)
+	if "--no-hud" in OS.get_cmdline_user_args(): # (a video: no text, no sliders)
+		_show_text = false
+		_pips_on = false
+		_show_contacts = OS.get_environment("CONTACTS") == "1" # (a video: the spheres only when asked, CONTACTS=1)
+		for ui in [_label, _pick_slider, _pick_label, _grip_slider, _grip_label]:
+			if ui != null:
+				ui.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE # (the player captures the mouse when it spawns)
 	var hands := player.item_hands
 	if _no_grip and hands.modifier != null:
@@ -294,6 +320,7 @@ func _update_interactive(delta: float) -> void:
 		text += "\npalm %.1f mm" % (hands.modifier.debug_palm_gap * 1000.0)
 		for finger in hands.modifier.debug_grip:
 			text += "   %s %.1f" % [finger, (hands.modifier.debug_grip[finger] as float) * 1000.0]
+	text += _contact_hud()
 	text += _deform_hud()
 	text += _camera_text()
 	_label.text = text
@@ -309,6 +336,8 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	if _shots:
+		_contact_hud() # (the contact spheres are in the pictures of `--grab-shots` too)
 	if "--slider-test" in OS.get_cmdline_user_args() and not _slider_test_started and Engine.get_physics_frames() > 100 and _interactive and player != null and player.item_hands != null and player.item_hands.modifier != null and _pick_slider != null:
 		_slider_test_started = true
 		_slider_test()
@@ -356,6 +385,9 @@ func _physics_process(_delta: float) -> void:
 	if OS.get_environment("CLOSEFIT") != "": # (the hand closed by hand to this share of a fist, the item in it: where the item has to be for the fingers to close on it)
 		hands.modifier.close_amount = float(OS.get_environment("CLOSEFIT"))
 		hands.modifier.grip_scale = 0.02
+	for user_arg in OS.get_cmdline_user_args(): # (`--digit=Thumb`: only that digit closes on the item, to get one right alone)
+		if user_arg.begins_with("--digit="):
+			hands.modifier.only_digit = user_arg.substr(8)
 	if OS.get_environment("GRIPSCALE") != "":
 		hands.modifier.grip_scale = float(OS.get_environment("GRIPSCALE"))
 	if OS.get_environment("GRIPOFF") != "": # (the open hand against the item: the grip at 2 %, so the item's surface is still placed and measured)
@@ -378,6 +410,80 @@ func _physics_process(_delta: float) -> void:
 
 
 const FINGER_COLORS := {"Index": Color(1, 0.3, 0.3), "Middle": Color(1, 0.7, 0.2), "Ring": Color(0.4, 1, 0.4), "Pinky": Color(0.3, 0.8, 1), "Thumb": Color(1, 0.3, 1), "arm": Color(1, 1, 1)}
+
+
+func _ensure_contact_view() -> void:
+	if _contact_view != null:
+		return
+	_contact_view = MultiMeshInstance3D.new()
+	var contact_multi := MultiMesh.new()
+	contact_multi.transform_format = MultiMesh.TRANSFORM_3D
+	contact_multi.use_colors = true
+	var contact_sphere := SphereMesh.new()
+	contact_sphere.radius = 0.5
+	contact_sphere.height = 1.0
+	contact_sphere.radial_segments = 8
+	contact_sphere.rings = 4
+	contact_multi.mesh = contact_sphere
+	contact_multi.instance_count = 0
+	_contact_view.multimesh = contact_multi
+	var contact_material := StandardMaterial3D.new()
+	contact_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	contact_material.vertex_color_use_as_albedo = true
+	contact_material.no_depth_test = true
+	contact_material.render_priority = 101
+	_contact_view.material_override = contact_material
+	_contact_view.top_level = true
+	add_child(_contact_view)
+
+
+const TOUCH_GAP := 0.0015 ## m: skin this near the item's mesh is touching it
+const GAP_SMALL := 0.004 ## m: a gap up to this is yellow in the contact view, more is red
+
+
+## The contact view: a small green sphere on every skin vertex touching the item, and for each finger bone a larger one at its nearest skin point, green when it touches, yellow for a gap up to 4 mm, red for more
+## (the bar and the stone show red ones where a bone cannot reach). Returns the text lines: per finger, the gap of its three bones (mm) and how many skin points of each touch.
+func _contact_hud() -> String:
+	_ensure_contact_view()
+	var multi := _contact_view.multimesh
+	var modifier := player.item_hands.modifier if player != null and player.item_hands != null else null
+	if not _show_contacts or modifier == null:
+		if modifier != null:
+			modifier.contact_view_touch = 0.0
+		multi.instance_count = 0
+		return ""
+	modifier.contact_view_touch = TOUCH_GAP
+	if Engine.get_physics_frames() % 6 == 0:
+		var report: Dictionary = modifier.debug_contacts
+		if report.is_empty():
+			multi.instance_count = 0
+			_contact_text = ""
+		else:
+			var to_world := player.skeleton.global_transform
+			var touching: Array = report["touching"] if _contact_dots else [] # (one sphere per finger bone is the default: every touching skin point only with `CONTACT_DOTS=1` or the V key)
+			var nearest: Array = report["nearest"]
+			multi.instance_count = touching.size() + nearest.size()
+			var index := 0
+			for point in touching:
+				multi.set_instance_transform(index, Transform3D(Basis.from_scale(Vector3.ONE * 0.0022), to_world * (point as Vector3)))
+				multi.set_instance_color(index, Color(0.1, 1.0, 0.2))
+				index += 1
+			var per_finger := {}
+			for entry in nearest:
+				var gap: float = entry["gap"]
+				multi.set_instance_transform(index, Transform3D(Basis.from_scale(Vector3.ONE * 0.009), to_world * (entry["at"] as Vector3)))
+				multi.set_instance_color(index, Color(0.1, 1.0, 0.2) if gap <= TOUCH_GAP else (Color(1.0, 0.9, 0.1) if gap <= GAP_SMALL else Color(1.0, 0.1, 0.1)))
+				index += 1
+				if not per_finger.has(entry["finger"]):
+					per_finger[entry["finger"]] = ["-", "-", "-"]
+				(per_finger[entry["finger"]] as Array)[entry["bone"] as int] = "%.1f(%d)" % [gap * 1000.0, entry["contacts"]]
+			_contact_text = "
+contact view (C): green = touching, yellow = gap up to 4 mm, red = more.  Gap in mm per bone (skin points touching):"
+			for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
+				if per_finger.has(finger):
+					_contact_text += "
+  %s  %s" % [finger, "   ".join(per_finger[finger])]
+	return _contact_text
 
 
 ## The hand's skeleton as the IK left it: a line through the wrist and each finger's joints, a small cross at every joint.
@@ -404,8 +510,8 @@ func _draw_bones(hands: PlayerItemHands) -> void:
 	mesh.surface_end()
 
 
-const DEMO_ITEMS := ["apple", "stone", "metal_bar", "medikit"]
-const DEMO_PHASE := 260 ## physics frames per item: 30 idle, G, 150 held
+var DEMO_ITEMS: Array[String] = ["apple", "stone", "metal_bar", "medikit"] ## (`--demo-items=metal_bar,apple`: only these, in this order)
+var DEMO_PHASE := 260 ## physics frames per item: 30 idle, G, 150 held (`--demo-phase=600`: longer, for a video)
 var _curl_last: Dictionary = {}
 var _clip_last: Dictionary = {}
 var _arm_last: Dictionary = {} ## the wrist and elbow of the last frame (the IK's result): a jump between two frames is a snap
@@ -422,6 +528,10 @@ func _has_arg_prefix(prefix: String) -> bool:
 		if arg.begins_with(prefix):
 			return true
 	return false
+
+
+const ORBIT_START := 190 ## the demo frame the 360 degree orbit starts at: the reach and the grab are over
+var _orbit_start_yaw := 0.0
 
 
 func _auto_demo() -> void:
@@ -457,7 +567,13 @@ func _auto_demo() -> void:
 			hands.throw_carried()
 	elif t == 120 and "--eat" in OS.get_cmdline_user_args() and DEMO_ITEMS[step] in ["apple", "medikit"]:
 		hands.use_carried() # (`--eat`: the demo also eats the apple and uses the medikit)
-	if t > 30:
+	if "--orbit-360" in OS.get_cmdline_user_args() and t >= ORBIT_START: # (`--orbit-360`: once the item is held the camera makes one full turn round it, rising above it and sinking below it once, so it is seen from every side)
+		if t == ORBIT_START:
+			_orbit_start_yaw = _orbit_yaw
+		var fraction := float(t - ORBIT_START) / float(maxi(DEMO_PHASE - ORBIT_START - 10, 1))
+		_orbit_yaw = _orbit_start_yaw + minf(fraction, 1.0) * TAU
+		_orbit_pitch = 0.15 + 0.65 * sin(minf(fraction, 1.0) * TAU)
+	elif t > 30:
 		_orbit_yaw += 0.003
 	if "--clips" in OS.get_cmdline_user_args() and _final_poses.size() > 0 and (hands.mode == PlayerItemHands.Mode.CLIP_SWING or hands.mode == PlayerItemHands.Mode.CLIP_THROW or hands.mode == PlayerItemHands.Mode.RETURN):
 		var hand_bone := player.skeleton.find_bone(player.body.resolve_bone_name(&"RightHand"))
@@ -502,6 +618,9 @@ func _auto_demo() -> void:
 
 
 func _hand_focus() -> Vector3:
+	var held_modifier := player.item_hands.modifier if player != null and player.item_hands != null else null
+	if held_modifier != null and held_modifier._grip_center != Vector3.ZERO and player.item_hands.carried != null: # (a long item: look at where the hand holds it, not at the middle of it)
+		return player.skeleton.global_transform * held_modifier._grip_center
 	var model: Node3D = player.body._equipped_model # (the item as drawn: the bones read from a script are the animation's, before the IK)
 	if model != null and is_instance_valid(model):
 		return model.global_position
@@ -536,6 +655,8 @@ func _frame_camera(view: int) -> void:
 		var finger_dir: Vector3 = modifier.debug_palm_world["fingers"]
 		var across := palm_normal.cross(finger_dir).normalized() * (1.0 if str(keys[view]) == "profile_a" else -1.0)
 		offset = (across * 0.4 + palm_normal * 0.05) * _view_scale
+	if offset.length_squared() < 0.0001:
+		offset = Vector3(0.4, 0.05, 0.0) * _view_scale # (a profile view before the palm is known: from the side)
 	_camera.look_at_from_position(focus + offset, focus, Vector3.UP if absf(offset.normalized().y) < 0.95 else Vector3.FORWARD)
 	if _shots and (_phase_frame - SETTLE) % 6 == 4:
 		await RenderingServer.frame_post_draw
@@ -1085,6 +1206,148 @@ func _deform_check() -> void:
 		await get_tree().physics_frame
 	_deform_baseline = _deform_ratios()
 	print("DEFORM_CHECK extended hand measured (%d vertices)" % (_deform_baseline.get("Index", []) as Array).size())
+	if OS.get_environment("NATIVEDUMP") != "": # (real hand data for the native class's own test: the skin arrays, the poses, and what the script skins)
+		modifier._ensure_hand_skin(player.skeleton)
+		var dump := {"arrays": modifier.contact_arrays(), "poses": [], "expected": {}}
+		for bone in player.skeleton.get_bone_count():
+			(dump["poses"] as Array).append(player.skeleton.get_bone_global_pose(bone))
+		for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
+			var skin: Array = modifier.skinned_finger(player.skeleton, finger)
+			(dump["expected"] as Dictionary)[finger] = {"positions": skin[0], "bones": skin[1]}
+		var file := FileAccess.open(OS.get_environment("NATIVEDUMP"), FileAccess.WRITE)
+		file.store_buffer(var_to_bytes(dump))
+		file.close()
+		print("NATIVEDUMP written: ", (dump["arrays"]["vertices"] as PackedVector3Array).size(), " vertices, ", (dump["poses"] as Array).size(), " bones")
+	if "--native-check" in OS.get_cmdline_user_args(): # (the native hand-contact class against the script, on this hand: the same positions, and how long each takes)
+		modifier._ensure_hand_skin(player.skeleton)
+		if not modifier.has_native_contact():
+			print("NATIVE_CHECK skipped: HandContactNative is not built or not loaded (scripts/build_native.sh, with the editor closed)")
+		else:
+			var worst := 0.0
+			var same_bones := true
+			for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
+				var native_skin: Array = modifier.skinned_finger(player.skeleton, finger)
+				var script_skin: Array = modifier.skinned_finger_script(player.skeleton, finger)
+				var native_positions: PackedVector3Array = native_skin[0]
+				var script_positions: PackedVector3Array = script_skin[0]
+				if native_positions.size() != script_positions.size() or native_skin[1] != script_skin[1]:
+					same_bones = false
+					continue
+				for i in native_positions.size():
+					worst = maxf(worst, native_positions[i].distance_to(script_positions[i]))
+			var t0 := Time.get_ticks_usec()
+			for round in 20:
+				for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
+					modifier.skinned_finger(player.skeleton, finger)
+			var native_us := (Time.get_ticks_usec() - t0) / 20
+			t0 = Time.get_ticks_usec()
+			for round in 20:
+				for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
+					modifier.skinned_finger_script(player.skeleton, finger)
+			var script_us := (Time.get_ticks_usec() - t0) / 20
+			print("NATIVE_CHECK %s: the hand's skin, native against script: worst difference %.2f um, same vertices and bones %s; %d us native, %d us script" % ["PASS" if worst < 0.00001 and same_bones else "FAIL", worst * 1000000.0, str(same_bones), native_us, script_us])
+	if OS.get_environment("HANDPERF") != "": # (what one frame of the contact measure costs: skinning the hand vertices, and asking the item how far each is)
+		modifier._ensure_hand_skin(player.skeleton)
+		var skin_total := 0
+		var vertex_count := 0
+		var started := Time.get_ticks_usec()
+		var points: Array[Vector3] = []
+		for round in 20:
+			for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
+				for record in modifier._hand_skin.get(finger, []):
+					var position := Vector3.ZERO
+					var weight_sum := 0.0
+					for influence in record[1]:
+						position += (player.skeleton.get_bone_global_pose(influence[0] as int) * (influence[1] as Transform3D) * (record[0] as Vector3)) * (influence[2] as float)
+						weight_sum += influence[2] as float
+					if round == 0:
+						points.append(position / maxf(weight_sum, 0.0001))
+						vertex_count += 1
+		skin_total = Time.get_ticks_usec() - started
+		started = Time.get_ticks_usec()
+		for round in 20:
+			for point in points:
+				modifier._surface(point, modifier._grip_center, modifier._grip_half_axis)
+		var surface_total := Time.get_ticks_usec() - started
+		print("HANDPERF vertices=", vertex_count, " skinning per pass=", skin_total / 20, " us, distance queries per pass=", surface_total / 20, " us (hold: no item in hand = stand-in)")
+	if OS.get_environment("THUMBW") != "": # (the thumb's skin weights: for each thumb bone, the vertices it owns and which bones share them)
+		modifier._ensure_hand_skin(player.skeleton)
+		var by_joint := {}
+		for record in modifier._hand_skin.get("Thumb", []):
+			var joint: int = record[3]
+			if not by_joint.has(joint):
+				by_joint[joint] = {"n": 0, "share": {}, "top": 0.0}
+			var entry: Dictionary = by_joint[joint]
+			entry["n"] = (entry["n"] as int) + 1
+			var top := 0.0
+			for influence in record[1]:
+				var bone_name := String(player.skeleton.get_bone_name(influence[0] as int)).replace("mixamorig:", "")
+				(entry["share"] as Dictionary)[bone_name] = ((entry["share"] as Dictionary).get(bone_name, 0.0) as float) + (influence[2] as float)
+				top = maxf(top, influence[2] as float)
+			entry["top"] = (entry["top"] as float) + top
+		var sk := player.skeleton # (by geometry: which segment of the rest thumb each vertex is nearest, and the weights it has there)
+		var rest_points: Array[Vector3] = []
+		for k in 4:
+			rest_points.append(sk.get_bone_global_rest(sk.find_bone(player.body.resolve_bone_name(StringName("RightHandThumb" + str(k + 1))))).origin)
+		var geo := {}
+		for record in modifier._hand_skin.get("Thumb", []):
+			var at := Vector3.ZERO
+			var wsum := 0.0
+			for influence in record[1]:
+				at += (sk.get_bone_global_rest(influence[0] as int) * (influence[1] as Transform3D) * (record[0] as Vector3)) * (influence[2] as float)
+				wsum += influence[2] as float
+			at /= maxf(wsum, 0.0001)
+			var best := 0
+			var best_d := INF
+			var best_t := 0.0
+			for k in 3:
+				var closest := Geometry3D.get_closest_point_to_segment(at, rest_points[k], rest_points[k + 1])
+				if at.distance_to(closest) < best_d:
+					best_d = at.distance_to(closest)
+					best = k
+					best_t = rest_points[k].distance_to(closest) / maxf(rest_points[k].distance_to(rest_points[k + 1]), 0.0001)
+			if not geo.has(best):
+				geo[best] = {"n": 0, "w": {}}
+			(geo[best] as Dictionary)["n"] = ((geo[best] as Dictionary)["n"] as int) + 1
+			for influence in record[1]:
+				var nm := String(sk.get_bone_name(influence[0] as int)).replace("mixamorig_RightHand", "").replace("mixamorig_Right", "")
+				var wd: Dictionary = (geo[best] as Dictionary)["w"]
+				wd[nm] = (wd.get(nm, 0.0) as float) + (influence[2] as float)
+		for seg in geo:
+			var g: Dictionary = geo[seg]
+			var txt := ""
+			for nm in g["w"]:
+				txt += " %s=%.2f" % [nm, (g["w"][nm] as float) / (g["n"] as int)]
+			print("THUMBGEO segment %d (rest chain, nearest): %d vertices:%s" % [seg, g["n"], txt])
+		var radii := [[], [], []]
+		for record in modifier._hand_skin.get("Thumb", []):
+			var at2 := Vector3.ZERO
+			var ws2 := 0.0
+			for influence in record[1]:
+				at2 += (sk.get_bone_global_rest(influence[0] as int) * (influence[1] as Transform3D) * (record[0] as Vector3)) * (influence[2] as float)
+				ws2 += influence[2] as float
+			at2 /= maxf(ws2, 0.0001)
+			var best2 := 0
+			var best_d2 := INF
+			for k in 3:
+				var dd := at2.distance_to(Geometry3D.get_closest_point_to_segment(at2, rest_points[k], rest_points[k + 1]))
+				if dd < best_d2:
+					best_d2 = dd
+					best2 = k
+			(radii[best2] as Array).append(best_d2)
+		for k in 3:
+			var arr: Array = radii[k]
+			arr.sort()
+			if arr.size() > 4:
+				print("THUMBRADIUS bone ", k, ": ", arr.size(), " vertices, median ", snappedf((arr[arr.size() / 2] as float) * 1000.0, 0.1), " mm, p90 ", snappedf((arr[int(arr.size() * 0.9)] as float) * 1000.0, 0.1), " mm, max ", snappedf((arr[arr.size() - 1] as float) * 1000.0, 0.1), " mm")
+		print("THUMBGEO bone lengths: ", rest_points[0].distance_to(rest_points[1]), " ", rest_points[1].distance_to(rest_points[2]), " ", rest_points[2].distance_to(rest_points[3]))
+		for joint in by_joint:
+			var entry: Dictionary = by_joint[joint]
+			var n: int = entry["n"]
+			var text := ""
+			for bone_name in entry["share"]:
+				text += " %s=%.2f" % [bone_name, (entry["share"][bone_name] as float) / n]
+			print("THUMBW joint %d: %d vertices, mean top weight %.2f, mean weight by bone:%s" % [joint, n, (entry["top"] as float) / n, text])
 	for scale in [0.25, 0.5, 0.75, 1.0]:
 		modifier.relax_scale = scale
 		for frame in 120:
@@ -1258,7 +1521,7 @@ func _walk_check() -> void:
 				await get_tree().physics_frame
 				if held_frame % 60 == 0:
 					var mod := hands.modifier
-					print("HOLD f=", held_frame, " grip=", mod._grip_amount, " relax=", mod._relax_amount, " closure=", mod.item_closure, " radius=", mod.grip_radius, " closures=", mod._closures, " thumb_grip=", mod.debug_grip.get("Thumb"), " clip=", mod.debug_clip.get("Thumb"), " inset=", mod._thumb_inset, " done=", mod._finger_done, " weight=", mod.grip_weight, " enabled=", mod.grip_enabled, " scale=", mod.grip_scale, " mode=", hands.mode)
+					print("HOLD f=", held_frame, " grip=", mod._grip_amount, " relax=", mod._relax_amount, " closure=", mod.item_closure, " radius=", mod.grip_radius, " closures=", mod._closures, " thumb_grip=", mod.debug_grip.get("Thumb"), " clip=", mod.debug_clip.get("Thumb"), " thumb_flex=", mod._thumb_flex, " done=", mod._finger_done, " weight=", mod.grip_weight, " enabled=", mod.grip_enabled, " scale=", mod.grip_scale, " mode=", hands.mode)
 		print("WALK_CHECK start %d (%.1f, %.1f): took it %s after %d frames; wrist bend over the reach: sideways up to %.0f deg, toward the palm/back up to %.0f deg; player at %s" % [index, (offset as Vector3).x, (offset as Vector3).z, str(taken), frames, worst_side, worst_flex, str(player.global_position)])
 		if not taken or not reached:
 			failures.append("start %d: the bar was not taken" % index)
@@ -1596,6 +1859,13 @@ func _measure() -> void:
 			spread_text += " %s:%d/median %.1f/p90 %.1f" % [part, values.size(), (values[values.size() / 2] as float) * 1000.0, (values[int(values.size() * 0.9)] as float) * 1000.0]
 		line += " HOVER(parts within 2 cm of the item: count/median mm/p90 mm;%s)" % spread_text
 		line += " SKIN(min=%.1fmm inside=%d near=%d of %d;%s)" % [(skin_result["min"] as float) * 1000.0, skin_result["inside"], skin_result["near"], skin_result["total"], per_finger]
+		var seg_text := ""
+		for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
+			var near: Array = modifier.debug_seg_skin.get(finger, [])
+			if near.size() == 3:
+				seg_text += " %s=%s/%s/%s" % [finger, "-" if (near[0] as float) == INF else "%.1f" % ((near[0] as float) * 1000.0), "-" if (near[1] as float) == INF else "%.1f" % ((near[1] as float) * 1000.0), "-" if (near[2] as float) == INF else "%.1f" % ((near[2] as float) * 1000.0)]
+		line += " BONES(skin gap to the mesh per bone, mm:%s)" % seg_text
+		line += " EXTRA(%s thumb %s)" % [str(modifier._joint_extra), str(modifier._thumb_flex)]
 	var leg_clearance := _item_body_clearance(modifier)
 	line += " body_clear=%.1fmm [%s]" % [leg_clearance * 1000.0, _leg_worst]
 	if leg_clearance < LEG_MIN:

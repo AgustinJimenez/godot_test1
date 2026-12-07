@@ -51,3 +51,8 @@ API dump; master reads it.) The libraries go to `bin/` (not committed).
 The `.gdextension` has the macOS entries and `scripts/setup_native.sh` builds the universal library,
 but it has not been run on a Mac yet. Without the library the game runs on the GDScript (about 5
 times slower, and without the river valleys) and says so once in the output.
+
+## HandContactNative
+
+The measuring half of the hand's grip (skinning the hand's finger vertices, the nearest skin per bone): `hand_contact_native.*`. The distance to the held item stays in GDScript
+(`PlayerHandHoldIKModifier`), which uses the class when it exists and keeps its own script as the reference. `hand_grab_lab --deform-check --native-check` compares the two.

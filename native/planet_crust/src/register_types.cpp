@@ -7,6 +7,7 @@
 #include "human_eyes_native.h"
 #include "human_body_hair_native.h"
 #include "human_rig_native.h"
+#include "hand_contact_native.h"
 #include "species_generator_native.h"
 #include "species_registry_native.h"
 #include "tree_archetypes_native.h"
@@ -115,6 +116,7 @@ void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(HumanBrows);
 	GDREGISTER_CLASS(HumanEyes);
 	GDREGISTER_CLASS(HumanRig);
+	GDREGISTER_CLASS(HandContactNative);
 	GDREGISTER_CLASS(SpeciesRegistry);
 	GDREGISTER_CLASS(PlanetCrustNative);
 	GDREGISTER_CLASS(PerfProbe);

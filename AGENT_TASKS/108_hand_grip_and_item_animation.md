@@ -159,3 +159,53 @@ limits, closing in about half a second with no jerk, no snap at the grab. **Not 
 6. Sleeve cloth against the hand / item is only checked by eye (cloth is simulated, its vertices are not a skinning result).
 7. Needs the user: Mixamo pick-up / carry clips for the floor pickup, medikit carry, stow (no clip in the packs); `Walk_Carry` wiring decision.
 8. Housekeeping: nothing is committed; the long uncommitted list should be staged by explicit paths when the user asks (never `git add -A`).
+
+## Contact-driven grip (2026-12-07)
+
+What changed, and how to look at it:
+
+- **Fingers:** besides the finger's closure, each of its three bones has its own extra closing (`_joint_extra`, per joint), found while the item is held so that the real skin of each bone touches the
+  item's mesh and may press in about 1 mm (`REFINE_PRESS_MIN/PRESS/PRESS_MAX`). A bone whose skin is in the item opens the joint that pushed it (`_joint_blocked`: it does not close again). While held the
+  bones are looked at every `HELD_CHECK_EVERY` frames (a full look is about 1 ms: 1,615 skin vertices, `HANDPERF=1 hand_grab_lab --deform-check`).
+- **Thumb:** no more IK to a point. The base bone turns toward a wrap point (`_thumb_wrap_start`: `THUMB_WRAP_ANGLE` round the shaft or, for a ball, round the line of the fingers' bases, a little past the index
+  finger) by at most `THUMB_SWING_MAX`; the two outer bones only close about one axis (the plane holds the wrap point), by `_thumb_flex` found by `_refine_thumb` the same way as the fingers; `_guard_thumb` opens
+  a joint if its bone's skin goes in later. `_thumb_swing_share` backs the base off when the thumb would pass through the item to reach the wrap point.
+- **Rig:** `tools/blender/make_rig.py` moves the thumb's fleshy base onto `Thumb1` (`fix_thumb_weights`, 80 vertices per hand): `male_rigged.glb` / `female_rigged.glb` were rebuilt (the medikit thumb's squash
+  went from 10 % to 0 %). Garments are not affected (no sleeve covers the hand).
+- **Lab tools:** the contact view (key C, on in `--grab-shots`): green dots = skin touching the item, a sphere per finger bone at its nearest skin point (green / yellow gap up to 4 mm / red); the gaps per bone
+  are on screen and in `--grab-check` (`BONES(...)`, `EXTRA(...)`); `--digit=Thumb|Index|...` closes one digit alone; `--grab-shots` takes 12 views (below, left, above_back, ... added); `--deform-check`
+  now also measures the hand holding each item (the thumb's squash: apple 8 %, stone 8 %, bar 0 %, medikit 6 %).
+- **Open:** the stone's first bone of the middle (6 mm) and ring (3 mm) finger do not reach it (closing that joint pushes the tip in); the apple's stem dimple counts as inside (the convex shape), so a thumb
+  tip there looks sunk and its closing stops short (10 mm); the thumb's squash is 6-8 % on round items; none of this was looked at in the real game (first and third person); the real grip with the walk-around
+  is only lab-checked.
+- **Native port, first part (2026-12-07):** `HandContactNative` (`native/planet_crust/src/hand_contact_native.{h,cpp}`, registered in `register_types.cpp`) does the hand's skinning (1,615 vertices) and the
+  nearest skin per bone; the distance to the item (`ItemCollider` physics queries) stays in script. The modifier builds it by itself when the class exists (`_build_native_contact`, `HAND_NO_NATIVE=1` turns it
+  off) and the script (`skinned_finger_script`) stays the reference and the fallback. Built out of tree and tested on real hand data dumped from the lab: the same positions to 0.2 micrometres, the whole
+  hand in 20 us against about 1,000 us in script. **Not yet in the project's library:** the editor was open on the project (it holds the DLL), so `scripts/build_native.sh` was not run; run it with the
+  editor closed (or let the git hook do it), then `hand_grab_lab --deform-check --native-check` must print `NATIVE_CHECK PASS`. The rest of the modifier (arm IK, grip search, thumb) is still script: port it
+  once the behaviour is accepted.
+
+- **Review rounds (2026-12-07):** two rounds by a read-only subagent, each fixed: the hand skin was re-read every frame when nothing matched (now retried every 120 frames), the held-state looks were not
+  throttled (`HELD_CHECK_EVERY`), a joint already fully open counted as a change (the search never ended), close/open ping-pong (the joint closed last is blamed first), stale state on a re-grasp (the
+  fingers' and thumb's search restarts when the hand lets go; the item's model moving by more than 1 mm / 0.6 degrees restarts it only while the grip is off), the thumb's wrap point moves nearer its own
+  side of the item before the base stops swinging (the bar's thumb tip was 18 mm off), and the thumb guard eases back to where the refinement left it as the skin clears. Left as it is: right hand only
+  (`RightHand*` bone names in `_ensure_hand_skin`, `_thumb_to_surface`, `_thumb_wrap_start`).
+- **Plan for the rest of the native port (when the behaviour is accepted; not started):** the labs are the spec, so port in this order and compare each step with `--grab-check`, `--walk-check`, `--reach-check`,
+  `--slider-test`, `--deform-check`, `item_lab --item-check` run once with the script and once with the native class:
+  1. `_relax_hand` + `_grip_fingers` + the per-bone / thumb refinement (`_refine_closures`, `_refine_joints`, `_thumb_*`): pure maths over bone poses and the gap numbers; it needs the distance to the item
+     per point, so first port `ItemCollider.distance / is_inside` (108 lines, physics queries) or hand the distances over as an array from script.
+  2. `_reach` / `_best_elbow` (the arm: two-bone IK, elbow swivel cost, the joint limits): self-contained maths.
+  3. `_turn_spine`, `_lean_spine`, `_drop_hips`, `_turn_palm_to`, the head shift: small.
+  4. The `SkeletonModifier3D` shell itself (like `foot_ik_modifier_native.cpp`), with `player_item_hands.gd` setting the same properties; the script modifier stays as the fallback until the checks agree.
+  Do not build into `native/planet_crust/bin` while the editor has the project open (it holds the DLL): close it first, or build out of tree as was done for `HandContactNative`.
+- **Tried and not kept (2026-12-07):** (a) an inside test on the item's own mesh (a ray from the point, odd number of crossings) instead of the convex hull: it removes the false "inside" in the apple's stem
+  dimple (and a handle's opening), but the stone's thumb squash went from 8 % to 14 % and it needs every item mesh to be closed; (b) closing the thumb's outer joints toward the item's core instead of the wrap
+  point: no change on the apple. The apple's thumb tip stays about 10 mm off because closing its second joint moves the tip away from the apple (the bending plane holds the wrap point, which is past the
+  apple's equator): the next thing to try is choosing the plane from the item's core and the tip, not from the wrap point.
+- **Thumb plane from the item's core (2026-12-07, kept):** the plane the thumb's two outer bones close in is now built from the base bone and the item's core (`hinge = first x (core - knuckle)`, closing toward the
+  core), not from the wrap point (which can lie past the item's equator, so closing the second joint moved the tip away). Result (`--grab-check`): every thumb bone touches on all four items (0.0-1.2 mm),
+  flex angles 0.1-0.5 rad (were up to 1.05 / 1.4); thumb squash apple 3 %, stone 9 %, bar 6 %, medikit 1 %. Shots (below, left, back): the thumb lies along the item with dense contact dots. This closes the "apple
+  thumb tip 10 mm off" item above. Still open: the stone's first bone of the middle (6.8 mm) and ring (3.1 mm) finger; the real game.
+- **Tried and not kept (2026-12-07):** letting a later bone's own joint open to make room when the knuckle joint's closing pushed it in (so the stone's first bones could be brought in): no change on the stone
+  (middle 6.3 mm, ring 2.9 mm) and the apple's pinky tip went 0.2 -> 3.2 mm. The stone's first bones are probably out of reach for this hand at this closure (the knuckle sits above the stone's round side):
+  if it matters, try a different hand pose before the fingers close (the palm nearer the stone), not the fingers' joints.

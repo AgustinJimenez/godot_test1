@@ -75,6 +75,61 @@ def positions(obj):
     return pts
 
 
+def smoothstep(a, b, x):
+    t = min(max((x - a) / (b - a), 0.0), 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def segment_distance(p, a, b):
+    """Distance from point p to the segment a-b and where along it the nearest point is (0 at a, 1 at b); all Godot-space triples."""
+    ab = [b[i] - a[i] for i in range(3)]
+    length2 = sum(c * c for c in ab) or 1e-9
+    t = sum((p[i] - a[i]) * ab[i] for i in range(3)) / length2
+    tc = min(max(t, 0.0), 1.0)
+    nearest = [a[i] + ab[i] * tc for i in range(3)]
+    return sum((p[i] - nearest[i]) ** 2 for i in range(3)) ** 0.5, t
+
+
+THUMB_FLESH_NEAR = 0.014   # m: flesh this near the thumb's first bone moves with it entirely (by the share below)
+THUMB_FLESH_FAR = 0.034    # m: farther than this the flesh is not the thumb's
+THUMB_FLESH_RAMP = 0.55    # of the first bone's length: along it the thumb's flesh goes from the hand's to the bone's own
+
+
+def fix_thumb_weights(base, base_pts, bones):
+    """The thumb's fleshy base (the ball under it and its web) is weighted to the hand and the second thumb bone, with almost nothing on the first
+    one, so the skin does not follow when the first bone swings (it stretches and folds). Flesh near the first bone is moved onto it, more the
+    farther along the bone (none at the wrist end, where it still goes with the hand), and only flesh nearer the thumb than the index finger."""
+    names = {n.split(":")[-1]: n for n in bones}
+    world = base.matrix_world
+    moved = 0
+    for side in ("Right", "Left"):
+        first = names.get(f"{side}HandThumb1")
+        index = names.get(f"{side}HandIndex1")
+        if first is None or index is None or first not in base.vertex_groups:
+            continue
+        head, tail = bones[first]
+        index_head, index_tail = bones[index]
+        group = base.vertex_groups[first]
+        for v in base.data.vertices:
+            p = godot(world @ base_pts[v.index])
+            d, t = segment_distance(p, head, tail)
+            if d >= THUMB_FLESH_FAR:
+                continue
+            d_index, _ = segment_distance(p, index_head, index_tail)
+            if d >= d_index * 0.85:
+                continue
+            share = (1.0 - smoothstep(THUMB_FLESH_NEAR, THUMB_FLESH_FAR, d)) * smoothstep(0.0, THUMB_FLESH_RAMP, t) * (1.0 - smoothstep(0.9, 1.25, t))
+            if share <= 0.01:
+                continue
+            current = {g.group: g.weight for g in v.groups}
+            first_was = current.get(group.index, 0.0)
+            for gi, w in current.items():
+                base.vertex_groups[gi].add([v.index], w * (1.0 - share), "REPLACE")
+            group.add([v.index], first_was * (1.0 - share) + share, "REPLACE")
+            moved += 1
+    print("thumb flesh moved onto the first thumb bone:", moved, "vertices")
+
+
 for name, gender in (("female", 0.0), ("male", 1.0)):
     for ob in list(bpy.data.objects):
         bpy.data.objects.remove(ob, do_unlink=True)
@@ -141,6 +196,7 @@ for name, gender in (("female", 0.0), ("male", 1.0)):
     for vg in list(base.vertex_groups):
         if vg.name.startswith(("helper", "joint")):
             base.vertex_groups.remove(vg)
+    fix_thumb_weights(base, base_pts, base_bones)
     skinned = sum(1 for v in mesh.vertices if len(v.groups) > 0)
     print(name, "final verts", len(mesh.vertices), "skinned", skinned, "groups", len(base.vertex_groups), "keys", [k.name for k in mesh.shape_keys.key_blocks])
     bpy.ops.object.select_all(action="DESELECT")
