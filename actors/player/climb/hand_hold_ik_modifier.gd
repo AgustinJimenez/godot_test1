@@ -45,6 +45,10 @@ const THUMB_BEND_MAX_IP := 80.0 ## degrees: the most its joint before the tip be
 const THUMB_CLEAR_GAP := 0.002 ## m: the thumb's bones are this clear of the item, the guard eases the thumb back toward where its refinement left it
 const THUMB_WRAP_ANGLE_MAX := 75.0 ## degrees: the farthest toward the thumb's side the wrap point is moved
 const THUMB_SHAFT_THICKNESS: Array[float] = [0.024,0.021,0.015] ## m: the thumb's flesh round each bone, where its centre line must stay outside a shaft (first, second, third)
+const SHAFT_THIN_STEP := 0.0008 ## m: how much nearer to a shaft the thumb's bone is brought each frame while its skin has not met it
+const SHAFT_THIN_RESOLUTION := 0.0006 ## m: the finest the halving goes
+const SHAFT_THIN_MAX := 0.012 ## m: the most a thumb bone lies nearer to a shaft than `THUMB_SHAFT_THICKNESS`
+const SHAFT_THIN_MIN := 0.006 ## m: the most it lies farther
 const THUMB_SHAFT_AXIAL := 0.45 ## the share of a thumb bone's length that may run along the shaft (the rest goes round it)
 const THUMB_WRAP_PAST := 0.016 ## m: how far along a shaft past the index finger the thumb tip meets it
 const THUMB_WRAP_MIN_HALF := 0.15 ## m: half length from which an item is a shaft the thumb wraps round (a short handle is closed on like the other items)
@@ -156,6 +160,12 @@ var debug_contacts: Dictionary = {}
 var debug_coverage: Dictionary = {} ## `grip_coverage`: along a handle, how close the hand's skin (palm, fingers, thumb) is to it, every few frames while `palm_check_on`
 var _grip_center := Vector3.ZERO ## the grip point and half axis of the last grip pass, in the skeleton's space (the labs' contact view reads them)
 var _grip_half_axis := Vector3.ZERO
+var _shaft_thin: Array[float] = [0.0, 0.0, 0.0] ## m: how much thinner than `THUMB_SHAFT_THICKNESS` each of the thumb's bones lies round a shaft, found so that the skin of each touches it
+var _shaft_ok: Array[float] = [-0.006, -0.006, -0.006] ## m: the thinnest each bone is known to lie round a shaft without being in it
+var _shaft_hi: Array[float] = [0.013, 0.013, 0.013] ## m: the thinnest it is known to be in it
+var _shaft_settled: Array[bool] = [false, false, false]
+var _shaft_wait := 0
+var _thumb_on_shaft := false ## the thumb is laid round a shaft (not searched by its joints)
 var _thumb_flex: Array[float] = [0.0, 0.0] ## how far the thumb's two outer joints close (rad), found so that the skin of each of their bones touches the item
 var _thumb_blocked: Array[bool] = [false, false] ## a joint that was opened because it pushed a bone into the item does not close again
 var _thumb_spent := 0
@@ -639,6 +649,11 @@ func _item_closures(_skel: Skeleton3D, _side: StringName) -> Dictionary:
 		_joint_blocked = {}
 		_joint_last_closed = {}
 		_thumb_flex = [0.0, 0.0]
+		_shaft_thin = [0.0, 0.0, 0.0]
+		_shaft_ok = [-0.006, -0.006, -0.006]
+		_shaft_hi = [0.013, 0.013, 0.013]
+		_shaft_settled = [false, false, false]
+		_shaft_wait = 0
 		_thumb_blocked = [false, false]
 		_thumb_spent = 0
 		_thumb_swing_share = 1.0
@@ -974,6 +989,11 @@ func _thumb_step(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> void:
 	if _thumb_item_for != _item_shape_id: # (a new item: the thumb starts again)
 		_thumb_item_for = _item_shape_id
 		_thumb_flex = [0.0, 0.0]
+		_shaft_thin = [0.0, 0.0, 0.0]
+		_shaft_ok = [-0.006, -0.006, -0.006]
+		_shaft_hi = [0.013, 0.013, 0.013]
+		_shaft_settled = [false, false, false]
+		_shaft_wait = 0
 		_thumb_blocked = [false, false]
 		_thumb_spent = 0
 		_thumb_swing_share = 1.0
@@ -1040,6 +1060,42 @@ func _thumb_open_sunk(near: Array[float], speed: float) -> bool:
 func _refine_thumb(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> bool:
 	var near := _bone_gaps(skel, "Thumb", center, half_axis)
 	var changed := false
+	if _thumb_on_shaft: # (round a shaft each bone's distance from it is found by halving: nearer while its skin has not met the shaft, farther when it is in; a bone is settled before the next one is looked at, as the next one hangs on it)
+		if _shaft_wait > 0: # (the pose asked for last time is not measured yet: it takes a frame or two to reach the skin)
+			_shaft_wait -= 1
+			_thumb_refining = true
+			return true
+		for k in range(1, 3): # (the base bone lies in the palm and stays where the wrap puts it)
+			if near[k] == INF or _shaft_settled[k]:
+				continue
+			if near[k] < -REFINE_PRESS_MAX:
+				_shaft_hi[k] = minf(_shaft_hi[k], _shaft_thin[k])
+			elif near[k] > -REFINE_PRESS_MIN:
+				_shaft_ok[k] = maxf(_shaft_ok[k], _shaft_thin[k])
+			else:
+				_shaft_settled[k] = true # (its skin presses in by the flesh's share: this is it)
+				continue
+			if _shaft_hi[k] - _shaft_ok[k] < SHAFT_THIN_RESOLUTION or _thumb_spent >= THUMB_REFINE_FRAMES:
+				_shaft_thin[k] = _shaft_ok[k] # (nearest it can go without being in)
+				_shaft_settled[k] = true
+			elif _shaft_hi[k] > SHAFT_THIN_MAX:
+				_shaft_thin[k] = minf(_shaft_thin[k] + SHAFT_THIN_STEP, SHAFT_THIN_MAX)
+				if _shaft_thin[k] >= SHAFT_THIN_MAX:
+					_shaft_ok[k] = SHAFT_THIN_MAX
+					_shaft_settled[k] = true
+			else:
+				_shaft_thin[k] = (_shaft_ok[k] + _shaft_hi[k]) * 0.5
+			_thumb_spent += 1
+			_shaft_wait = 2
+			for later in range(k + 1, 3):
+				_shaft_ok[later] = -SHAFT_THIN_MIN
+				_shaft_hi[later] = SHAFT_THIN_MAX + 0.001
+				_shaft_settled[later] = false
+			_thumb_refining = true
+			return true
+		_thumb_refining = false
+		_finger_done["Thumb"] = true
+		return false
 	if _thumb_open_sunk(near, 2.0) or _thumb_out_of_palm(skel):
 		changed = true
 	elif _thumb_spent < THUMB_REFINE_FRAMES:
@@ -1138,6 +1194,11 @@ func grip_coverage(skel: Skeleton3D, center: Vector3, half_axis: Vector3, touch:
 	var first := INF
 	var last := -INF
 	var gaps_at: Array[float] = []
+	var thumb_bones: Array[float] = [INF, INF, INF] # (the thumb's three bones: the nearest skin of each to the item)
+	var thumb_skin := skinned_finger(skel, "Thumb")
+	for i in (thumb_skin[0] as PackedVector3Array).size():
+		var b: int = (thumb_skin[1] as PackedInt32Array)[i]
+		thumb_bones[b] = minf(thumb_bones[b], _surface((thumb_skin[0] as PackedVector3Array)[i], center, half_axis))
 	for i in points.size():
 		var gap := _surface(points[i], center, half_axis)
 		gaps_at.append(gap)
@@ -1194,7 +1255,7 @@ func grip_coverage(skel: Skeleton3D, center: Vector3, half_axis: Vector3, touch:
 	for k in slices:
 		if best[k] > touch:
 			bad += 1
-	return {"slices": best, "map": rows, "who": who, "palm": palm_best, "first": first, "last": last, "bad": bad}
+	return {"thumb_bones": thumb_bones, "slices": best, "map": rows, "who": who, "palm": palm_best, "first": first, "last": last, "bad": bad}
 
 
 ## The hand's finger skin for the refinement, once: for each finger the vertices of the body mesh whose strongest bone is one of its bones, each with its bone influences and whether it is in the
@@ -1713,6 +1774,7 @@ func _thumb_to_surface(skel: Skeleton3D, chain: Array[int], center: Vector3, hal
 	var core := center if half_axis == Vector3.ZERO else Geometry3D.get_closest_point_to_segment(knuckle, center - half_axis, center + half_axis)
 	var toward_aim := (core - knuckle) if _surface_real else ((aim - knuckle) if aim != Vector3.ZERO else palm) # (the side the thumb closes toward: the item's core, so the bones wrap round it, not toward a point on its far side)
 	var toward_dir := toward_aim.normalized() if toward_aim.length() > 0.002 else Vector3.ZERO
+	_thumb_on_shaft = false
 	var hinge := Vector3.ZERO # (the two outer bones only close, each about this one axis: they never swing sideways; the base bone rolls so that their plane holds the direction above)
 	if toward_dir != Vector3.ZERO:
 		hinge = first.cross(toward_dir)
@@ -1736,6 +1798,7 @@ func _thumb_to_surface(skel: Skeleton3D, chain: Array[int], center: Vector3, hal
 		var wrapped := _thumb_wrap_shaft(original, lengths, center, half_axis, palm)
 		if wrapped.size() == 4:
 			p = wrapped
+			_thumb_on_shaft = true
 	var to_hand := hand_pose.affine_inverse()
 	var amount := _grip_amount
 	var fresh := _thumb_local.size() < 4 or _grip_amount <= 0.05 # (no history yet: start from the solution)
@@ -1771,7 +1834,7 @@ func _thumb_wrap_shaft(original: PackedVector3Array, lengths: Array, center: Vec
 	var advance := -1.0 if atan2(start.dot(e2), start.dot(e1)) > 0.0 else 1.0 # (toward the angle 0: the side away from the palm)
 	var points := PackedVector3Array([original[0]])
 	for k in 3:
-		var radius := grip_radius + thickness[k]
+		var radius := grip_radius + thickness[k] - _shaft_thin[k]
 		var rel := points[k] - center
 		var q := Vector2(rel.dot(e1), rel.dot(e2))
 		var axial_share := clampf((original[k + 1] - original[k]).normalized().dot(ax), -THUMB_SHAFT_AXIAL, THUMB_SHAFT_AXIAL)

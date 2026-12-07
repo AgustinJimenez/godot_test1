@@ -1347,6 +1347,7 @@ func _palm_check() -> void:
 			var palm_line := ""
 			for g in cover["palm"] as Array:
 				palm_line += " %s" % ("-" if (g as float) > 0.05 else "%.0f" % ((g as float) * 1000.0))
+			print("COVERAGE_THUMB %s: nearest skin per thumb bone (mm) %s" % [label, str((cover["thumb_bones"] as Array).map(func(g): return snappedf((g as float) * 1000.0, 0.1)))])
 			var cells_touch := 0
 			var cells_near := 0
 			for row in cover["map"] as Array:
