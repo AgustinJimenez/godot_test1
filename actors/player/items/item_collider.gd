@@ -1,13 +1,13 @@
 class_name ItemCollider
 extends StaticBody3D
 ## The real surface of an item for the grip: a static body made of the item's own triangles (a concave shape, so a medikit's handle stays a hole the fingers can go through), on its own physics layer
-## that nothing else collides with. `distance()` is the signed distance from a point in the world to that surface, from one shape query: a probe sphere (1 mm) with a margin of 8 cm reports the pair of
-## closest points of the inflated shapes, which are `MARGIN + PROBE_RADIUS - distance` apart. The shape is concave (the triangles): the size of the distance is right, its sign is not (which side of the nearest triangle).
+## that nothing else collides with. `distance()` is the distance from a point in the world to that surface, from one shape query: a sphere of `MARGIN` round the point, whose rest info is the nearest point
+## of the triangles inside it (exact to a few tenths of a mm; the margin-inflated contact pairs used before were wrong by up to several cm outside the item). The size of the distance only: inside or
+## outside comes from a hull or a stand-in.
 
 const LAYER_BIT := 128 ## physics layer 8: the grip surfaces of the item in the hand
 const WORLD_LAYER_BIT := 512 ## physics layer 10: the grip surfaces of items lying in the world (a separate layer: the hand's own item must not be the one a reach measures against)
 const MARGIN := 0.08 ## m: the farthest the distance is measured; beyond it `distance()` returns this
-const PROBE_RADIUS := 0.001
 const HULL_LAYER_BIT := 256 ## physics layer 9: the convex hulls the inside / outside test uses (of the item in the hand)
 const WORLD_HULL_LAYER_BIT := 1024 ## physics layer 11: the same for items in the world
 
@@ -82,10 +82,10 @@ func _init() -> void:
 	collision_mask = 0
 	if _probe == null:
 		_probe = SphereShape3D.new()
-		_probe.radius = PROBE_RADIUS
+		_probe.radius = MARGIN
 	_params.shape = _probe
 	_params.collision_mask = LAYER_BIT
-	_params.margin = MARGIN
+	_params.margin = 0.0
 
 
 ## Puts the collider where the model it was built from is, given the model's transform (its scale is already in the shape).
@@ -94,15 +94,12 @@ func place(model_transform: Transform3D) -> void:
 	force_update_transform() # (a transform change reaches the physics server at the end of the frame otherwise: the query below would see the old place)
 
 
-## The distance from `world_point` to the item's nearest surface (up to `MARGIN`; take `absf`, the sign is not inside / outside).
+## The distance from `world_point` to the item's nearest surface (up to `MARGIN`; never negative: inside / outside is the caller's, from a hull or a stand-in).
 func distance(world_point: Vector3) -> float:
 	if not is_inside_tree():
 		return MARGIN
 	_params.transform = Transform3D(Basis.IDENTITY, world_point)
-	var contacts := get_world_3d().direct_space_state.collide_shape(_params, 8)
-	if contacts.is_empty():
+	var info := get_world_3d().direct_space_state.get_rest_info(_params)
+	if info.is_empty():
 		return MARGIN
-	var deepest := 0.0 # (the pair that is farthest apart is the one the point is closest to the surface of)
-	for i in range(0, contacts.size() - 1, 2):
-		deepest = maxf(deepest, (contacts[i] as Vector3).distance_to(contacts[i + 1] as Vector3))
-	return MARGIN + PROBE_RADIUS - deepest # (a concave shape's sign is only which side of the nearest triangle the point is: callers use the size of it and take inside / outside from a simpler volume)
+	return minf(world_point.distance_to(info["point"] as Vector3), MARGIN)
