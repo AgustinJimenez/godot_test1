@@ -2234,6 +2234,7 @@ func _measure() -> void:
 			if angle > (limits[k] as float):
 				_failures.append("%s %s joint %d bends %.0f degrees (a hand's limit %.0f)" % [_items[_item_index], finger, k, angle, limits[k]])
 		line += " flex_%s=%s" % [finger, text]
+		line += " extra_%s=%s%s/%d" % [finger, str((modifier._joint_extra.get(finger, []) as Array).map(func(v): return snappedf(v as float, 0.01))), str((modifier._joint_blocked.get(finger, []) as Array).map(func(v): return 1 if v else 0)), modifier._joint_stage.get(finger, -1)]
 	for finger in modifier.debug_clip:
 		var clip: float = modifier.debug_clip[finger]
 		line += " clip_%s=%.1fmm" % [finger, clip * 1000.0]

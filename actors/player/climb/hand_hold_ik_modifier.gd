@@ -55,6 +55,7 @@ const THUMB_WRAP_MIN_HALF := 0.15 ## m: half length from which an item is a shaf
 const THUMB_REACH_OPEN := 0.5 ## rad the thumb swings out at its base while the hand reaches for an item
 const JOINT_EXTRA_STEP := 0.02 ## share of a fist: how much more a bone's joint closes each frame while its skin has not met the item
 const JOINT_REFINE_FRAMES := 240 ## frames a finger's bones may be adjusted for
+const JOINT_LIMIT_ROOM := 0.06 ## rad: a joint the bone search closes stops this short of what a hand can do (`MAX_FLEXION`)
 const JOINT_EXTRA_MAX := 0.5 ## share of a fist: the most a joint closes beyond its finger's closure
 const THUMB_FLEX_STEP := 0.03 ## rad: how much a thumb joint closes each frame while its bone's skin has not met the item
 const THUMB_REFINE_FRAMES := 200 ## frames the thumb's joints may be closed for
@@ -740,6 +741,16 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 	for k in 3: # (a bone whose skin is in the item opens a joint, whatever the budget: nothing may stay inside)
 		if near[k] != INF and near[k] < -REFINE_PRESS_MAX:
 			var culprit := k # (the joint that was closed last, if it is at or before this bone: that is what pushed the bone in; else the one at or before it that is closed the most beyond the finger's closure)
+			if last_closed >= 0 and last_closed < k and near[last_closed] != INF and (near[last_closed] as float) > -REFINE_PRESS_MIN: # (a joint nearer the hand is still bringing its bone onto the item: this bone, already on it, opens its own joint (or, at its limit, the one behind it, down to the joint after the closing one) and keeps lying on it, so the finger wraps; the nearer joint is not stopped)
+				var giver := -1
+				for j in range(k, last_closed, -1):
+					if (extra[j] as float) > -JOINT_EXTRA_MAX:
+						giver = j
+						break
+				if giver >= 0:
+					extra[giver] = maxf((extra[giver] as float) - maxf(step, 0.01), -JOINT_EXTRA_MAX)
+					changed = true
+					continue
 			if last_closed >= 0 and last_closed <= k and (extra[last_closed] as float) > -JOINT_EXTRA_MAX:
 				culprit = last_closed
 			else:
@@ -753,7 +764,8 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 				changed = true
 	if not changed and spent < JOINT_REFINE_FRAMES:
 		for k in 3:
-			if near[k] != INF and near[k] > -REFINE_PRESS_MIN and (extra[k] as float) < JOINT_EXTRA_MAX and not (blocked[k] as bool):
+			var bend_after := _joint_bend(skel, finger, k) + ((FIST_FLEXION[finger] as Array)[k] as float) * step # (the joint's bend as the bones make it, once closed by this step)
+			if near[k] != INF and near[k] > -REFINE_PRESS_MIN and (extra[k] as float) < JOINT_EXTRA_MAX and not (blocked[k] as bool) and bend_after <= (MAX_FLEXION[k] as float) - JOINT_LIMIT_ROOM:
 				extra[k] = (extra[k] as float) + step
 				_joint_last_closed[finger] = k
 				changed = true
@@ -768,6 +780,20 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 
 
 const FINGER_INDEX := {"Index": 0, "Middle": 1, "Ring": 2, "Pinky": 3, "Thumb": 4}
+
+
+## How far a finger's joint is bent as its bones lie now (rad): the angle between the bone before it (the hand's, from the wrist, for the knuckle) and the bone after it, as the labs measure it.
+func _joint_bend(skel: Skeleton3D, finger: String, k: int) -> float:
+	var points: Array[Vector3] = [skel.get_bone_global_pose(_bones[&"right"][2]).origin]
+	var chain: Array[int] = []
+	for joint in 3:
+		var bone := skel.find_bone(player_body.resolve_bone_name(StringName("RightHand" + finger + str(joint + 1))))
+		if bone < 0:
+			return 0.0
+		chain.append(bone)
+		points.append(skel.get_bone_global_pose(bone).origin)
+	points.append(_virtual_tip(skel, chain))
+	return (points[k + 1] - points[k]).angle_to(points[k + 2] - points[k + 1])
 
 
 ## The hand's skin as the flat arrays `HandContactNative.setup` takes (the same records `_hand_skin` holds, finger by finger).
