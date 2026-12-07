@@ -1398,7 +1398,7 @@ func _palm_check() -> void:
 
 
 const THUMB_OVER_FINGER_LIMIT := 0.0095 ## m: the deepest the thumb's proximal and end bones may go into a finger (the thumb lies on the index in a fist: soft flesh)
-const PALM_CLIP_LIMIT := 0.0195 ## m: the deepest a finger's skin may go into the palm
+const PALM_CLIP_LIMIT := 0.003 ## m: the deepest a finger's skin may go into the palm
 
 
 ## `--deform-check`: the extended hand is measured first (the 1.0), then the empty hand from fully extended to the relaxed pose (0.25, 0.5, 0.75, 1 of it) and the animation's own hand, one `DEFORM_CHECK`
