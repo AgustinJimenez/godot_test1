@@ -10,6 +10,7 @@ kind = 1
 transform = Transform3D(0, 1, 0, 0, 0, -1, -1, 0, 0, 0, 0.12, 0)
 radius = 0.011
 height = 0.102
+touch_reach = 0.04
 
 [resource]
 script = ExtResource("1_item")

@@ -2050,7 +2050,7 @@ func _grip_area_share(points: PackedVector3Array) -> Array:
 		if nearest >= GRIP_TOUCH:
 			continue
 		touches += 1
-		if item.grip_area.distance(to_model * world) * model_scale < GRIP_AREA_MARGIN:
+		if item.grip_area.distance(to_model * world) * model_scale < maxf(GRIP_AREA_MARGIN, item.grip_area.touch_reach):
 			in_area += 1
 	return [in_area, touches, closest, checked, points.size(), faces.size() / 3]
 

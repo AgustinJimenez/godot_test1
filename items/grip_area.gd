@@ -12,6 +12,7 @@ enum Kind { SPHERE, CAPSULE, BOX }
 @export var radius := 0.02 ## m in model units: a sphere's or a capsule's radius
 @export var height := 0.12 ## m in model units: a capsule's whole length, its round ends included (as `CapsuleShape3D.height`)
 @export var size := Vector3(0.03, 0.1, 0.03) ## m in model units: a box's size (y along the handle, z along the fingers)
+@export var touch_reach := 0.006 ## m: how far round the area the hand's touches of the item still belong to the grip (a case's top under its handle, where the fingertips rest: more)
 @export var fingers_close := true ## the fingers close on the item round this area (off: the area says where the hand is, the fingers keep the animation's pose)
 
 
