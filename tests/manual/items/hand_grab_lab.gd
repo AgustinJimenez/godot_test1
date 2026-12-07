@@ -1334,6 +1334,27 @@ func _palm_check() -> void:
 		if (tfb.size() == 3 and maxf(tfb[1] as float, tfb[2] as float) > THUMB_OVER_FINGER_LIMIT * 1000.0):
 			failures.append("%s: the thumb is %.1f mm into a finger" % [label, maxf(tfb[1] as float, tfb[2] as float)])
 		print("PALM_CHECK %s:%s  (palm vertices %d)" % [label, text, clip.get("palm_vertices", 0)])
+		var cover: Dictionary = modifier.debug_coverage
+		if not cover.is_empty():
+			var line := ""
+			var slices: Array = cover["slices"]
+			var who: Array = cover["who"]
+			for k in slices.size():
+				line += " %s%.0f" % [(who[k] as String).substr(0, 2), (slices[k] as float) * 1000.0]
+			print("COVERAGE surface map (a row per 8 mm along the handle, a character per 15 degrees round it; # touching, + within 8 mm, . farther):
+" + "
+".join(cover["map"] as Array))
+			var palm_line := ""
+			for g in cover["palm"] as Array:
+				palm_line += " %s" % ("-" if (g as float) > 0.05 else "%.0f" % ((g as float) * 1000.0))
+			var cells_touch := 0
+			var cells_near := 0
+			for row in cover["map"] as Array:
+				cells_touch += (row as String).count("#")
+				cells_near += (row as String).count("+")
+			print("COVERAGE_CELLS %s: touching %d, within 8 mm %d" % [label, cells_touch, cells_near])
+			print("COVERAGE palm only per slice (mm):", palm_line)
+			print("COVERAGE %s: %d of %d slices of 8 mm without contact (gap > 2 mm), the closest skin per slice (mm):%s" % [label, cover["bad"], slices.size(), line])
 		if worst > PALM_CLIP_LIMIT * 1000.0:
 			failures.append("%s: %.1f mm into the palm" % [label, worst])
 	for amount in [0.5, 0.75, 1.0]:

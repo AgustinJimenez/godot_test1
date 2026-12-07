@@ -32,6 +32,8 @@ const RELAX_FLEXION := {"Index": [0.28, 0.30, 0.09], "Middle": [0.42, 0.23, 0.16
 const FIST_FLEXION := {"Index": [1.45, 1.65, 1.05], "Middle": [1.5, 1.7, 1.1], "Ring": [1.5, 1.7, 1.1], "Pinky": [1.5, 1.65, 1.0], "Thumb": [0.8, -0.2, 0.2]} ## rad per joint (knuckle, middle, end) of a closed fist, inside what a hand can do (`MAX_FLEXION`); the labs close the empty hand from extended to this with `close_amount`
 const RELAX_SPREAD := {"Index": 0.04, "Middle": 0.0, "Ring": 0.04, "Pinky": 0.1} ## rad: a relaxed hand's fingers lie slightly fanned, not on top of each other
 const PALM_SKIN := 0.018 ## m from the bone plane (wrist and finger bases) to the palm's surface
+const COVERAGE_SLICE := 0.008 ## m: the slices of a handle the grip's coverage is looked at in
+const PALM_GAP := 0.0045 ## m: the handle's surface is this far above the palm's surface in the palm fit (0: lying on it)
 const PALM_SHIFT := 0.02 ## m the item's centre sits towards the fingers from the middle of the palm
 const FINGER_RADIUS := {"Index": 0.0115, "Middle": 0.0115, "Ring": 0.011, "Pinky": 0.0095, "Thumb": 0.015} ## m: the flesh round each finger's bones (the hand mesh's skin is this far from the bone line: median 8-14 mm, p90 11-20; `hand_grab_lab --skin-radii`)
 const CLOSE_LIKE_A_FIST := true ## the fingers close together like a fist until they meet the item (false: one joint after the other, the knuckle first, laying each bone on the item)
@@ -151,6 +153,7 @@ var _finger_done: Dictionary = {} ## finger -> true once its closure has met the
 var only_digit := "" ## the labs' single-digit mode: only this finger ("Index" ... "Thumb") closes on the item, the others stay in the relaxed hand, so one digit can be got right alone
 var contact_view_touch := 0.0 ## > 0: every few frames the contact report (`debug_contacts`) is made with this as the distance of touching (the labs' contact view)
 var debug_contacts: Dictionary = {}
+var debug_coverage: Dictionary = {} ## `grip_coverage`: along a handle, how close the hand's skin (palm, fingers, thumb) is to it, every few frames while `palm_check_on`
 var _grip_center := Vector3.ZERO ## the grip point and half axis of the last grip pass, in the skeleton's space (the labs' contact view reads them)
 var _grip_half_axis := Vector3.ZERO
 var _thumb_flex: Array[float] = [0.0, 0.0] ## how far the thumb's two outer joints close (rad), found so that the skin of each of their bones touches the item
@@ -613,6 +616,8 @@ func _grip_fingers(skel: Skeleton3D, side: StringName) -> void:
 	_thumb_step(skel, center, half_axis)
 	if palm_check_on and Engine.get_physics_frames() % 6 == 0:
 		debug_palm_clip = palm_clipping(skel) # (the hand holding an item)
+	if palm_check_on and Engine.get_physics_frames() % 6 == 3:
+		debug_coverage = grip_coverage(skel, center, half_axis)
 	if contact_view_touch > 0.0 and Engine.get_physics_frames() % 3 == 0: # (the labs' contact view: measured here, where the pose is final)
 		debug_contacts = contact_report(skel, contact_view_touch)
 
@@ -1097,6 +1102,99 @@ func contact_report(skel: Skeleton3D, touch: float) -> Dictionary:
 			if best_gap[segment] != INF:
 				nearest.append({"finger": finger, "bone": segment, "at": best_at[segment], "gap": best_gap[segment], "contacts": counts[segment]})
 	return {"touching": touching, "nearest": nearest}
+
+
+## Along a handle the hand holds: the hand's skin (the palm and the four fingers and the thumb) against the item's real shape, in slices of `COVERAGE_SLICE` along the handle's axis, over the length the hand covers.
+## For each slice the smallest gap of any skin point (negative: inside). `gaps` are the slices where nothing is within `touch`; the hand should leave none inside the stretch it holds.
+func grip_coverage(skel: Skeleton3D, center: Vector3, half_axis: Vector3, touch: float = 0.002) -> Dictionary:
+	if not _surface_real or half_axis == Vector3.ZERO:
+		return {}
+	_ensure_hand_skin(skel)
+	var palm_n := _palm_normal(skel, &"right")
+	if _palm_skin.is_empty() or palm_n == Vector3.ZERO:
+		return {}
+	var axis := half_axis.normalized()
+	var points := PackedVector3Array()
+	var owners: Array[String] = []
+	for record in _palm_skin:
+		var position := Vector3.ZERO
+		var weight_sum := 0.0
+		var normal := Vector3.ZERO
+		for influence in record[2]:
+			var pose := skel.get_bone_global_pose(influence[0] as int)
+			var bind: Transform3D = influence[1]
+			position += (pose * bind * (record[0] as Vector3)) * (influence[2] as float)
+			normal += (pose.basis * bind.basis * (record[1] as Vector3)) * (influence[2] as float)
+			weight_sum += influence[2] as float
+		if weight_sum >= 0.5 and normal.normalized().dot(palm_n) > 0.4:
+			points.append(position / weight_sum)
+			owners.append("Palm")
+	for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
+		var skin := skinned_finger(skel, finger)
+		var positions: PackedVector3Array = skin[0]
+		for i in positions.size():
+			points.append(positions[i])
+			owners.append(finger)
+	var first := INF
+	var last := -INF
+	var gaps_at: Array[float] = []
+	for i in points.size():
+		var gap := _surface(points[i], center, half_axis)
+		gaps_at.append(gap)
+		if gap < 0.012:
+			var along := (points[i] - center).dot(axis)
+			first = minf(first, along)
+			last = maxf(last, along)
+	if first == INF:
+		return {}
+	var slices := maxi(int(ceil((last - first) / COVERAGE_SLICE)), 1)
+	var best: Array[float] = []
+	var who: Array[String] = []
+	best.resize(slices)
+	who.resize(slices)
+	best.fill(INF)
+	who.fill("")
+	for i in points.size():
+		var along := (points[i] - center).dot(axis)
+		var k := clampi(int((along - first) / COVERAGE_SLICE), 0, slices - 1)
+		if gaps_at[i] < best[k]:
+			best[k] = gaps_at[i]
+			who[k] = owners[i]
+	var palm_best: Array[float] = []
+	palm_best.resize(slices)
+	palm_best.fill(INF)
+	for i in points.size():
+		if owners[i] == "Palm":
+			var k := clampi(int(((points[i] - center).dot(axis) - first) / COVERAGE_SLICE), 0, slices - 1)
+			palm_best[k] = minf(palm_best[k], gaps_at[i])
+	var side_a := axis.cross(Vector3.UP if absf(axis.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT).normalized()
+	var side_b := axis.cross(side_a)
+	if OS.get_environment("COVDUMP") != "" and grip_radius > 0.0 and _grip_amount >= 0.99:
+		var dump := []
+		for i in points.size():
+			var rel := points[i] - center
+			dump.append([snappedf(rel.dot(axis) * 1000.0, 0.1), snappedf(rel.dot(side_a) * 1000.0, 0.1), snappedf(rel.dot(side_b) * 1000.0, 0.1), owners[i], snappedf(gaps_at[i] * 1000.0, 0.1)])
+		var out := FileAccess.open(OS.get_environment("COVDUMP") + str(int(grip_radius * 1000.0)) + ".json", FileAccess.WRITE)
+		out.store_string(JSON.stringify({"radius": grip_radius * 1000.0, "points": dump, "first": first * 1000.0, "last": last * 1000.0}))
+		out.close()
+	var rows: Array[String] = [] # (the handle's surface unrolled: a row per slice, a character per 15 degrees round it: # skin within 2.5 mm, + within 8 mm, . farther)
+	for k in slices:
+		var row := ""
+		var along := first + (k + 0.5) * COVERAGE_SLICE
+		for step in 24:
+			var angle := TAU * step / 24.0
+			var on_surface := center + axis * along + (side_a * cos(angle) + side_b * sin(angle)) * grip_radius
+			var nearest := INF
+			for i in points.size():
+				nearest = minf(nearest, on_surface.distance_squared_to(points[i]))
+			nearest = sqrt(nearest)
+			row += "#" if nearest <= 0.0025 else ("+" if nearest <= 0.008 else ".")
+		rows.append(row)
+	var bad := 0
+	for k in slices:
+		if best[k] > touch:
+			bad += 1
+	return {"slices": best, "map": rows, "who": who, "palm": palm_best, "first": first, "last": last, "bad": bad}
 
 
 ## The hand's finger skin for the refinement, once: for each finger the vertices of the body mesh whose strongest bone is one of its bones, each with its bone influences and whether it is in the
