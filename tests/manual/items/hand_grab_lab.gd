@@ -10,7 +10,7 @@ const PICKUP_SCENE := preload("res://levels/props/item_pickup.tscn")
 const PEDESTAL_TOP := 1.05
 const PEDESTAL_AT := Vector3(0.1, 0.0, -0.36)
 const INTERACTIVE_ITEMS := {KEY_1: "apple", KEY_2: "stone", KEY_3: "metal_bar", KEY_4: "medikit"}
-const VIEWS := {"side": Vector3(0.45, 0.05, 0.0), "front": Vector3(0.0, 0.05, -0.45), "back": Vector3(0.0, 0.05, 0.45), "above": Vector3(0.0, 0.45, -0.2), "tips_low": Vector3(-0.30, -0.10, -0.30), "below": Vector3(0.0, -0.45, -0.12), "left": Vector3(-0.45, 0.05, 0.0), "below_back": Vector3(0.25, -0.38, 0.30), "above_back": Vector3(-0.2, 0.38, 0.3), "front_low": Vector3(0.1, -0.22, -0.42), "profile_a": Vector3.ZERO, "profile_b": Vector3.ZERO}
+const VIEWS := {"side": Vector3(0.45, 0.05, 0.0), "front": Vector3(0.0, 0.05, -0.45), "back": Vector3(0.0, 0.05, 0.45), "above": Vector3(0.0, 0.45, -0.2), "tips_low": Vector3(-0.30, -0.10, -0.30), "below": Vector3(0.0, -0.45, -0.12), "left": Vector3(-0.45, 0.05, 0.0), "below_back": Vector3(0.25, -0.38, 0.30), "above_back": Vector3(-0.2, 0.38, 0.3), "front_low": Vector3(0.1, -0.22, -0.42), "hand_palm": Vector3.ZERO, "hand_back": Vector3.ZERO, "hand_front": Vector3.ZERO, "hand_wrist": Vector3.ZERO, "hand_thumb": Vector3.ZERO, "hand_pinky": Vector3.ZERO, "photo_back": Vector3.ZERO, "photo_pinky": Vector3.ZERO, "profile_a": Vector3.ZERO, "profile_b": Vector3.ZERO}
 const SETTLE := 300 ## frames the hand needs to reach the carry pose
 const GAP_MAX := 0.005 ## m: a finger's skin must be this close to the item at its nearest point (a fingertip pad gives a few mm)
 const PALM_MAX := 0.012 ## m: the item rests on the palm
@@ -72,6 +72,7 @@ const PIP_NAMES := ["above (fingers up the screen)", "side A", "side B"]
 var _clip_fingers_started := false
 var _proxy_shape := false
 var _deform_check_started := false
+var _palm_check_started := false
 var _reach_check_started := false
 var _walk_check_started := false
 var _slider_test_started := false
@@ -281,6 +282,16 @@ func _input(event: InputEvent) -> void:
 
 
 func _update_interactive(delta: float) -> void:
+	if "--fist-demo" in OS.get_cmdline_user_args() and _grip_slider != null: # (`--fist-demo`: the empty hand's grip closes slowly from open to a fist while the camera turns once round it, rising and sinking once; for a video with --write-movie --no-hud)
+		var fist_t := float(_frame - 60)
+		_grip_manual = true
+		_grip_slider.value = clampf(fist_t / 420.0, 0.0, 1.0) # (open at the start, a full fist at about 7 s, then held)
+		_orbit_distance = 0.4 * _view_scale
+		var turn_fraction := clampf((fist_t - 30.0) / 900.0, 0.0, 1.0)
+		_orbit_yaw = 2.7 + turn_fraction * TAU
+		_orbit_pitch = 0.2 + 0.6 * sin(turn_fraction * TAU)
+		if fist_t > 960.0:
+			get_tree().quit()
 	for user_arg in OS.get_cmdline_user_args(): # (`--digit=Index`: only that digit closes, in the interactive lab and the demo too)
 		if user_arg.begins_with("--digit=") and player != null and player.item_hands != null and player.item_hands.modifier != null:
 			player.item_hands.modifier.only_digit = user_arg.substr(8)
@@ -347,6 +358,12 @@ func _physics_process(_delta: float) -> void:
 	if "--walk-check" in OS.get_cmdline_user_args() and not _walk_check_started and Engine.get_physics_frames() > 80 and player != null and player.item_hands != null and player.item_hands.modifier != null and _skin_ready:
 		_walk_check_started = true
 		_walk_check()
+	if _has_arg_prefix("--fist-profile=") and not _palm_check_started and Engine.get_physics_frames() > 60 and player != null and player.item_hands != null and player.item_hands.modifier != null:
+		_palm_check_started = true
+		_fist_profile()
+	if "--palm-check" in OS.get_cmdline_user_args() and not _palm_check_started and Engine.get_physics_frames() > 60 and player != null and player.item_hands != null and player.item_hands.modifier != null:
+		_palm_check_started = true
+		_palm_check()
 	if "--deform-check" in OS.get_cmdline_user_args() and not _deform_check_started and Engine.get_physics_frames() > 60 and player != null and player.item_hands != null and player.item_hands.modifier != null:
 		_deform_check_started = true
 		_deform_check()
@@ -617,7 +634,35 @@ func _auto_demo() -> void:
 		_demo_report.append("%s: carried=%s palm=%.1fmm gaps(mm)%s max_curl_step=%.4f max_curl_jerk=%.4f max_arm_step=%.0fmm@t%d" % [DEMO_ITEMS[step], hands.carried.id if hands.carried != null else "nothing", hands.modifier.debug_palm_gap * 1000.0, gaps, _curl_delta_max, _curl_accel_max, _arm_step_max * 1000.0, _arm_step_at])
 
 
+## The right hand's own directions in the world, from the poses the IK left (and the rest pose for which side the palm is on): the palm's normal (out of the palm), the way the fingers point. Empty before the poses are kept.
+func _hand_frame() -> Dictionary:
+	if _final_poses.is_empty() or player == null:
+		return {}
+	var sk := player.skeleton
+	var hand := sk.find_bone(player.body.resolve_bone_name(&"RightHand"))
+	var bases: Array[int] = []
+	for finger in ["Index", "Middle", "Ring", "Pinky"]:
+		bases.append(sk.find_bone(player.body.resolve_bone_name(StringName("RightHand" + finger + "1"))))
+	if hand < 0 or bases.has(-1) or not _final_poses.has(hand):
+		return {}
+	var rest_hand := sk.get_bone_global_rest(hand)
+	var rest_normal := (sk.get_bone_global_rest(bases[0]).origin - rest_hand.origin).cross(sk.get_bone_global_rest(bases[3]).origin - rest_hand.origin).normalized()
+	if rest_normal.dot(Vector3.DOWN) < 0.0:
+		rest_normal = -rest_normal # (the palm side: the rest pose has the palms down, as the modifier's own `_palm_normal`)
+	var final_hand: Transform3D = _final_poses[hand]
+	var normal_local := rest_hand.basis.orthonormalized().inverse() * rest_normal
+	var knuckles := Vector3.ZERO
+	for base in bases:
+		knuckles += (_final_poses[base] as Transform3D).origin * 0.25
+	var to_world := sk.global_transform.basis
+	return {"normal": (to_world * (final_hand.basis.orthonormalized() * normal_local)).normalized(), "fingers": (to_world * (knuckles - final_hand.origin)).normalized()}
+
+
 func _hand_focus() -> Vector3:
+	if player != null and player.item_hands != null and player.item_hands.carried == null and not _final_poses.is_empty(): # (an empty hand: look at its knuckles, as the IK left them)
+		var knuckle := player.skeleton.find_bone(player.body.resolve_bone_name(&"RightHandMiddle1"))
+		if knuckle >= 0 and _final_poses.has(knuckle):
+			return player.skeleton.global_transform * (_final_poses[knuckle] as Transform3D).origin
 	var held_modifier := player.item_hands.modifier if player != null and player.item_hands != null else null
 	if held_modifier != null and held_modifier._grip_center != Vector3.ZERO and player.item_hands.carried != null: # (a long item: look at where the hand holds it, not at the middle of it)
 		return player.skeleton.global_transform * held_modifier._grip_center
@@ -655,9 +700,32 @@ func _frame_camera(view: int) -> void:
 		var finger_dir: Vector3 = modifier.debug_palm_world["fingers"]
 		var across := palm_normal.cross(finger_dir).normalized() * (1.0 if str(keys[view]) == "profile_a" else -1.0)
 		offset = (across * 0.4 + palm_normal * 0.05) * _view_scale
-	if offset.length_squared() < 0.0001:
+	if offset.length_squared() < 0.0001 and not str(keys[view]).begins_with("hand_"):
 		offset = Vector3(0.4, 0.05, 0.0) * _view_scale # (a profile view before the palm is known: from the side)
-	_camera.look_at_from_position(focus + offset, focus, Vector3.UP if absf(offset.normalized().y) < 0.95 else Vector3.FORWARD)
+	var hand_frame := _hand_frame()
+	if str(keys[view]).begins_with("photo_") and not hand_frame.is_empty(): # (the two views of a photographed fist: the back of the hand with the fingers pointing right, and the little-finger side with the fingers pointing up)
+		var nrm: Vector3 = hand_frame["normal"]
+		var fng: Vector3 = hand_frame["fingers"]
+		var acr := nrm.cross(fng).normalized()
+		var back := str(keys[view]) == "photo_back"
+		var toward_eye := (-nrm) if back else acr
+		var eye := focus + toward_eye * 0.34 * _view_scale
+		var up_choice := -fng # (the camera's up on screen: the fingers point up in the photo; looking from the little-finger side the sign comes out the other way)
+		if back:
+			var z_axis := (eye - focus).normalized()
+			up_choice = acr if acr.cross(z_axis).dot(fng) > 0.0 else -acr
+		_camera.look_at_from_position(eye, focus, up_choice)
+	elif str(keys[view]).begins_with("hand_") and not hand_frame.is_empty(): # (the six sides of the hand itself: along the palm's normal, the fingers and across, whatever way the arm points)
+		var palm_n: Vector3 = hand_frame["normal"]
+		var fingers_d: Vector3 = hand_frame["fingers"]
+		var across_d := palm_n.cross(fingers_d).normalized()
+		var side := str(keys[view]).substr(5)
+		var direction := {"palm": palm_n, "back": -palm_n, "front": fingers_d, "wrist": -fingers_d, "thumb": -across_d, "pinky": across_d}[side] as Vector3
+		var hand_up := fingers_d if side in ["palm", "back"] else palm_n
+		var from := focus + direction * 0.32 * _view_scale
+		_camera.look_at_from_position(from, focus, hand_up if absf(direction.normalized().dot(hand_up.normalized())) < 0.95 else Vector3.UP)
+	else:
+		_camera.look_at_from_position(focus + offset, focus, Vector3.UP if absf(offset.normalized().y) < 0.95 else Vector3.FORWARD)
 	if _shots and (_phase_frame - SETTLE) % 6 == 4:
 		await RenderingServer.frame_post_draw
 		print("SHOT_CAMERA ", _items[_item_index], " ", keys[view], " ", _camera_text().strip_edges())
@@ -1195,6 +1263,120 @@ func _deform_hud() -> String:
 	if Engine.get_process_frames() % 6 == 0:
 		_deform_text = _deform_line(_deform_metrics()) if not _deform_baseline.is_empty() else "measuring the extended hand..."
 	return "\nhand deformation vs extended hand: " + _deform_text
+
+
+## `--fist-profile=<file.json>`: the grip closed by hand to a fist, then the joints of the four fingers (knuckle, middle joint, end joint, tip) and the wrist written in the hand's own frame (mm: x along the fingers, y
+## along the palm's normal, z across), for a drawing of the fist seen from the side.
+func _fist_profile() -> void:
+	var path := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--fist-profile="):
+			path = arg.substr(15)
+	_grip_manual = true
+	_grip_slider.value = 1.0
+	for frame in 240:
+		await get_tree().physics_frame
+	var modifier := player.item_hands.modifier
+	var frame_dict := _hand_frame()
+	var normal: Vector3 = frame_dict["normal"]
+	var fingers: Vector3 = frame_dict["fingers"]
+	var across := normal.cross(fingers).normalized()
+	var sk := player.skeleton
+	var world := sk.global_transform
+	var hand := sk.find_bone(player.body.resolve_bone_name(&"RightHand"))
+	var origin: Vector3 = world * (_final_poses[hand] as Transform3D).origin
+	var out := {"fingers": {}}
+	for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
+		var points := []
+		for joint in 4:
+			var bone := sk.find_bone(player.body.resolve_bone_name(StringName("RightHand" + finger + str(joint + 1))))
+			if bone < 0 or not _final_poses.has(bone):
+				continue
+			var at: Vector3 = world * (_final_poses[bone] as Transform3D).origin - origin
+			points.append([snappedf(at.dot(fingers) * 1000.0, 0.1), snappedf(at.dot(normal) * 1000.0, 0.1), snappedf(at.dot(across) * 1000.0, 0.1)])
+		var last := sk.find_bone(player.body.resolve_bone_name(StringName("RightHand" + finger + "3")))
+		var before := sk.find_bone(player.body.resolve_bone_name(StringName("RightHand" + finger + "2")))
+		if last >= 0 and before >= 0 and not sk.find_bone(player.body.resolve_bone_name(StringName("RightHand" + finger + "4"))) >= 0:
+			var rest_last := sk.get_bone_global_rest(last)
+			var local_offset := rest_last.basis.inverse() * ((rest_last.origin - sk.get_bone_global_rest(before).origin) * 0.7) # (the tip as the modifier takes it: a leaf bone is missing)
+			var tip_at: Vector3 = world * ((_final_poses[last] as Transform3D).origin + (_final_poses[last] as Transform3D).basis * local_offset) - origin
+			points.append([snappedf(tip_at.dot(fingers) * 1000.0, 0.1), snappedf(tip_at.dot(normal) * 1000.0, 0.1), snappedf(tip_at.dot(across) * 1000.0, 0.1)])
+		(out["fingers"] as Dictionary)[finger] = points
+	out["relief"] = modifier._fist_relief
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(out))
+	file.close()
+	print("FIST_PROFILE written ", path)
+	get_tree().quit()
+
+
+## `--palm-check`: how far the fingers' skin goes into the palm: the empty hand closed by hand to 0.5, 0.75 and 1 of a fist, then holding each item. One `PALM_CHECK` line each (per digit: deepest mm / vertices deeper
+## than 1 mm / than 3 mm); the check fails when any digit goes deeper than `PALM_CLIP_LIMIT`.
+func _palm_check() -> void:
+	var modifier := player.item_hands.modifier
+	modifier.palm_check_on = true
+	var failures: Array[String] = []
+	var report := func(label: String) -> void:
+		var clip: Dictionary = modifier.debug_palm_clip
+		if clip.is_empty():
+			print("PALM_CHECK %s: not measured" % label)
+			return
+		var text := ""
+		var worst := 0.0
+		for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
+			var entry: Array = clip.get(finger, [0.0, 0, 0])
+			text += "  %s %.1f/%d/%d" % [finger, entry[0], entry[1], entry[2]]
+			worst = maxf(worst, entry[0] as float)
+		var tf: Dictionary = clip.get("thumb_in_fingers", {})
+		text += "  | thumb into the %s finger %.1f mm (%d vertices > 1.5 mm)" % [tf.get("finger", "-"), tf.get("deepest", 0.0), tf.get("count", 0)]
+		text += " per thumb bone %s" % str(tf.get("per_bone", []))
+		var tfb: Array = tf.get("per_bone", [0.0, 0.0, 0.0])
+		if (tfb.size() == 3 and maxf(tfb[1] as float, tfb[2] as float) > THUMB_OVER_FINGER_LIMIT * 1000.0):
+			failures.append("%s: the thumb is %.1f mm into a finger" % [label, maxf(tfb[1] as float, tfb[2] as float)])
+		print("PALM_CHECK %s:%s  (palm vertices %d)" % [label, text, clip.get("palm_vertices", 0)])
+		if worst > PALM_CLIP_LIMIT * 1000.0:
+			failures.append("%s: %.1f mm into the palm" % [label, worst])
+	for amount in [0.5, 0.75, 1.0]:
+		_grip_manual = true
+		_grip_slider.value = amount # (the lab's own grip slider: it sets the hand's `close_amount` every frame)
+		for frame in 90:
+			await get_tree().physics_frame
+		report.call("empty hand closed to %.2f of a fist" % amount)
+		if amount == 1.0:
+			var bone_text := ""
+			for finger in ["Index", "Middle", "Ring", "Pinky"]:
+				var pb: Array = modifier.debug_palm_clip.get(finger + "_bones", [])
+				if pb.size() == 3:
+					bone_text += "  %s middle bone %.1f end bone %.1f" % [finger, pb[1], pb[2]]
+			print("PALM_CHECK deepest into the palm per bone (mm):", bone_text)
+		if amount == 1.0: # (the joint angles the fist ends with: the fist's own, less what the palm took off)
+			var angle_text := ""
+			for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
+				var fist: Array = PlayerHandHoldIKModifier.FIST_FLEXION[finger]
+				var relief: Array = modifier._fist_relief.get(finger, [0.0, 0.0, 0.0])
+				angle_text += "  %s %.0f/%.0f/%.0f" % [finger, rad_to_deg((fist[0] as float) - (relief[0] as float)), rad_to_deg((fist[1] as float) - (relief[1] as float)), rad_to_deg((fist[2] as float) - (relief[2] as float))]
+			print("PALM_CHECK fist joint angles (knuckle/middle/end, degrees):", angle_text)
+	_grip_manual = false
+	for id in _items:
+		if id == "none":
+			continue
+		_reset_item(id)
+		for frame in 5:
+			await get_tree().physics_frame
+		player.item_hands.pick_up(_pickup)
+		var waited := 0
+		while player.item_hands.mode != PlayerItemHands.Mode.IDLE and waited < 1500:
+			await get_tree().physics_frame
+			waited += 1
+		for frame in 240:
+			await get_tree().physics_frame
+		report.call("holding " + id)
+	print("PALM_CHECK %s%s" % ["PASS" if failures.is_empty() else "FAIL ", "; ".join(failures)])
+	get_tree().quit()
+
+
+const THUMB_OVER_FINGER_LIMIT := 0.0095 ## m: the deepest the thumb's proximal and end bones may go into a finger (the thumb lies on the index in a fist: soft flesh)
+const PALM_CLIP_LIMIT := 0.0195 ## m: the deepest a finger's skin may go into the palm
 
 
 ## `--deform-check`: the extended hand is measured first (the 1.0), then the empty hand from fully extended to the relaxed pose (0.25, 0.5, 0.75, 1 of it) and the animation's own hand, one `DEFORM_CHECK`
