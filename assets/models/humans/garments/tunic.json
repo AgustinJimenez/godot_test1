@@ -1,0 +1,45 @@
+{
+	"name": "tunic",
+	"layer": 1,
+	"shape": "shell",
+	"covers": [
+		"torso",
+		"upper_arm",
+		"forearm"
+	],
+	"top": {
+		"at": "neck"
+	},
+	"neckline": {
+		"round_ease": 0.01,
+		"v_depth": 0.15,
+		"v_width": 0.07
+	},
+	"bottom": {
+		"below_hips": 0.01
+	},
+	"sleeve_end": 1.0,
+	"ease": {
+		"torso": 0.05,
+		"limb": 0.035,
+		"flare_torso": 0.01,
+		"flare_limb": 0.0
+	},
+	"openings": {
+		"neck": "bound",
+		"sleeves": "open",
+		"hem": "open"
+	},
+	"material": "burlap",
+	"sleeve_taper": 0.9,
+	"smooth_passes": 160,
+	"lacing": {
+		"strands": 5,
+		"radius": 0.0035,
+		"tails": 0.09
+	},
+	"skirt": {
+		"length": 0.25,
+		"flare": 0.09
+	}
+}

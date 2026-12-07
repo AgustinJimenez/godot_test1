@@ -6,6 +6,7 @@ static var active := false
 static var args: PackedStringArray = PackedStringArray()
 static var finished := false
 static var passed := true
+static var detail := "" ## what the running lab says it is doing now (shown under the scenario's title in a recording)
 
 
 static func user_args() -> PackedStringArray:

@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="ItemCatalog" load_steps=12 format=3]
+[gd_resource type="Resource" script_class="ItemCatalog" load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://items/item_catalog.gd" id="1_catalog"]
 [ext_resource type="Resource" path="res://items/ammo_9mm.tres" id="2_ammo"]
@@ -11,7 +11,11 @@
 [ext_resource type="Resource" path="res://items/keycard_maintenance.tres" id="9_keycard"]
 [ext_resource type="Resource" path="res://items/pistol_9mm.tres" id="10_pistol"]
 [ext_resource type="Resource" path="res://items/rusty_knife.tres" id="11_knife"]
+[ext_resource type="Resource" path="res://items/apple.tres" id="20_apple"]
+[ext_resource type="Resource" path="res://items/medikit.tres" id="21_medikit"]
+[ext_resource type="Resource" path="res://items/stone.tres" id="22_stone"]
+[ext_resource type="Resource" path="res://items/metal_bar.tres" id="23_metal_bar"]
 
 [resource]
 script = ExtResource("1_catalog")
-items = Array[Resource]([ExtResource("5_axe"), ExtResource("6_shield"), ExtResource("7_sword"), ExtResource("8_wand"), ExtResource("10_pistol"), ExtResource("11_knife"), ExtResource("3_bandage"), ExtResource("2_ammo"), ExtResource("9_keycard"), ExtResource("4_battery")])
+items = Array[Resource]([ExtResource("5_axe"), ExtResource("6_shield"), ExtResource("7_sword"), ExtResource("8_wand"), ExtResource("10_pistol"), ExtResource("11_knife"), ExtResource("3_bandage"), ExtResource("2_ammo"), ExtResource("9_keycard"), ExtResource("4_battery"), ExtResource("20_apple"), ExtResource("21_medikit"), ExtResource("22_stone"), ExtResource("23_metal_bar")])

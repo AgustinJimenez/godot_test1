@@ -17,6 +17,15 @@ static func place(player: Node3D) -> void:
 	if "--spawn=flat-turn" in args: # the control: the same turns on open floor
 		player.global_position = Vector3(0.0, 0.3, 0.0)
 		player.rotation = Vector3(0.0, deg_to_rad(21.8), 0.0)
+	elif "--spawn=stun" in args: # the start of the stun course (x = 62, z = 64, walking towards -z): walk forward into the sliding pillars and the sweeper bar
+		player.global_position = Vector3(62.0, 0.3, 64.0)
+		player.rotation = Vector3.ZERO
+	elif "--spawn=hits" in args: # in front of the hit reactions (x = 100, z = 10): the boxes, cars and big enemies come from -z towards the dummies; the character looks from the side
+		player.global_position = Vector3(88.0, 0.3, 20.0)
+		player.rotation = Vector3(0.0, deg_to_rad(-70.0), 0.0)
+	elif "--spawn=dummies" in args: # in front of the dummy drops (x = 100, z = 70): the dummies fall towards +z, the character looks at them from the +z side
+		player.global_position = Vector3(92.0, 0.3, 82.0)
+		player.rotation = Vector3(0.0, deg_to_rad(-40.0), 0.0)
 	elif "--spawn=ramp-edge" in args or "--spawn=ramp-edge-turn" in args:
 		player.global_position = Vector3(-4.94, 0.85, 0.13)
 		player.rotation = Vector3(0.0, deg_to_rad(21.8), 0.0)

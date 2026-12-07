@@ -1032,6 +1032,13 @@ func _ready() -> void:
 		player.hud.free_mode_toggle.set_pressed_no_signal(true)
 	planet.loaded.connect(func() -> void: print("LOADED after %d ms (%d tiles)" % [
 			Time.get_ticks_msec() - started, planet.surface.tiles.size()]))
+	# zombies and wild animals, by biome and hour (systems/enemies/planet_enemies.gd, task 107): on in ordinary play (the world the title screen starts), off in the lab's
+	# automated checks and photographs; `--enemies` forces them on, `--no-enemies` off
+	var plain_play: bool = not (_checking or _walking or _swim_check or _climb > 0.0 or _ik_soak != null or _shot != "")
+	if "--enemies" in OS.get_cmdline_user_args() or (plain_play and not "--no-enemies" in OS.get_cmdline_user_args()):
+		var enemy_manager := PlanetEnemies.new()
+		enemy_manager.planet = planet
+		planet.add_child(enemy_manager)   # (it makes the zombie bodies now, during the loading screen, and starts spawning once the planet has loaded)
 	planet.build_now(not _checking)
 	print("PLANET radius %.0f m, max level %d, %d tiles in %d ms, spawn %s" % [settings.radius,
 			settings.max_level(), planet.surface.tiles.size(), Time.get_ticks_msec() - started,

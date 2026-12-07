@@ -26,7 +26,7 @@ const ESCAPE_DOUBLE_PRESS_SEC := 0.4
 
 var _inventory: Inventory
 var _health: Health
-var _weapon: PistolWeapon
+var _weapons: Array[PistolWeapon] = [] ## every firearm rig: the ammo counter shows the one that is out
 var _slot_buttons: Array[Button] = []
 var _selected := -1
 var _toast_tween: Tween
@@ -260,8 +260,8 @@ func bind_health(health: Health) -> void:
 
 
 func bind_weapon(weapon: PistolWeapon) -> void:
-	_weapon = weapon
-	_weapon.ammo_changed.connect(_set_ammo)
+	_weapons.append(weapon)
+	weapon.ammo_changed.connect(_set_ammo.bind(weapon))
 
 
 func _set_health(current: float, max_value: float) -> void:
@@ -277,9 +277,13 @@ func _on_player_damaged(_amount: float) -> void:
 	_hurt_tween.tween_property(hurt_flash, "color:a", 0.0, 0.45)
 
 
-func _set_ammo(magazine: int, reserve: int) -> void:
-	ammo_label.visible = _weapon.equipped
-	ammo_label.text = "%d / %d" % [magazine, reserve]
+func _set_ammo(magazine: int, reserve: int, source: PistolWeapon) -> void:
+	var any_out := false
+	for firearm in _weapons:
+		any_out = any_out or firearm.equipped
+	ammo_label.visible = any_out
+	if source.equipped:
+		ammo_label.text = "%d / %d" % [magazine, reserve]
 
 
 func show_death() -> void:

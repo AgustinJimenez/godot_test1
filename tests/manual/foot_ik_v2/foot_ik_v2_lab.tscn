@@ -13,10 +13,10 @@ ambient_light_color = Color(0.6, 0.62, 0.68, 1)
 ambient_light_energy = 0.6
 
 [sub_resource type="BoxMesh" id="BoxMesh_floor"]
-size = Vector3(140, 0.4, 100)
+size = Vector3(340, 0.4, 240)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_floor"]
-size = Vector3(140, 0.4, 100)
+size = Vector3(340, 0.4, 240)
 
 [node name="FootIKV2Lab" type="Node3D"]
 script = ExtResource("1_lab")

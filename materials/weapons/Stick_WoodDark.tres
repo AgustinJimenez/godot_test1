@@ -1,0 +1,14 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/weapon_spom.gdshader" id="1_shader"]
+
+[resource]
+resource_name = "Stick_WoodDark"
+shader = ExtResource("1_shader")
+shader_parameter/kind = 0
+shader_parameter/albedo_color = Color(0.25, 0.15, 0.08, 1)
+shader_parameter/deep_color = Color(0.1, 0.06, 0.03, 1)
+shader_parameter/metallic_amount = 0.0
+shader_parameter/roughness_base = 0.8
+shader_parameter/detail_scale = 500.0
+shader_parameter/relief_depth = 0.001

@@ -1,4 +1,4 @@
-[gd_scene load_steps=25 format=3]
+[gd_scene load_steps=27 format=3]
 
 [ext_resource type="PackedScene" path="res://levels/props/door.tscn" id="1_door"]
 [ext_resource type="PackedScene" path="res://levels/props/item_pickup.tscn" id="2_item_pickup"]
@@ -10,6 +10,9 @@
 [ext_resource type="PackedScene" path="res://levels/props/target_dummy.tscn" id="8_dummy"]
 [ext_resource type="Resource" path="res://items/pistol_9mm.tres" id="9_pistol"]
 [ext_resource type="Resource" path="res://items/ammo_9mm.tres" id="10_ammo"]
+[ext_resource type="Resource" path="res://items/stick.tres" id="40_stick"]
+[ext_resource type="Resource" path="res://items/wayfarer_staff.tres" id="42_staff"]
+[ext_resource type="Resource" path="res://items/machine_gun.tres" id="41_machine_gun"]
 [ext_resource type="Script" path="res://levels/debug_mirror.gd" id="11_mirror_debug"]
 [ext_resource type="Script" path="res://actors/player/player_body.gd" id="13_body_script"]
 [ext_resource type="Script" path="res://levels/nav_bake.gd" id="14_nav_bake"]
@@ -240,6 +243,18 @@ count = 2
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.9, 0, -2.9)
 item = ExtResource("9_pistol")
 
+
+[node name="StickPickup" parent="." instance=ExtResource("2_item_pickup")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.7, 0, -2.5)
+item = ExtResource("40_stick")
+
+[node name="WayfarerStaffPickup" parent="." instance=ExtResource("2_item_pickup")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.3, 0, -3.0)
+item = ExtResource("42_staff")
+
+[node name="MachineGunPickup" parent="." instance=ExtResource("2_item_pickup")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.1, 0, -3.6)
+item = ExtResource("41_machine_gun")
 [node name="AmmoPickupA" parent="." instance=ExtResource("2_item_pickup")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.2, 0, -3.2)
 item = ExtResource("10_ammo")

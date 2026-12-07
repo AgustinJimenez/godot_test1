@@ -1,0 +1,39 @@
+{
+	"name": "wayfarer_belt",
+	"layer": 2,
+	"shape": "shell",
+	"covers": [
+		"torso"
+	],
+	"top": {
+		"at": "waist",
+		"above_hips": 0.11
+	},
+	"bottom": {
+		"below_hips": -0.06
+	},
+	"ease": {
+		"torso": 0.13,
+		"limb": 0.03,
+		"flare_torso": 0.0,
+		"flare_limb": 0.0
+	},
+	"openings": {
+		"waist": "bound",
+		"hem": "open"
+	},
+	"material": "belt_leather",
+	"smooth_passes": 80,
+	"pouch": {
+		"side": "r",
+		"width": 0.15,
+		"height": 0.13,
+		"depth": 0.05,
+		"buckle": true,
+		"tail": 0.1,
+		"out": 0.012,
+		"dagger": 0.32,
+		"forward": 0.07,
+		"dagger_forward": 0.05
+	}
+}

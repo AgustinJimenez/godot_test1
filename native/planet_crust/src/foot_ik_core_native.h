@@ -15,6 +15,7 @@
 #include <godot_cpp/variant/transform3d.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
+#include <array>
 #include <vector>
 
 #include "foot_ik_helpers_native.h"
@@ -46,7 +47,7 @@ private:
 	};
 	struct Params {
 		bool enabled = true, foot_lock = false, jump_counts_as_moving = true, body_smooth = true, support_snap = true, reach_when_still = true,
-			 reach_when_moving = true, plant_fade = true, ground_filter = true, stretch_when_moving = false;
+			 reach_when_moving = true, plant_fade = true, ground_filter = true, stretch_when_moving = false, ramp_recent = false, input_held = false, turning = false, sink_on_stretch = false;
 		double max_knee_flexion_deg = 150, max_hip_swing_deg = 140, joint_speed_deg = 60, fallback_floor_max_angle_deg = 46, max_surface_drop = 0.45,
 			   ray_up = 0.5, ray_down = 1.2, ankle_height = -1, weight = 1, max_pelvis_drop = 0.4, moving_pelvis_drop = 0.06, still_speed = 0.5,
 			   body_follow_rate = 12, body_max_lag = 0.18, support_search = 0.16, pelvis_attack_speed = 1.5, moving_pelvis_rate = 0.25,
@@ -61,12 +62,17 @@ private:
 	Object *ledge = nullptr;
 	Node *host_node = nullptr; // player_body's parent
 	double delta_physics = 1.0 / 60.0;
+	// the world plant lock of a slope walk: where a planted foot was put down (walk_anchor) and how far it still is from the animation after a release (walk_offset)
+	Dictionary walk_anchor, walk_offset, walk_frame;
+	Vector3 walk_held(const StringName &p_side, const Vector3 &p_animated, const Vector3 &p_hip, double p_reach);
+	Vector3 ankle_target(const Vector3 &p_ground, const Vector3 &p_normal, const Vector3 &p_animated) const;
 	std::vector<Leg> legs;
 	std::vector<StringName> body_bones_names;
 	std::vector<int> body_bone_indices;
 	Skeleton3D *body_bones_skeleton = nullptr;
 	Dictionary base_dict; // shared with the shell: side -> {hip, knee, foot}
 	std::vector<Pose3> base; // the same poses, native copy (index = leg)
+	std::vector<std::array<Quaternion, 3>> anim_local; // the animation's own local rotations of each leg's hip, knee and foot bones (index = leg)
 
 	// shared Dictionaries (the shell's debug_* members)
 	Dictionary debug_target, debug_skip_reason, debug_ground_normal, debug_animated_ankle, debug_ground, debug_surface, debug_solve, debug_reach_check,
@@ -79,11 +85,11 @@ private:
 	bool dicts_ready = false;
 	int hips_bone = -1;
 	Transform3D hips_base;
-	double last_vy = 0.0, landing_dip = 0.0, landing_left = 0.0, landing_kick = 0.0; // landing absorb (AGENT_TASKS/098)
+	double last_vy = 0.0, landing_dip = 0.0, landing_left = 0.0, landing_kick = 0.0, landing_fast_left = 0.0, airborne_for = 0.0; // landing absorb (AGENT_TASKS/098)
 	bool was_floor = true;
-	double pelvis_drop = 0.0, pelvis_speed = 0.0, body_lag = 0.0, stretch_hold = 0.0, smoothed_y = std::numeric_limits<double>::quiet_NaN(), moving_hold = 0.0, spread_level = 0.0;
+	double pelvis_drop = 0.0, pelvis_speed = 0.0, body_lag = 0.0, stretch_hold = 0.0, smoothed_y = std::numeric_limits<double>::quiet_NaN(), moving_hold = 0.0, still_for = 0.0, spread_level = 0.0;
 	bool is_moving = false;
-	Dictionary stance_shift, plant_weight, plant_state, plant_frame, support_last, support_frame, keep_pitch, keep_rotation, corr_last, tilt_state;
+	Dictionary held_support, held_support_serial, pin_now, held_inward, held_serial, stance_shift, plant_weight, plant_state, plant_frame, corr_turn_prev, corr_turn_frame, released_at, pole_prev, pole_start, pole_frame, pole_start_frame, support_last, support_frame, keep_pitch, keep_rotation, corr_last, tilt_state;
 
 	Ref<FootIKV2StretchHoldNative> hold_release;
 	Ref<FootIKV2StepperNative> stepper;
@@ -107,10 +113,11 @@ private:
 	static Vector3 inward(const Vector3 &p_ankle, const Vector3 &p_hip);
 	bool is_swinging(const Vector3 &p_animated_ankle, double p_ground_y, double p_floor_y) const;
 	void place_foot(int p_leg);
+	void limit_correction_turn();
 	void limit_step(int p_leg);
 	void align_foot(int p_leg, const Vector3 &p_normal);
 	Vector3 smooth_tilt(const StringName &p_side, const Vector3 &p_raw);
-	void clear_toe(int p_leg, const Transform3D &p_to_world, const Vector3 &p_hip_world);
+	void clear_toe(int p_leg, const Transform3D &p_to_world, const Vector3 &p_hip_world, bool p_from_foot = false);
 	void flatten_support(int p_leg, const Transform3D &p_to_world, const Vector3 &p_hip_world);
 	void sink_to_sole_level(int p_leg, const Transform3D &p_to_world, const PackedVector3Array &p_points);
 	double wanted_support_shift(const PackedVector3Array &p_points, const Vector3 &p_ankle, const Vector3 &p_forward, double p_slope, const Vector3 &p_hip_world, double p_previous, double p_aim_y);
@@ -119,6 +126,7 @@ private:
 	bool is_walkable(const Vector3 &p_normal) const;
 	Dictionary ground_hit(const Vector3 &p_ankle, const Vector3 &p_hip);
 	Dictionary ray(const Vector3 &p_point, const Vector3 &p_hip);
+	bool ground_flat_around(const Vector3 &p_ankle, const Vector3 &p_hip);
 	Ref<PhysicsRayQueryParameters3D> ray_params(const Vector3 &p_point, const Vector3 &p_hip);
 	bool plausible(const Dictionary &p_hit, const Vector3 &p_anchor) const;
 	void solve(int p_leg, const Vector3 &p_target);

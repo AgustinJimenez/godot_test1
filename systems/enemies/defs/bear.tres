@@ -1,0 +1,84 @@
+[gd_resource type="Resource" script_class="EnemyDef" format=3]
+
+[ext_resource type="Script" path="res://systems/enemies/attack_def.gd" id="1_oeig1"]
+[ext_resource type="Script" path="res://systems/enemies/enemy_def.gd" id="2_2pgvj"]
+[ext_resource type="PackedScene" path="res://assets/models/animals/bear.glb" id="3_cpomy"]
+
+[sub_resource type="Resource" id="Resource_dwqi4"]
+script = ExtResource("1_oeig1")
+attack_name = &"swipe"
+clip = &"attack_swipe"
+damage = 36.0
+reach = 2.0
+cone_degrees = 80.0
+contact_time = 0.6
+recover_time = 0.9
+cooldown = 2.2
+knockback = 6.0
+stagger = 0.6
+
+[sub_resource type="Resource" id="Resource_fiph8"]
+script = ExtResource("1_oeig1")
+attack_name = &"bite"
+clip = &"attack_bite"
+damage = 28.0
+damage_type = 5
+reach = 1.5
+contact_time = 0.45
+recover_time = 0.6
+cooldown = 1.8
+knockback = 3.0
+stagger = 0.4
+weight = 0.5
+
+[resource]
+script = ExtResource("2_2pgvj")
+id = &"bear"
+display_name = "Brown bear"
+archetype = 1
+temperament = 1
+visual_scene = ExtResource("3_cpomy")
+clips = {
+&"attack_bite": &"attack_bite",
+&"attack_gore": &"attack_gore",
+&"attack_pounce": &"attack_pounce",
+&"attack_swipe": &"attack_swipe",
+&"death": &"death",
+&"hit": &"hit",
+&"idle": &"idle",
+&"run": &"run",
+&"stalk": &"stalk",
+&"walk": &"walk"
+}
+capsule_radius = 0.48
+capsule_height = 1.25
+max_health = 320.0
+armor = 3.0
+head_height = 1.05
+limb_height = 0.4
+walk_speed = 0.9
+run_speed = 5.6
+turn_speed = 4.0
+acceleration = 9.0
+wander_radius = 10.0
+walk_clip_speed = 0.656
+stalk_clip_speed = 0.341
+run_clip_speed = 3.947
+vision_range = 18.0
+vision_angle_deg = 120.0
+notice_time = 1.0
+smell_range = 22.0
+lose_interest_time = 12.0
+attacks = Array[ExtResource("1_oeig1")]([SubResource("Resource_dwqi4"), SubResource("Resource_fiph8")])
+flinch_damage = 60.0
+territory_radius = 9.0
+sounds = {
+&"alert": ["res://assets/sfx/enemies/bear_alert_1.wav", "res://assets/sfx/enemies/bear_alert_2.wav"],
+&"attack": ["res://assets/sfx/enemies/bear_attack_1.wav", "res://assets/sfx/enemies/bear_attack_2.wav", "res://assets/sfx/enemies/bear_attack_3.wav"],
+&"death": ["res://assets/sfx/enemies/bear_death_1.wav", "res://assets/sfx/enemies/bear_death_2.wav"],
+&"fall": ["res://assets/sfx/enemies/body_fall_1.wav", "res://assets/sfx/enemies/body_fall_2.wav"],
+&"hit": ["res://assets/sfx/enemies/bear_hit_1.wav", "res://assets/sfx/enemies/bear_hit_2.wav"],
+&"idle": ["res://assets/sfx/enemies/bear_idle_1.wav", "res://assets/sfx/enemies/bear_idle_2.wav"],
+&"impact": ["res://assets/sfx/enemies/hit_flesh_1.wav", "res://assets/sfx/enemies/hit_flesh_2.wav", "res://assets/sfx/enemies/hit_flesh_3.wav"]
+}
+voice_range = 80.0

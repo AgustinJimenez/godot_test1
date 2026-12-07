@@ -1,7 +1,7 @@
 extends Node
 ## The IK-off / IK-on comparison row (foot_ik_v2_comparison.tscn) inside the lab: one pair per
 ## animation with the live verdict, foot values and red joint markers. It stands behind the stairs
-## (z = -12, clear of every ramp and staircase). F7 hides / shows it; it is not built headless, so
+## (z = -12, clear of every ramp and staircase). It is off by default (`-- --comparison-row` builds it at the start); F7 hides / shows it; it is not built headless, so
 ## the regression suite is unaffected. In a window the pairs use the walks the player really uses.
 
 const COMPARISON := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_comparison.tscn")
@@ -11,7 +11,7 @@ var _row: Node3D
 
 
 func _ready() -> void:
-	if DisplayServer.get_name() != "headless":
+	if DisplayServer.get_name() != "headless" and "--comparison-row" in OS.get_cmdline_user_args(): # (off by default: its ~20 characters are the stock one, the lab works with the make-human character now; F7 shows it)
 		_show_row()
 
 

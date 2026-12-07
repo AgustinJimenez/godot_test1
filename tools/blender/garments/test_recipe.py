@@ -48,7 +48,7 @@ class RecipeTest(unittest.TestCase):
 		self.assertEqual((t.layer, t.top, t.leg_end, t.material, t.belt), (0, {"at": "waist", "above_hips": 0.035}, 0.9, "wool", True))
 		self.assertEqual(t.ease, {"torso": 0.012, "limb": 0.012, "flare_torso": 0.0, "flare_limb": 0.01})
 		self.assertEqual(t.openings, {"waist": "bound", "cuffs": "bound"})
-		self.assertEqual(sorted(MATERIALS), ["leather", "linen", "mail", "shoe_leather", "wool"])
+		self.assertEqual(sorted(MATERIALS), ["belt_leather", "burlap", "coarse_wool", "leather", "linen", "mail", "robe_wool", "shoe_leather", "wool"])
 		self.assertEqual(MATERIALS["linen"].bridge, 0)   # (cloth follows the body; stiff materials span its hollows)
 		self.assertGreater(MATERIALS["leather"].bridge, 0)
 

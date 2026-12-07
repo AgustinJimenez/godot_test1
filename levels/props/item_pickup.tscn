@@ -34,6 +34,6 @@ shape = SubResource("Shape_pickup")
 
 [node name="Interactable" type="Node" parent="."]
 script = ExtResource("2_interactable")
-animation_name = &"unarmed_pickup"
+animation_name = &""
 
 [connection signal="interacted" from="Interactable" to="." method="_on_interactable_interacted"]

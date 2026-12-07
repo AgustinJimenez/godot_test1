@@ -1,0 +1,58 @@
+[gd_resource type="Resource" script_class="EnemyDef" format=3]
+
+[ext_resource type="Script" path="res://systems/enemies/attack_def.gd" id="1_64orp"]
+[ext_resource type="Script" path="res://systems/enemies/enemy_def.gd" id="2_f0qmt"]
+
+[sub_resource type="Resource" id="Resource_xb3jr"]
+script = ExtResource("1_64orp")
+attack_name = &"hook"
+clip = &"attack_hook"
+damage = 34.0
+damage_type = 0
+reach = 1.8
+cone_degrees = 70.0
+contact_time = 0.75
+recover_time = 0.9
+cooldown = 2.2
+knockback = 6.0
+stagger = 0.6
+
+[resource]
+script = ExtResource("2_f0qmt")
+id = &"zombie_brute"
+display_name = "Brute"
+clips = {
+&"attack_hook": &"zombie/attack_hook",
+&"death": &"zombie/death",
+&"hit": &"zombie/hit",
+&"idle": &"zombie/idle",
+&"run": &"zombie/walk",
+&"walk": &"zombie/walk"
+}
+visual_scale = 1.14
+capsule_radius = 0.5
+capsule_height = 2.05
+max_health = 260.0
+armor = 4.0
+limb_multiplier = 0.5
+head_height = 1.75
+walk_speed = 0.8
+run_speed = 2.2
+turn_speed = 2.6
+vision_range = 12.0
+notice_time = 1.6
+lose_interest_time = 9.0
+attacks = Array[ExtResource("1_64orp")]([SubResource("Resource_xb3jr")])
+flinch_time = 0.25
+flinch_damage = 60.0
+sounds = {
+&"alert": ["res://assets/sfx/enemies/zombie_alert_1.wav", "res://assets/sfx/enemies/zombie_alert_2.wav"],
+&"attack": ["res://assets/sfx/enemies/zombie_attack_1.wav", "res://assets/sfx/enemies/zombie_attack_2.wav", "res://assets/sfx/enemies/zombie_attack_3.wav"],
+&"death": ["res://assets/sfx/enemies/zombie_death_1.wav", "res://assets/sfx/enemies/zombie_death_2.wav"],
+&"fall": ["res://assets/sfx/enemies/body_fall_1.wav", "res://assets/sfx/enemies/body_fall_2.wav"],
+&"hit": ["res://assets/sfx/enemies/zombie_hit_1.wav", "res://assets/sfx/enemies/zombie_hit_2.wav", "res://assets/sfx/enemies/zombie_hit_3.wav"],
+&"idle": ["res://assets/sfx/enemies/zombie_idle_1.wav", "res://assets/sfx/enemies/zombie_idle_2.wav", "res://assets/sfx/enemies/zombie_idle_3.wav"],
+&"impact": ["res://assets/sfx/enemies/hit_flesh_1.wav", "res://assets/sfx/enemies/hit_flesh_2.wav", "res://assets/sfx/enemies/hit_flesh_3.wav"]
+}
+voice_pitch = 0.72
+corpse_seconds = 60.0

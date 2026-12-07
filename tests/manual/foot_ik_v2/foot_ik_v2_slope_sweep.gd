@@ -42,6 +42,17 @@ func _ready() -> void:
 			_angles = Array(arg.trim_prefix("--angles=").split(",")).map(func(a: String) -> float: return a.to_float())
 		if arg.begins_with("--yaws="):
 			_yaws = Array(arg.trim_prefix("--yaws=").split(",")).map(func(a: String) -> float: return a.to_float())
+	if DisplayServer.get_name() != "headless": # (a window: the scene had no light, a recording of it was almost black)
+		var sun := DirectionalLight3D.new()
+		sun.rotation_degrees = Vector3(-50.0, 30.0, 0.0)
+		add_child(sun)
+		var environment := WorldEnvironment.new()
+		environment.environment = Environment.new()
+		environment.environment.background_mode = Environment.BG_COLOR
+		environment.environment.background_color = Color(0.12, 0.14, 0.18)
+		environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		environment.environment.ambient_light_color = Color(0.7, 0.72, 0.78)
+		add_child(environment)
 	var floor_body := StaticBody3D.new() # far below, so a body sliding off the end of a ramp is caught
 	floor_body.collision_layer = 1
 	var floor_shape := CollisionShape3D.new()

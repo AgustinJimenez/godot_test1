@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="Item" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://items/item.gd" id="1_item"]
+[ext_resource type="PackedScene" path="res://assets/models/items/metal_bar.glb" id="2_model"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"metal_bar"
+display_name = "Metal Bar"
+description = "A heavy steel bar. A poor tool but a decent club."
+kind = 3
+max_stack = 1
+heal_amount = 0
+world_scene = ExtResource("2_model")
+world_offset = Vector3(0, 0.012, 0)
+held_bone = &"RightHand"
+held_position = Vector3(0, 0.2, -0.07)
+held_rotation_degrees = Vector3(90, 0, 0)
+held_fit = 3
+held_grip_point = Vector3(0, 0, 0.12)
+grip_axis = Vector3(0, 0, 1)
+grip_down = Vector3(0, 1, 0)
+grip_half_length = 0.3
+grip_closure = 0.5
+grip_radius = 0.012
+grip_tilt_degrees = 20
+carry_pose = 2
+melee_damage = 20.0
+melee_range = 1.5

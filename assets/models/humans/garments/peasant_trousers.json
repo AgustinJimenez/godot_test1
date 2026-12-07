@@ -1,0 +1,36 @@
+{
+	"name": "peasant_trousers",
+	"layer": 0,
+	"shape": "shell",
+	"covers": [
+		"torso",
+		"thigh",
+		"shin"
+	],
+	"top": {
+		"at": "waist",
+		"above_hips": 0.035
+	},
+	"leg_end": 0.8,
+	"ease": {
+		"torso": 0.02,
+		"limb": 0.03,
+		"flare_torso": 0.0,
+		"flare_limb": 0.025
+	},
+	"openings": {
+		"waist": "bound",
+		"cuffs": "bound"
+	},
+	"material": "coarse_wool",
+	"belt": true,
+	"crotch_drop": 0.03,
+	"patches": [
+		{
+			"side": "r",
+			"width": 0.11,
+			"height": 0.1,
+			"below": 0.02
+		}
+	]
+}

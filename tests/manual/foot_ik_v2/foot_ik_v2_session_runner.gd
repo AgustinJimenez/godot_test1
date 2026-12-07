@@ -8,9 +8,9 @@ const LAB := "res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn"
 
 ## [label, frame limit (0 = until the lab reports), args]
 const SCENARIOS := [
-	["flat floor, every surface", 0, ["--foot-ik-v2-check"]],
-	["idle replay at 30 Hz", 0, ["--foot-ik-v2-idle-check", "--ticks=30"]],
-	["idle replay at 120 Hz", 0, ["--foot-ik-v2-idle-check", "--ticks=120"]],
+	["flat floor, every surface (each walked to its far end)", 0, ["--foot-ik-v2-check", "--check-frames=1000"]],
+	["idle replay at 30 Hz", 0, ["--foot-ik-v2-idle-check", "--ticks=30", "--hop-ramp2"]],
+	["idle replay at 120 Hz", 0, ["--foot-ik-v2-idle-check", "--ticks=120", "--hop-ramp2"]],
 	["stairs walk up", 600, ["--foot-ik-v2-idle-check", "--stairs-walk=0"]],
 	["stairs walk down", 600, ["--foot-ik-v2-idle-check", "--stairs-walk=0:down"]],
 	["stairs walk backward", 700, ["--foot-ik-v2-idle-check", "--stairs-walk=0:back:0.05"]],
@@ -29,11 +29,25 @@ const SCENARIOS := [
 	["idle on stairs, tip against a riser", 900, ["--foot-ik-v2-idle-check", "--stairs"]],
 	["idle on the stairs' edge", 900, ["--foot-ik-v2-idle-check", "--stairs-edge"]],
 	["jump on the 45 degree ramp", 900, ["--foot-ik-v2-idle-check", "--jump45"]],
+	["jump turned in the air, landing slide", 400, ["--foot-ik-v2-idle-check", "--jump-turn"]],
+	["sprint up the 30 degree ramp", 400, ["--foot-ik-v2-idle-check", "--sprint-slope"]],
+	["crouch refused on the 45 degree ramp", 300, ["--foot-ik-v2-idle-check", "--crouch-ramp"]],
+	["turn in place on the 30 degree ramp (smooth mouse turn)", 480, ["--foot-ik-v2-idle-check", "--turn-ramp", "--cam-fixed"]],
+	["turn in place on the 45 degree ramp (smooth mouse turn)", 480, ["--foot-ik-v2-idle-check", "--turn-ramp", "--ramp-index=2", "--cam-fixed"]],
+	["turn in place on the flat floor (smooth mouse turn)", 480, ["--foot-ik-v2-idle-check", "--turn-ramp", "--on-floor", "--cam-fixed"]],
+	["fast flick turn in place on the flat floor (360 deg/s)", 450, ["--foot-ik-v2-idle-check", "--turn-ramp", "--turn-fast", "--on-floor", "--cam-fixed"]],
+	["fast flick turn in place on the 30 degree ramp (360 deg/s)", 450, ["--foot-ik-v2-idle-check", "--turn-ramp", "--turn-fast", "--cam-fixed"]],
+	["fast flick turn in place on the 45 degree ramp (360 deg/s)", 450, ["--foot-ik-v2-idle-check", "--turn-ramp", "--turn-fast", "--ramp-index=2", "--cam-fixed"]],
+	["look to the sides, up and down: flat floor", 700, ["--foot-ik-v2-idle-check", "--look-sides", "--on-floor"]],
+	["look to the sides, up and down: 15 degree ramp", 700, ["--foot-ik-v2-idle-check", "--look-sides", "--ramp-index=0"]],
+	["look to the sides, up and down: 30 degree ramp", 700, ["--foot-ik-v2-idle-check", "--look-sides", "--ramp-index=1"]],
+	["look to the sides, up and down: 45 degree ramp", 700, ["--foot-ik-v2-idle-check", "--look-sides", "--ramp-index=2"]],
 	["turn in place on the stairs, dz 0", 2800, ["--foot-ik-v2-idle-check", "--stairs-turn=0"]],
 	["turn in place on the stairs, dz 0.12", 2800, ["--foot-ik-v2-idle-check", "--stairs-turn=0.12"]],
 	["turn in place on the stairs, dz -0.12", 2800, ["--foot-ik-v2-idle-check", "--stairs-turn=-0.12"]],
 	["turn in place on the stairs, dz -1.41", 2800, ["--foot-ik-v2-idle-check", "--stairs-turn=-1.41:-0.39"]],
 	["idle on stairs (leg pop)", 700, []],
+	["jump onto the stairs", 450, ["--foot-ik-v2-idle-check", "--jump-stairs"]],
 	["flat floor turns", 1300, ["--spawn=flat-turn"]],
 	["ramp edge turns", 1300, ["--spawn=ramp-edge-turn"]],
 ]
@@ -43,6 +57,8 @@ var _frames := 0
 var _limit := 0
 var _label: Label
 var _from := 1
+var _to := 1000000
+var _title := ""
 var _only := ""
 var _results: PackedStringArray = PackedStringArray()
 var _gap := 0
@@ -57,6 +73,8 @@ func _ready() -> void:
 			_from = arg.trim_prefix("--from=").to_int()
 		if arg.begins_with("--repeat="):
 			_repeat = maxi(arg.trim_prefix("--repeat=").to_int(), 1)
+		if arg.begins_with("--to="): # stop after scenario N (--from=1 --to=10: the first ten)
+			_to = arg.trim_prefix("--to=").to_int()
 		if arg == "--loop":
 			_loop = true
 		if arg.begins_with("--only="):
@@ -64,7 +82,11 @@ func _ready() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 100
 	_label = Label.new()
-	_label.position = Vector2(12.0, 8.0)
+	_label.position = Vector2(120.0, 8.0)
+	_label.size = Vector2(1100.0, 80.0) # (a fixed, left-aligned box; x = 120 because the label was drawn about 80 px too far left in the recordings, cutting off the start of its text)
+	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_label.clip_text = false
 	_label.add_theme_font_size_override("font_size", 22)
 	_label.add_theme_color_override("font_color", Color(1.0, 0.95, 0.4))
 	_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0))
@@ -73,6 +95,7 @@ func _ready() -> void:
 	add_child(layer)
 	SESSION.active = true
 	_index = _from - 2
+	_pass = _repeat # (so the first _next() moves on to scenario _from instead of playing the one before it)
 	_adopt.call_deferred()
 
 
@@ -96,7 +119,7 @@ func _next() -> void:
 		_index = _from - 1
 		while _index < SCENARIOS.size() and _only != "" and not String(SCENARIOS[_index][0]).contains(_only):
 			_index += 1
-	if _index >= SCENARIOS.size():
+	if _index >= SCENARIOS.size() or _index >= _to:
 		print("SESSION_DONE ", " | ".join(_results))
 		get_tree().quit(0)
 		return
@@ -107,12 +130,19 @@ func _next() -> void:
 	Engine.physics_ticks_per_second = 60
 	_limit = scenario[1]
 	_frames = 0
-	_label.text = "%d/%d  %s%s" % [_index + 1, SCENARIOS.size(), scenario[0], ("   (pass %d/%d)" % [_pass, _repeat]) if _repeat > 1 else ""]
-	print("SESSION_START ", _label.text)
+	_title = "TEST %d of %d
+%s%s" % [_index + 1, SCENARIOS.size(), scenario[0], ("   (pass %d/%d)" % [_pass, _repeat]) if _repeat > 1 else ""]
+	SESSION.detail = ""
+	_label.text = _title
+	print("SESSION_START ", _title.replace("
+", " "))
 	get_tree().change_scene_to_file(LAB)
 
 
 func _process(_delta: float) -> void:
+	if _title != "":
+		_label.text = _title + ("
+" + SESSION.detail if SESSION.detail != "" else "")
 	if _index < 0 or _index >= SCENARIOS.size() or _gap > 0:
 		_gap = maxi(_gap - 1, 0)
 		return

@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="Item" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://items/item.gd" id="1_item"]
+[ext_resource type="PackedScene" path="res://assets/models/weapons/machine_gun.glb" id="2_model"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"machine_gun"
+display_name = "9mm Machine Gun"
+description = "A compact machine gun on 9mm. Hold the trigger and it chews through a thirty-round magazine in four seconds. [R] to reload, right-click to aim."
+kind = 3
+max_stack = 1
+world_scene = ExtResource("2_model")
+world_rotation_degrees = Vector3(0, 0, 90)
+world_offset = Vector3(0, 0.07, 0)
+held_bone = &"RightHand"
+held_scale = 1.0
+held_position = Vector3(0.165, 0, -0.11)
+held_rotation_degrees = Vector3(0, 180, 180)
+held_fit = 1
+held_grip_point = Vector3(0, -0.12, 0.106)

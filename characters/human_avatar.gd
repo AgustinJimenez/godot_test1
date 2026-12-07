@@ -18,8 +18,12 @@ const SKIN_TONES: Array = [Color("#f6ede4"), Color("#f3e7db"), Color("#f7ead0"),
 ## camera looks from 3-5 m, where level 1 is drawn in the editor)
 const HAIR_LODS: Array = [[1.0, 16, 1.0, true, 1.0], [0.35, 8, 1.6, true, 0.6], [0.1, 5, 3.0, false, 0.2]]
 const DEFAULT_TARGET_HAIRS: int = 170000
+const HAIR_VISIBLE_RANGE: float = 30.0   ## m from the camera beyond which the head hair is not drawn (the strands are ~1 ms of GPU each, and a head that far is a few pixels)
 const HEAD_BONE: StringName = &"mixamorig_Head"
 const META_RIG: StringName = &"human_rig"
+
+## True while a crowd of stand-ins is built (the foot IK lab's dummies): they get no head hair, which is drawn and simulated every frame for each character and made 16 dummies cost seconds per frame.
+static var build_without_head_hair := false
 
 
 ## The saved character `character_name` (CharacterStore, `dir`) as a game character, or null when there is no such character.
@@ -487,6 +491,8 @@ static func _take_mesh(path: String) -> MeshInstance3D:
 # game's level of detail, with the hair shader's saved colours. Returns null for a character saved without a hair style (bald). Also gives the skin shader the
 # scalp's weights (the skin darkens to the hair root colour under the hair) and the lips.
 static func _hair_params(state: Dictionary, gender: String, hair_lod: int) -> Dictionary:
+	if build_without_head_hair:
+		return {}
 	if not (state.get("hair_style") is Dictionary):
 		return {}
 	var lod: int = clampi(hair_lod, 0, HAIR_LODS.size() - 1)
@@ -553,6 +559,10 @@ static func _hair_piece(state: Dictionary, params: Dictionary, mesh: ArrayMesh, 
 	piece.name = "Hair"
 	piece.mesh = mesh
 	piece.material_override = material
+	piece.visibility_range_end = HAIR_VISIBLE_RANGE   # (hair by distance: beyond this the head is bare; the skin already darkens under the hair, so a far head reads right)
+	piece.visibility_range_end_margin = 4.0
+	piece.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # (measured: the strands in the sun's shadow maps were ~40% of the hair's GPU cost)
 	_upload_scalp(skin, mesh, colour)
 	return piece
 

@@ -36,19 +36,22 @@ protected:
 	static void _bind_methods();
 
 public:
+	double frame_scale = 1.0; // physics frame time / (1/60): the per-frame constants are per 1/60 s
 	Dictionary get_stepping() const { return stepping_; }
 	Vector3 limit(const StringName &p_side, int p_frame, const Vector3 &p_here, bool p_planted);
 };
 
 class FootIKV2LockNative : public RefCounted {
 	GDCLASS(FootIKV2LockNative, RefCounted)
-	Dictionary anchor;
+	Dictionary anchor, last_animated, serial, landing, pin_reach;
 
 protected:
 	static void _bind_methods();
 
 public:
+	double frame_scale = 1.0; // physics frame time / (1/60): the per-frame constants are per 1/60 s
 	Vector3 held(const StringName &p_side, const Vector3 &p_animated, const Vector3 &p_hip, bool p_resting);
+	int pin_serial(const StringName &p_side) const { return anchor.has(p_side) ? (int)serial.get(p_side, 0) : -1; } // -1: not pinned; else a number that changes each time the foot is pinned anew
 };
 
 class FootIKV2BodySmootherNative : public RefCounted {

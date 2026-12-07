@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3]
+[gd_scene load_steps=22 format=3]
 
 [ext_resource type="Script" path="res://actors/player/player.gd" id="1_player"]
 [ext_resource type="Script" path="res://actors/player/player_body.gd" id="1_body"]
@@ -6,7 +6,9 @@
 [ext_resource type="Script" path="res://components/inventory.gd" id="3_inventory"]
 [ext_resource type="Script" path="res://components/health.gd" id="4_health"]
 [ext_resource type="Script" path="res://actors/player/weapon_pistol.gd" id="5_weapon"]
-[ext_resource type="PackedScene" path="res://assets/models/pistol_starter/Pistol/1911_01.fbx" id="6_pistol_model"]
+[ext_resource type="PackedScene" path="res://assets/models/weapons/pistol.glb" id="6_pistol_model"]
+[ext_resource type="PackedScene" path="res://assets/models/weapons/machine_gun.glb" id="20_mg_model"]
+[ext_resource type="Resource" path="res://items/machine_gun.tres" id="21_mg_item"]
 [ext_resource type="Resource" path="res://items/pistol_9mm.tres" id="7_pistol_item"]
 [ext_resource type="Resource" path="res://items/ammo_9mm.tres" id="8_ammo_item"]
 [ext_resource type="AudioStream" path="res://assets/sfx/pistol_fire.wav" id="9_fire_sfx"]
@@ -15,6 +17,8 @@
 [ext_resource type="Script" path="res://components/melee_weapon.gd" id="12_melee"]
 [ext_resource type="Script" path="res://actors/player/climb/climb_toggle.gd" id="13_climb_toggle"]
 [ext_resource type="Script" path="res://actors/player/foot_ik/foot_ik_recorder.gd" id="14_foot_ik_recorder"]
+[ext_resource type="Resource" path="res://items/stats/pistol_9mm_stats.tres" id="97_pistol_stats"]
+[ext_resource type="Resource" path="res://items/stats/machine_gun_stats.tres" id="98_mg_stats"]
 
 [sub_resource type="CapsuleShape3D" id="Capsule_player"]
 radius = 0.35
@@ -61,16 +65,18 @@ collision_mask = 9
 collide_with_areas = true
 
 [node name="WeaponRig" type="Node3D" parent="HeadPivot/Camera3D"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.24, -0.21, -0.46)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.2, -0.19, -0.42)
 script = ExtResource("5_weapon")
 weapon_item = ExtResource("7_pistol_item")
 ammo_item = ExtResource("8_ammo_item")
+hip_position = Vector3(0.2, -0.19, -0.42)
+aim_position = Vector3(0, -0.08, -0.34)
+stats = ExtResource("97_pistol_stats")
 
 [node name="Model" parent="HeadPivot/Camera3D/WeaponRig" instance=ExtResource("6_pistol_model")]
-transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0)
 
 [node name="MuzzleFlash" type="OmniLight3D" parent="HeadPivot/Camera3D/WeaponRig"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.08, -0.3)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, -0.2)
 visible = false
 light_color = Color(1, 0.75, 0.4, 1)
 light_energy = 3.5
@@ -86,6 +92,46 @@ stream = ExtResource("10_dry_sfx")
 volume_db = -8.0
 
 [node name="ReloadSound" type="AudioStreamPlayer" parent="HeadPivot/Camera3D/WeaponRig"]
+stream = ExtResource("11_reload_sfx")
+volume_db = -8.0
+
+[node name="MachineGunRig" type="Node3D" parent="HeadPivot/Camera3D"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.22, -0.2, -0.5)
+script = ExtResource("5_weapon")
+weapon_item = ExtResource("21_mg_item")
+ammo_item = ExtResource("8_ammo_item")
+damage = 14.0
+fire_range = 45.0
+magazine_size = 30
+fire_interval = 0.085
+reload_time = 2.1
+aim_fov = 62.0
+hip_position = Vector3(0.22, -0.2, -0.5)
+aim_position = Vector3(0, -0.088, -0.4)
+automatic = true
+spread_degrees = 1.1
+recoil_pitch = 0.008
+stats = ExtResource("98_mg_stats")
+
+[node name="Model" parent="HeadPivot/Camera3D/MachineGunRig" instance=ExtResource("20_mg_model")]
+
+[node name="MuzzleFlash" type="OmniLight3D" parent="HeadPivot/Camera3D/MachineGunRig"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.005, -0.48)
+visible = false
+light_color = Color(1, 0.75, 0.4, 1)
+light_energy = 3.0
+light_specular = 0.5
+omni_range = 3.0
+
+[node name="FireSound" type="AudioStreamPlayer" parent="HeadPivot/Camera3D/MachineGunRig"]
+stream = ExtResource("9_fire_sfx")
+volume_db = -8.0
+
+[node name="DrySound" type="AudioStreamPlayer" parent="HeadPivot/Camera3D/MachineGunRig"]
+stream = ExtResource("10_dry_sfx")
+volume_db = -8.0
+
+[node name="ReloadSound" type="AudioStreamPlayer" parent="HeadPivot/Camera3D/MachineGunRig"]
 stream = ExtResource("11_reload_sfx")
 volume_db = -8.0
 

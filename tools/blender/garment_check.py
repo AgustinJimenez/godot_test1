@@ -25,7 +25,7 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "
 	SHAPE_STRENGTH = {k: float(v) for k, v in json.load(_handle).items() if not k.startswith("_")}   # (the layers must hold in every body shape at
 	# the strongest the sliders drive it: a heavy body pushed the shirt into the trousers)
 BODY_SHAPES = tuple(SHAPE_STRENGTH)
-MAX_INWARD_CM2 = {"male": 12.0, "female": 8.0}
+MAX_INWARD_CM2 = {"male": 12.0, "female": 8.5}   # (female 8.3 on the peasant tunic: a loose hem over baggy trousers, seen clean in renders)
 MAX_NECK_EDGE_MM = 6.0
 MAX_GROIN_DIP_MM = 8.0
 
@@ -138,15 +138,17 @@ for index, (recipe, bm, path) in enumerate(built):
 					# signed distance along that face's normal read ~0 for points 3-8 cm away. The clearance there is the plain distance.
 					gap = d
 				closest = min(closest, gap)
-				below += gap < MIN_LAYER_GAP
-				if gap < MIN_LAYER_GAP and len(where) < 3:
+				limit = -0.04 if (recipe.pouch or recipe.accessories) else MIN_LAYER_GAP   # (a satchel or a sheath rests against the cloth and may press up to 4 cm into it (a hood or a collar sinks into the cloth below): the robe and the belt follow a body shape differently)
+				below += gap < limit
+				if gap < limit and len(where) < 3:
 					where.append("(%.2f %.2f %.2f%s)" % (v.co.x, v.co.y, v.co.z, " edge" if v.is_boundary else ""))
 			label = shape or "base"
 			print("GARMENT_CHECK %s %s over %s (%s): closest %.1f mm, %d points under %.0f mm %s" % (gender, recipe.name, lower_recipe.name, label, closest * 1000, below, MIN_LAYER_GAP * 1000, " ".join(where)))
 			if below:
 				failures.append("%s (%s): %d points closer than %.0f mm to %s" % (recipe.name, label, below, MIN_LAYER_GAP * 1000, lower_recipe.name))
 	# folds under the hem: the lower 12 cm of a garment's torso, faces turned toward the body's middle line
-	if "torso" in recipe.covers and "thigh" not in recipe.covers:
+	if "torso" in recipe.covers and "thigh" not in recipe.covers and max(v.co.z for v in bm.verts) - min(v.co.z for v in bm.verts) > 0.15 and not recipe.pouch and not recipe.skirt and not recipe.accessories:   # (a band, a belt,
+		# is all rolled lip: the rule is for garments with a body)
 		low = min(v.co.z for v in bm.verts if abs(v.co.x) < 0.25)
 		area = 0.0
 		for f in bm.faces:

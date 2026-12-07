@@ -2,7 +2,8 @@ class_name WorldHealthBar
 extends Node3D
 
 ## Camera-facing NPC health bar, visible only at close range during an
-## attack or briefly after this actor takes damage.
+## attack or briefly after this actor takes damage. Works for NPCController actors and for Enemy
+## bodies.
 
 const BAR_WIDTH := 0.9
 const BAR_HEIGHT := 0.09
@@ -22,8 +23,8 @@ func _ready() -> void:
 	_actor = get_parent() as Node3D
 	_health = get_parent().get_node_or_null(^"Health") as Health
 	_npc_controller = get_parent().get_node_or_null(^"NPCController") as NPCController
-	if _health == null or _npc_controller == null:
-		push_error("WorldHealthBar requires Health and NPCController siblings")
+	if _health == null:
+		push_error("WorldHealthBar requires a Health sibling")
 		set_process(false)
 		return
 	_build_meshes()
@@ -46,10 +47,15 @@ func _process(delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera != null:
 		look_at(camera.global_position, Vector3.UP)
-	var close := _actor.global_position.distance_to(
-			player.global_position) <= max_visible_distance
-	var attacking := (_npc_controller.is_hostile()
-			and _npc_controller.behavior == NPCController.Behavior.ATTACK)
+	var close := _actor.global_position.distance_to(player.global_position) <= max_visible_distance
+	var attacking := false
+	if _npc_controller != null:
+		attacking = (
+			_npc_controller.is_hostile()
+			and _npc_controller.behavior == NPCController.Behavior.ATTACK
+		)
+	elif _actor is Enemy:
+		attacking = (_actor as Enemy).state == Enemy.State.ATTACK
 	visible = close and (attacking or _damaged_time_left > 0.0)
 
 

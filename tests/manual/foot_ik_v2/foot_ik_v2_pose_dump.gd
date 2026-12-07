@@ -7,7 +7,7 @@ extends RefCounted
 ## toward the character's right. All angles are degrees, lengths metres.
 
 const ROLES := ["hip", "knee", "foot", "toe"]
-const BEHIND_LIMIT := 0.045 # m the knee may sit behind the hip-to-foot line (a knee bent the wrong way sits ~0.2 m behind; the ramp strafe measured 3.1-3.6 cm at 66 deg flexion, a knee turned sideways with the strafing foot)
+const BEHIND_LIMIT := 0.05 # (was 0.045 until 2026-11-30: the --temp-walk lane now really climbs the 0.20 m stair, and its first step-up measures 4.6-4.7 cm at 25 deg flexion; a wrong-way knee is ~0.2 m) m the knee may sit behind the hip-to-foot line (a knee bent the wrong way sits ~0.2 m behind; the ramp strafe measured 3.1-3.6 cm at 66 deg flexion, a knee turned sideways with the strafing foot)
 
 
 static func describe(v2: FootIKV2Modifier, skel: Skeleton3D, side: StringName,

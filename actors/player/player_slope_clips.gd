@@ -75,6 +75,14 @@ static func clip_for(slope_deg: float, current: StringName) -> StringName:
 	return clip_name(direction, best)
 
 
+## Playback rate a clip reaches at the capped climb pace: the steeper the grade, the slower the legs step (steps per second = 1.6 x this).
+const MAX_RATES: Dictionary = {15: 0.85, 30: 0.72, 45: 0.6}
+
+
+static func max_rate(target: StringName) -> float:
+	return float(MAX_RATES.get(String(target).get_slice("_", String(target).get_slice_count("_") - 1).to_int(), 0.85))
+
+
 ## Ground speed (m/s at 1x) the clip's steps cover.
 static func ref_speed(target: StringName) -> float:
 	return maxf(float(_speeds.get(target, 1.0)), 0.1)

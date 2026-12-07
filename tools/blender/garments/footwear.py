@@ -610,6 +610,92 @@ def build_shoe(src, skin, part_of, j, recipe, ease):
 				sole_faces.append(out.faces.new((layer[i], layer[i + 1], layer[count - i - 1], layer[count - i])))
 			sole_faces.append(out.faces.new((layer[n - 2], layer[n - 1], layer[n])))
 		bmesh.ops.recalc_face_normals(out, faces=sole_faces)
+		if shoe.get("shaft"):
+			_add_shaft(out, add, skin, verts, j, side, recipe, opening_z, forward, cord_layer)
 		fused.free()
 	out.normal_update()
 	return out
+
+
+SHAFT_AROUND = 56     # points round a boot shaft's ring
+SHAFT_STEP = 0.012    # the rings' spacing up the shin (m)
+SHAFT_REACH = 0.075   # the most a ring reaches from the shin's axis (m): in front of the ankle the foot's top is inside the shoe's own vamp anyway
+
+
+def _add_shaft(out, add, skin, verts, j, side, recipe, opening_z, forward, cord_layer):
+	"""A boot's shaft: a leather wall (outer and inner surface, the top and bottom edges closed) round the shin, from just under the shoe's
+	opening up to the recipe's top (`top.shin`), each ring as wide as the body there (measured on the body's points) plus the room and the wall;
+	every point weighted and shaped by add(), like the rest of the shoe."""
+	spec = recipe.shoe["shaft"]
+	gap, wall = spec.get("gap", 0.006), spec.get("wall", 0.004)
+	ankle, knee = j["ankle_" + side], j["knee_" + side]
+	top_z = (knee + (ankle - knee) * recipe.top["shin"]).z
+	z0 = opening_z - 0.012
+	count = max(2, int((top_z - z0) / SHAFT_STEP + 0.5))
+	levels = [z0 + (top_z - z0) * k / count for k in range(count + 1)]
+	points = [skin[v] for v in verts if z0 - 0.02 < skin[v].z < top_z + 0.02]
+	radii = []
+	for z in levels:
+		t = (knee.z - z) / (knee.z - ankle.z)
+		centre = knee + (ankle - knee) * t
+		row = []
+		for m in range(SHAFT_AROUND):
+			ang = 6.2831853 * m / SHAFT_AROUND
+			d = Vector((math.cos(ang), math.sin(ang), 0.0))
+			reach = 0.03
+			for p in points:
+				if abs(p.z - z) > 0.012:
+					continue
+				q = p - centre
+				s_along = q.x * d.x + q.y * d.y
+				if 0.0 < s_along <= SHAFT_REACH and abs(q.x * d.y - q.y * d.x) < 0.02:
+					reach = max(reach, s_along)
+			row.append(reach)
+		radii.append(row)
+	for _ in range(2):   # (smoothed round each ring, then up the shin)
+		radii = [[(row[(m - 1) % SHAFT_AROUND] + 2.0 * row[m] + row[(m + 1) % SHAFT_AROUND]) * 0.25 for m in range(SHAFT_AROUND)] for row in radii]
+		radii = [[(radii[max(k - 1, 0)][m] + 2.0 * radii[k][m] + radii[min(k + 1, count)][m]) * 0.25 for m in range(SHAFT_AROUND)] for k in range(count + 1)]
+	outer, inner = [], []
+	for k, z in enumerate(levels):
+		t = (knee.z - z) / (knee.z - ankle.z)
+		centre = knee + (ankle - knee) * t
+		out_ring, in_ring = [], []
+		for m in range(SHAFT_AROUND):
+			ang = 6.2831853 * m / SHAFT_AROUND
+			d = Vector((math.cos(ang), math.sin(ang), 0.0))
+			out_ring.append(add(Vector((centre.x, centre.y, z)) + d * (radii[k][m] + gap + wall)))
+			in_ring.append(add(Vector((centre.x, centre.y, z)) + d * (radii[k][m] + gap)))
+		outer.append(out_ring)
+		inner.append(in_ring)
+	faces = []
+	n = SHAFT_AROUND
+	for k in range(count):
+		for m in range(n):
+			faces.append(out.faces.new((outer[k][m], outer[k][(m + 1) % n], outer[k + 1][(m + 1) % n], outer[k + 1][m])))
+			faces.append(out.faces.new((inner[k][(m + 1) % n], inner[k][m], inner[k + 1][m], inner[k + 1][(m + 1) % n])))
+	for k in (0, count):   # (the bottom and the top edge: a wall's thickness)
+		for m in range(n):
+			faces.append(out.faces.new((outer[k][m], inner[k][m], inner[k][(m + 1) % n], outer[k][(m + 1) % n])))
+	bmesh.ops.recalc_face_normals(out, faces=faces)
+	lace = spec.get("lace")
+	if lace:   # a criss-cross lace up the front of the shaft: thin leather thongs between two columns either side of the front line
+		front_ang = math.atan2(forward.y, forward.x)
+		first, last = 3, count - 2
+		rows = [first + int((last - first) * i / float(lace["rows"])) for i in range(lace["rows"] + 1)]
+
+		def on_surface(k, offset):
+			ang = front_ang + offset
+			m = int(round((ang % 6.2831853) / 6.2831853 * n)) % n
+			a = 6.2831853 * m / n
+			t = (knee.z - levels[k]) / (knee.z - ankle.z)
+			centre = knee + (ankle - knee) * t
+			r = radii[k][m] + gap + wall + lace["radius"] * 0.6
+			return Vector((centre.x, centre.y, levels[k])) + Vector((math.cos(a), math.sin(a), 0.0)) * r
+		half = lace["spread"]
+		for a_row, b_row in zip(rows, rows[1:]):
+			for s_a, s_b in ((-half, half), (half, -half)):
+				path = [on_surface(a_row, s_a), (on_surface(a_row, s_a) + on_surface(b_row, s_b)) * 0.5, on_surface(b_row, s_b)]
+				mid = (path[0] + path[2]) * 0.5
+				centre_here = Vector((path[1].x, path[1].y, path[1].z))
+				path[1] = centre_here + (centre_here - Vector((knee.x, knee.y, centre_here.z))).normalized() * 0.0008
+				_tube(out, path, lace["radius"], add, cord_layer, around=6)

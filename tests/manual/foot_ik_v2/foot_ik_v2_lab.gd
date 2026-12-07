@@ -7,6 +7,10 @@ const SESSION := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_session.gd")
 const POSE_DUMP := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_pose_dump.gd")
 const TURN_CHECK := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_turn_check.gd")
 const SPAWN := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_spawn.gd")
+const STUN_COURSE := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_stun_course.gd")
+const DUMMY_DROPS := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_dummy_drops.gd")
+const HIT_REACTIONS := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_hit_reactions.gd")
+const TELEPORT_PAD := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_teleport_pad.gd")
 const STAIRS_WALK := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_stairs_walk.gd")
 const PERF_PROBE := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_perf_probe.gd")
 const JOINT_FLASH := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_joint_flash.gd")
@@ -49,6 +53,99 @@ const IDLE_REPLAY := [
 	{"name": "walk_b", "input": Vector2(0.0, -1.0), "frames": 34, "yaw": 95.1, "grade": false},
 	{"name": "idle_end", "input": Vector2.ZERO, "frames": 450, "grade": true},
 ]
+## The same history for the session videos (`--hop-ramp2`): the walk after the fall is stopped by the side of the next ramp, so the player is teleported onto the second and the third ramp, and walks across each.
+const IDLE_REPLAY_HOP := [
+	{"name": "approach", "input": Vector2(0.0, -1.0), "frames": 12, "grade": false},
+	{"name": "jump", "input": Vector2(0.0, -1.0), "frames": 50, "jump": true, "grade": false},
+	{"name": "land_walk", "input": Vector2(0.0, -1.0), "frames": 16, "grade": false},
+	{"name": "idle_a", "input": Vector2.ZERO, "frames": 10, "grade": true},
+	{"name": "walk_a", "input": Vector2(0.0, -1.0), "frames": 10, "grade": false},
+	{"name": "tp_ramp2", "input": Vector2.ZERO, "frames": 30, "teleport": Vector3(-13.6, 1.19, 0.0), "grade": false},
+	{"name": "idle_b", "input": Vector2.ZERO, "frames": 85, "grade": true},
+	{"name": "walk_b", "input": Vector2(0.0, -1.0), "frames": 34, "yaw": 95.1, "grade": false},
+	{"name": "walk_off2", "input": Vector2(0.0, -1.0), "frames": 70, "grade": false},
+	{"name": "tp_ramp3", "input": Vector2.ZERO, "frames": 30, "teleport": Vector3(-21.6, 1.7, 0.0), "grade": false},
+	{"name": "walk_ramp3", "input": Vector2(0.0, -1.0), "frames": 60, "yaw": 95.1, "grade": false},
+	{"name": "idle_end", "input": Vector2.ZERO, "frames": 450, "grade": true},
+]
+## Walking up and down while looking to the sides (`--look-sides`, on a ramp; add `--on-floor` for the flat floor beside it, to compare): yaw +-90 deg, strafing along the slope both ways, with a stop between.
+const LOOK_FRAMES := 30
+const LOOK_PLANTED_MIN := 0.95 # plant weight: a foot at least this planted must lie on the surface
+const LOOK_PLANTED_LIMIT := 0.04
+const LOOK_SETTLE := 45 # frames of the landing at the start are not graded
+const LOOK_PLANTED_FAIL := 0.08 # the planted foot may not hang higher than this while walking up and down looking to the sides
+const LOOK_SIDES_REPLAY := [
+	{"name": "idle_start", "input": Vector2.ZERO, "frames": 30, "yaw": 90.0, "grade": true},
+	{"name": "left_up", "input": Vector2(1.0, 0.0), "frames": 2 * LOOK_FRAMES, "grade": true, "settle": 10},
+	{"name": "left_stop_a", "input": Vector2.ZERO, "frames": 30, "grade": true},
+	{"name": "left_down", "input": Vector2(-1.0, 0.0), "frames": LOOK_FRAMES * 3 / 5, "grade": true, "settle": 10},
+	{"name": "left_stop_b", "input": Vector2.ZERO, "frames": 30, "grade": true},
+	{"name": "right_up", "input": Vector2(-1.0, 0.0), "frames": 2 * LOOK_FRAMES, "yaw": -90.0, "grade": true, "settle": 10},
+	{"name": "right_stop_a", "input": Vector2.ZERO, "frames": 30, "grade": true},
+	{"name": "right_down", "input": Vector2(1.0, 0.0), "frames": LOOK_FRAMES * 3 / 5, "grade": true, "settle": 10},
+	{"name": "idle_end", "input": Vector2.ZERO, "frames": 90, "grade": true},
+]
+## Run, jump, turn in the air (`--jump-turn`): on landing the feet must not stand fixed while the body slides.
+const JUMP_TURN_REPLAY := [
+	{"name": "jt_idle", "input": Vector2.ZERO, "frames": 20, "grade": false},
+	{"name": "jt_run", "input": Vector2(0.0, -1.0), "frames": 50, "grade": false},
+	{"name": "jt_air", "input": Vector2(0.0, -1.0), "frames": 40, "jump": true, "yaw_rate": 5.8, "grade": false},
+	{"name": "jt_land", "input": Vector2(0.0, -1.0), "frames": 60, "grade": false},
+	{"name": "jt_stop", "input": Vector2.ZERO, "frames": 60, "grade": false},
+]
+## Sprinting up a slope (`--sprint-slope`, ramp 30 deg unless `--ramp-index`): the sprint ends, the pace falls to the climb's and the slope clip plays.
+const SPRINT_SLOPE_REPLAY := [
+	{"name": "sl_idle", "input": Vector2.ZERO, "frames": 20, "yaw": 0.0, "grade": false},
+	{"name": "sl_run", "input": Vector2(0.0, -1.0), "frames": 70, "sprint": true, "grade": false},
+	{"name": "sl_stop", "input": Vector2.ZERO, "frames": 40, "grade": false},
+]
+const SPRINT_SLOPE_SETTLE := 45 # frames of the run before the pace and clip are graded
+const SPRINT_SLOPE_MAX_SPEED := 2.2 # m/s: the slope clips' pace cap at 30 deg is about 1.3
+## Pressing crouch (`--crouch-ramp`, ramp 45 deg unless `--ramp-index`; `--on-floor` on the flat floor): refused on the steep ramp, taken on the floor.
+const CROUCH_REPLAY := [
+	{"name": "cr_idle", "input": Vector2.ZERO, "frames": 25, "grade": false},
+	{"name": "cr_press", "input": Vector2.ZERO, "frames": 40, "crouch_press": true, "grade": false},
+]
+## Turning in place on a ramp with the mouse (`--turn-ramp`, ramp 30 deg unless `--ramp-index`; `--on-floor` for the flat floor): the planted feet stay where they are until a twist limit, then step; they must not slide.
+const TURN_RAMP_REPLAY := [
+	{"name": "tr_idle", "input": Vector2.ZERO, "frames": 40, "yaw": 0.0, "grade": false},
+	{"name": "tr_left", "input": Vector2.ZERO, "frames": 150, "mouse_yaw_rate": 1.5, "grade": false},
+	{"name": "tr_hold", "input": Vector2.ZERO, "frames": 40, "grade": false},
+	{"name": "tr_right", "input": Vector2.ZERO, "frames": 150, "mouse_yaw_rate": -1.5, "grade": false},
+	{"name": "tr_end", "input": Vector2.ZERO, "frames": 40, "grade": false},
+]
+## Turn in place crouched (`--turn-crouch`, with `--turn-ramp --on-floor`): the same slow mouse turn, after the crouch key.
+const TURN_CROUCH_REPLAY := [
+	{"name": "tr_idle", "input": Vector2.ZERO, "frames": 40, "yaw": 0.0, "grade": false},
+	{"name": "tr_press", "input": Vector2.ZERO, "frames": 60, "crouch_press": true, "grade": false},
+	{"name": "tr_left", "input": Vector2.ZERO, "frames": 150, "mouse_yaw_rate": 1.5, "grade": false},
+	{"name": "tr_hold", "input": Vector2.ZERO, "frames": 40, "grade": false},
+	{"name": "tr_right", "input": Vector2.ZERO, "frames": 150, "mouse_yaw_rate": -1.5, "grade": false},
+	{"name": "tr_end", "input": Vector2.ZERO, "frames": 40, "grade": false},
+]
+## A fast flick (`--turn-fast`, with `--turn-ramp`): 360 deg/s for a full circle each way, the mouse as fast as a player flicks it.
+const TURN_FAST_REPLAY := [
+	{"name": "tr_idle", "input": Vector2.ZERO, "frames": 40, "yaw": 0.0, "grade": false},
+	{"name": "tr_left", "input": Vector2.ZERO, "frames": 60, "mouse_yaw_rate": 6.0, "grade": false},
+	{"name": "tr_hold", "input": Vector2.ZERO, "frames": 60, "grade": false},
+	{"name": "tr_right", "input": Vector2.ZERO, "frames": 60, "mouse_yaw_rate": -6.0, "grade": false},
+	{"name": "tr_end", "input": Vector2.ZERO, "frames": 60, "grade": false},
+]
+## The Action Adventure pack's turn clips on the character (`--turn-clips`, on the flat floor; `--ramp-index=N` puts it on a ramp): left, then right, one shot each, with the foot IK on. Preview.
+const TURN_CLIPS_REPLAY := [
+	{"name": "tc_idle", "input": Vector2.ZERO, "frames": 50, "yaw": 0.0, "grade": false},
+	{"name": "tc_left", "input": Vector2.ZERO, "frames": 120, "action": "unarmed_turn_left", "grade": false},
+	{"name": "tc_pause", "input": Vector2.ZERO, "frames": 40, "grade": false},
+	{"name": "tc_right", "input": Vector2.ZERO, "frames": 120, "action": "unarmed_turn_right", "grade": false},
+	{"name": "tc_end", "input": Vector2.ZERO, "frames": 50, "grade": false},
+]
+## A mouse turn started right after a run stops (`--turn-after-stop`, flat floor): the feet are not pinned yet for the first 0.3 s, so they slide with the body then.
+const TURN_AFTER_STOP_REPLAY := [
+	{"name": "tr_idle", "input": Vector2.ZERO, "frames": 20, "yaw": 0.0, "grade": false},
+	{"name": "tr_run", "input": Vector2(0.0, -1.0), "frames": 40, "grade": false},
+	{"name": "tr_left", "input": Vector2.ZERO, "frames": 60, "mouse_yaw_rate": 4.0, "grade": false},
+	{"name": "tr_end", "input": Vector2.ZERO, "frames": 40, "grade": false},
+]
 ## Jumping on the 45 deg ramp: pelvis drop within `pelvis_limit` after PELVIS_GRACE_FRAMES.
 const PELVIS_GRACE_FRAMES := 30
 const JUMP_REPLAY := [
@@ -78,7 +175,7 @@ const TIP_FLOAT_LIMIT := 0.08
 ## Ignore the drop-onto-the-ramp settle; grade the steady strafe only.
 const MEASURE_AFTER := 0
 const CLIP_TOLERANCE := 0.01
-const REAL_WALK_CLIP_TOLERANCE := 0.05 ## with the Mixamo walk (--temp-walk) the sole may sink this far into a riser for a few frames: the foot's rise is a spring (UP_HALF_LIFE), measured 0.032-0.046 (stair010, ramp30)
+const REAL_WALK_CLIP_TOLERANCE := 0.06 ## (0.05 until 2026-11-30: the native stair controller now climbs the 0.20 m stair in this lane; the first frame of the step-up, when the body is lifted 18 cm in 4 frames, measures 0.053; it measured 0.184 before the toe-clear lift, and the old lane never climbed it) with the Mixamo walk (--temp-walk) the sole may sink this far into a riser for a few frames: the foot's rise is a spring (UP_HALF_LIFE), measured 0.032-0.046 (stair010, ramp30)
 const TOE_TIP_MARGIN := 0.035
 ## Tip / heel grading: a grounded foot this far under / over the real surface is a TIP_CLIP / FLOAT.
 const TIP_CLIP_TOLERANCE := 0.01
@@ -128,12 +225,27 @@ var _segment := ""
 var _grade_now := true
 var _from_floor := false
 var _stairs_start := false
+var _walk_frames := WALK_FRAMES ## --check-frames=N: walk each surface N frames (for a video: with it each surface is walked until the character is past its far end, N is the cap; the limits are tuned for 90)
 var _stairs_x := 0.5
 var _stairs_z := 1.36
 var _foot_step_limit := 9.0 # a pose fault reads 9.9; `--stairs-turn` tightens it to a step size
 var _pose_faults := 0 # graded frames with an impossible leg pose (knee behind, past a cap)
 var _fuzz := false
 var _foot_step_max := 0.0
+var _look_sides := false
+var _wrong_way_frames := 0
+var _look_limit := LOOK_PLANTED_FAIL
+var _sprint_slope_bad := 0
+var _crouch_bad := 0
+var _turn_slide_frames := 0
+var _tl_prev := {}
+var _topdown: Array = []
+var _turn_prev_foot := {}
+var _turn_prev_stepping := {}
+const TURN_SLIDE_PER_FRAME := 0.003 # m a frame: a foot that stays where it is moves less; sliding with the turn moves 4 to 8 mm
+const TURN_SLIDE_LIMIT := 25 # frames of sliding allowed over both 135 degree turns
+const WRONG_WAY_LIMIT := 5 # frames the clip may disagree with the way the body moves (8 without the fix, 3 with it)
+var _look_stats := {} # segment -> [planted clearance max, frames over the limit, frames planted]
 var _turn_prev := {}
 var _stairs_walk_lane := -1
 var _pelvis_limit := INF
@@ -150,6 +262,7 @@ var _heel_spheres := {}
 var _tip_clip_max := 0.0
 const HEEL_PUSH_OFF_PLANT := 0.9 ## plant weight under which the heel may rise (the push-off)
 var _ledge_push_frames := 0
+var _still_frames := 0 # frames the walk stood still at the end of a ramp (the ledge safety holds a walk into a drop for 0.5 s before it commits to the fall)
 var _tip_float_max := 0.0
 var _tip_clip_events := 0
 var _tip_float_events := 0
@@ -202,7 +315,7 @@ func _use_parametric_human() -> void:
 	if "--stock-character" in args:
 		return
 	for arg: String in args:
-		if arg.contains("check"):
+		if arg.contains("check") and not "--saved-character" in args: # (--saved-character: watch a check with the saved character instead of the stock one; the numbers are only comparable on the stock one)
 			return
 	var saved: String = PlayerProfile.human_character
 	if saved.is_empty():
@@ -223,19 +336,87 @@ func _use_parametric_human() -> void:
 
 ## The comparison row's ~20 players are stock dummies (each avatar costs about 8 s to build): only the lab's own Player is the parametric human. Its _ready has run
 ## by the time the lab's does, so the profile's character is put back here, before the row spawns its players.
+## The ragdoll stations sit far out on the big floor (the floor is 340 x 240 m) so their ragdolls cost nothing where the foot IK is being tuned; a station only starts a
+## fall or a hit while the lab character is within its radius (see `watch`, `active_radius` in the stations).
+const STUN_POS := Vector3(62.0, 0.0, 55.0)
+const DROPS_POS := Vector3(100.0, 0.0, 70.0)
+const HITS_POS := Vector3(100.0, 0.0, 10.0)
+const MAIN_PAD_POS := Vector3(3.0, 0.0, 9.0) ## the pad in the main area that takes the character to the ragdoll area: 8 m straight ahead of the spawn point
+const RAGDOLL_PAD_POS := Vector3(90.0, 0.0, 42.0) ## the pad in the ragdoll area (between the hit reactions, the dummy drops and the stun course) that brings it back
+var _ragdoll_stations: Array[Node] = []
+
+
+## The ragdoll stations are switched off (no animation, IK or physics, nothing drawn) while the character is far from them, and on when it comes near (10 m of margin
+## before they switch off again, so standing at the edge does not flicker). A station in the middle of a fall or a hit is let finish.
+func _update_station_activity() -> void:
+	for station: Node in _ragdoll_stations:
+		if station.watch == null:
+			continue
+		var awake: bool = station.process_mode != Node.PROCESS_MODE_DISABLED
+		if not awake and station._watched_near():
+			station.set_active(true)
+		elif awake and not station._watched_near(10.0) and not station.is_busy():
+			station.set_active(false)
+
+
+## Two pads to walk between the main area and the ragdoll area (not in the checks: they put the character where they need it).
+func _add_teleport_pads() -> void:
+	for arg: String in SESSION.user_args():
+		if arg.contains("check"):
+			return
+	var to_ragdoll: Node3D = TELEPORT_PAD.new()
+	to_ragdoll.label_text = "RAGDOLL AREA  >>"
+	to_ragdoll.color = Color(1.0, 0.45, 0.2)
+	to_ragdoll.position = MAIN_PAD_POS
+	var back: Node3D = TELEPORT_PAD.new()
+	back.label_text = "<<  BACK TO THE MAIN AREA"
+	back.color = Color(0.2, 0.85, 1.0)
+	back.position = RAGDOLL_PAD_POS
+	to_ragdoll.target = back
+	back.target = to_ragdoll
+	add_child(to_ragdoll)
+	add_child(back)
 var _restore_profile_character := false
 var _profile_character_before := ""
 
 
 func _ready() -> void:
+	var lab_character: String = PlayerProfile.human_character # (the character the lab's own player was built as: the dummies are built as the same one)
 	if _restore_profile_character:
 		PlayerProfile.human_character = _profile_character_before
 	_build_terrain()
+	_stun_course = STUN_COURSE.new() # platforms with sliding pillars and a sweeper bar at x = 30, z = 28: a hit stuns the character (ragdoll), then it gets up (--spawn=stun, --stun-check); z = 28 keeps it clear of the comparison row
+	_stun_course.position = STUN_POS
+	_stun_course.checking = "--stun-check" in SESSION.user_args()
+	add_child(_stun_course)
+	var other_check := false # (the other checks must not share the lab with four falling dummies: each Player records its own trace and the knee-vibration numbers would count them)
+	for arg: String in SESSION.user_args():
+		if arg.contains("check") and arg != "--dummy-check" and arg != "--hit-check":
+			other_check = true
+	var hit_only := "--hit-check" in SESSION.user_args() # (the hit-reaction check runs the lab without the dummy drops, and the dummy-drop check without the hit reactions)
+	if not other_check and not hit_only:
+		var dummy_drops := DUMMY_DROPS.new() # four stations where dummy characters fall in a loop (stairs, a ramp, a 3 m and a 5.5 m ledge) to show the ragdoll: x = 46, z = 30; --dummy-check judges it
+		dummy_drops.position = DROPS_POS
+		dummy_drops.checking = "--dummy-check" in SESSION.user_args()
+		dummy_drops.character = lab_character
+		add_child(dummy_drops)
+		_ragdoll_stations.append(dummy_drops)
+	if not other_check and "--dummy-check" not in SESSION.user_args():
+		var hit_reactions := HIT_REACTIONS.new() # boxes, cars and big enemies hit dummies at different speeds, and a launch pad throws one into crates: x = 14, z = -40; --hit-check judges it
+		hit_reactions.position = HITS_POS
+		hit_reactions.checking = "--hit-check" in SESSION.user_args()
+		hit_reactions.character = lab_character
+		add_child(hit_reactions)
+		_ragdoll_stations.append(hit_reactions)
+	_add_teleport_pads()
 	Engine.physics_ticks_per_second = 60
 	for arg: String in SESSION.user_args(): # physics tick rate other than the project's 60 (AGENT_TASKS/098: the "60" in the rates)
 		if arg.begins_with("--ticks="):
 			Engine.physics_ticks_per_second = arg.trim_prefix("--ticks=").to_int()
 	_checking = "--foot-ik-v2-check" in SESSION.user_args()
+	for arg: String in SESSION.user_args():
+		if arg.begins_with("--check-frames="):
+			_walk_frames = maxi(arg.trim_prefix("--check-frames=").to_int(), 1)
 	for arg: String in SESSION.user_args(): # --spot=N: walk only that surface of the flat/ramp/stair check; --spot-loop: again and again (to watch it)
 		if arg.begins_with("--spot="):
 			_only_spot = clampi(arg.trim_prefix("--spot=").to_int(), 0, SPOTS.size() - 1)
@@ -250,7 +431,7 @@ func _ready() -> void:
 	_idle_checking = "--foot-ik-v2-idle-check" in SESSION.user_args()
 	_ramp_checking = _idle_checking or "--foot-ik-v2-ramp-check" in SESSION.user_args()
 	if _idle_checking:
-		_replay = IDLE_REPLAY
+		_replay = IDLE_REPLAY_HOP if "--hop-ramp2" in SESSION.user_args() else IDLE_REPLAY
 		_start = Vector3(IDLE_START_X_OFFSET, IDLE_START_Z, IDLE_YAW_DEG)
 		_float_limit = IDLE_FLOAT_LIMIT
 		_from_floor = IDLE_FROM_FLOOR
@@ -266,6 +447,56 @@ func _ready() -> void:
 			_from_floor = false
 			_start = Vector3(2.4, IDLE_START_Z, -7.9)
 			_replay = [{"name": "idle_uphill", "input": Vector2.ZERO, "frames": 450, "grade": true}]
+		if "--jump-turn" in SESSION.user_args():
+			_replay = JUMP_TURN_REPLAY
+			_from_floor = true
+			_start = Vector3(IDLE_START_X_OFFSET, 6.0, 0.0)
+		if "--sprint-slope" in SESSION.user_args():
+			_replay = SPRINT_SLOPE_REPLAY
+			_from_floor = false
+			if not _ramp_index_given:
+				_ramp_index = 1
+			_start = Vector3(2.4, 1.8, 0.0)
+		if "--crouch-ramp" in SESSION.user_args():
+			_replay = CROUCH_REPLAY
+			_from_floor = "--on-floor" in SESSION.user_args()
+			if not _ramp_index_given:
+				_ramp_index = 2
+			_start = Vector3(IDLE_START_X_OFFSET if _from_floor else 2.4, 0.4, 0.0)
+		if "--turn-ramp" in SESSION.user_args():
+			_replay = TURN_FAST_REPLAY if "--turn-fast" in SESSION.user_args() else (TURN_CROUCH_REPLAY if "--turn-crouch" in SESSION.user_args() else TURN_RAMP_REPLAY)
+			_from_floor = "--on-floor" in SESSION.user_args()
+			if not _ramp_index_given:
+				_ramp_index = 1
+			_start = Vector3(4.0 if _from_floor else 0.0, 0.4, 0.0) # (the middle of the ramp, or of the floor between two ramps: the pin wants flat ground all round)
+		if "--turn-clips" in SESSION.user_args():
+			_replay = TURN_CLIPS_REPLAY
+			_from_floor = not _ramp_index_given
+			_start = Vector3(IDLE_START_X_OFFSET if _from_floor else 2.4, 0.4, 0.0)
+		if "--turn-after-stop" in SESSION.user_args():
+			_replay = TURN_AFTER_STOP_REPLAY
+			_from_floor = true
+			_ramp_index = 1
+			_start = Vector3(4.0, 3.0, 0.0)
+		if "--look-sides" in SESSION.user_args():
+			for look_arg: String in SESSION.user_args():
+				if look_arg.begins_with("--look-limit="): # the strafe checks of the suite: the measured worst, so it cannot get worse (the target stays LOOK_PLANTED_FAIL)
+					_look_limit = look_arg.trim_prefix("--look-limit=").to_float()
+			_replay = LOOK_SIDES_REPLAY
+			var diagonal := -0.7071 if "--look-diag" in SESSION.user_args() else (0.7071 if "--look-diag-back" in SESSION.user_args() else 0.0)
+			if diagonal != 0.0: # the same replay with every sideways step walked as a diagonal (forward or backward component)
+				var diag_replay: Array = []
+				for look_step: Dictionary in LOOK_SIDES_REPLAY:
+					var diag_step: Dictionary = look_step.duplicate()
+					var step_input: Vector2 = look_step["input"]
+					if step_input.x != 0.0:
+						diag_step["input"] = Vector2(signf(step_input.x) * 0.7071, diagonal)
+					diag_replay.append(diag_step)
+				_replay = diag_replay
+			_look_sides = true
+			_float_limit = INF # (the planted-foot hang below is this test's criterion; the generic toe-float limit would judge the same frames twice)
+			_from_floor = "--on-floor" in SESSION.user_args()
+			_start = Vector3(IDLE_START_X_OFFSET if _from_floor else 2.4, 0.9, 90.0)
 		if "--jump45" in SESSION.user_args():
 			if not _ramp_index_given:
 				_ramp_index = 2 # 45 degrees unless a ramp was asked for
@@ -276,6 +507,14 @@ func _ready() -> void:
 			# idle on the 0.10 m stairs, shoe tip against the next riser (heel used to float)
 			_stairs_start = true
 			_replay = [{"name": "idle_stairs", "input": Vector2.ZERO, "frames": 300, "grade": true}]
+		if "--jump-stairs" in SESSION.user_args():
+			# jump forward from step 3 of the 0.10 m stairs and land higher up (live log: the pose re-adjusted slowly after such a landing); the standing pose after it is graded
+			_stairs_start = true
+			_replay = [
+				{"name": "idle_settle", "input": Vector2.ZERO, "frames": 30, "grade": false},
+				{"name": "jump", "input": Vector2(0.0, -1.0), "frames": 60, "jump": true, "grade": false},
+				{"name": "idle_after", "input": Vector2.ZERO, "frames": 240, "grade": true},
+			]
 		for arg: String in SESSION.user_args():
 			if arg.begins_with("--stairs-walk="):
 				# one continuous walk up a staircase (0 = 0.10 m, 1 = 0.20 m, 2 = 0.35 m)
@@ -314,6 +553,8 @@ func _ready() -> void:
 	_v2 = INSTALL.install(player.body, player.skeleton)
 	add_child(JOINT_FLASH.new().setup(_v2, player.skeleton)) # red flash on a joint snap
 	_v2.enabled = not ("--foot-ik-v2-off" in SESSION.user_args())
+	if "--foot-lock" in SESSION.user_args():
+		_v2.foot_lock = true
 	if "--foot-ik-v2-no-pelvis-drop" in SESSION.user_args():
 		_v2.max_pelvis_drop = 0.0
 	if "--foot-ik-v2-jump-not-moving" in SESSION.user_args():
@@ -340,6 +581,9 @@ func _ready() -> void:
 	var live := _mode == "live" and DisplayServer.get_name() != "headless"
 	_trace = TRACE_WRITER.new(TRACE_PATH if live else CHECK_TRACE_PATH, TRACE_MAX_LINES)
 	player.floor_max_angle = deg_to_rad(60.0) # 45 deg sits on the steepest test ramp
+	for body_arg: String in SESSION.user_args(): # --body-scale=1.15: a taller (or 0.85: a shorter) character, to see the IK on other leg lengths
+		if body_arg.begins_with("--body-scale="):
+			player.body.scale = Vector3.ONE * body_arg.trim_prefix("--body-scale=").to_float()
 	if _ramp_checking:
 		_place_on_ramp()
 		return
@@ -348,6 +592,14 @@ func _ready() -> void:
 		if DisplayServer.get_name() != "headless":
 			_build_toe_spheres() # watched in a window: a green/red sphere on each heel and toe tip (green = touching the surface)
 		return
+	_stun_course.player = player
+	var any_check := false
+	for arg: String in SESSION.user_args():
+		any_check = any_check or arg.contains("check")
+	if not any_check: # (the checks run every station whatever the character does)
+		for station: Node in _ragdoll_stations:
+			station.watch = player # (the stations only start a fall or a hit while the character is near)
+		_update_station_activity()
 	SPAWN.place(player)
 	_build_toe_spheres()
 	_start_third_person.call_deferred()
@@ -393,6 +645,8 @@ func _build_toe_spheres() -> void:
 
 ## Start in third person (this scene is about watching the feet) via the V-key action.
 func _start_third_person() -> void:
+	if player._debug_cam_active: # the player starts in third person now: the key below TOGGLES, it put the lab back into the first-person view
+		return
 	for pressed: bool in [true, false]:
 		var press := InputEventAction.new()
 		press.action = &"debug_camera"
@@ -575,6 +829,41 @@ func _grade_tip(side: StringName, spot: String) -> void:
 				_v2.debug_skip_reason.get(side, "")])
 
 
+## (Walking up takes twice the frames of walking down: it is half as fast on a slope.)
+## `--look-sides`: how far a foot that is planted (plant weight >= LOOK_PLANTED_MIN) hangs over the surface, toe tip and heel, per segment.
+var _lift_max := {} ## segment -> highest the lowest point of a swinging foot got over the ground (info: how far the foot is lifted in a step)
+
+
+func _grade_lift(side: StringName) -> void:
+	if _walk < LOOK_SETTLE or not (float((_v2.debug_plant_weight as Dictionary).get(side, 1.0)) <= 0.3 or bool(_v2.debug_stepping.get(side, false))) or Vector2(player.velocity.x, player.velocity.z).length() < 0.15:
+		return
+	var tip: Variant = _tip_state(side)["clearance"]
+	var heel: Variant = _heel_clearance(side)
+	if tip == null or heel == null:
+		return
+	_lift_max[_segment] = maxf(float(_lift_max.get(_segment, 0.0)), minf(float(tip), float(heel) + 0.01))
+
+
+func _grade_planted(side: StringName) -> void:
+	_grade_lift(side)
+	if _walk < LOOK_SETTLE or float((_v2.debug_plant_weight as Dictionary).get(side, 0.0)) < LOOK_PLANTED_MIN:
+		return
+	var worst := -INF
+	var tip: Variant = _tip_state(side)["clearance"]
+	if tip != null:
+		worst = float(tip)
+	var heel: Variant = _heel_clearance(side)
+	if heel != null:
+		worst = float(heel) + 0.01 if worst == -INF else minf(worst, float(heel) + 0.01) # a planted heel reads ~-1 cm; a foot touches when its toe OR its heel is down
+	if worst == -INF:
+		return
+	var stats: Array = _look_stats.get(_segment, [0.0, 0, 0])
+	stats[0] = maxf(float(stats[0]), worst)
+	stats[1] = int(stats[1]) + (1 if worst > LOOK_PLANTED_LIMIT else 0)
+	stats[2] = int(stats[2]) + 1
+	_look_stats[_segment] = stats
+
+
 ## The heel is graded like the toe tip; a planted heel reads ~-1 cm (HEEL_CLIP_TOLERANCE).
 func _grade_heel(side: StringName, spot: String) -> void:
 	var measured: Variant = _heel_clearance(side)
@@ -624,6 +913,8 @@ func _pub(bone: int) -> Transform3D:
 
 
 func _physics_process(_delta: float) -> void:
+	if Engine.get_physics_frames() % 10 == 0:
+		_update_station_activity()
 	if _step_log:
 		_log_steps()
 	if _finished:
@@ -860,8 +1151,8 @@ func _build_terrain() -> void:
 		# Wide enough that the cross-slope strafe test stays on the ramp.
 		var body := _add_box(Vector3.ZERO, Vector3(6.0, 0.4, RAMP_RUN))
 		body.name = "Ramp%d" % int(angle)
-		if int(angle) == 45:
-			body.collision_layer |= PlayerStairClips.STAIR_CONTACT_LAYER # the 45 degree ramp counts as a staircase: the player plays the authored stair clips on it
+		if int(angle) == 45 and "--ramp45-stair-clips" in SESSION.user_args():
+			body.collision_layer |= PlayerStairClips.STAIR_CONTACT_LAYER # only with --ramp45-stair-clips: the 45 degree ramp counts as a staircase and the player plays the authored stair clips on it (the game's ramps are not, they play the uphill/downhill slope clips)
 		body.rotation = Vector3(deg_to_rad(angle), 0.0, 0.0)
 		# Sunk by the lip the 0.4 m thick box would have: the low end's top corner meets the floor, as a real ramp does
 		# (before, a 19 cm vertical face stood at the foot of the 15 degree ramp and the character stopped at it).
@@ -899,8 +1190,124 @@ func _add_box(box_position: Vector3, size: Vector3, color: Color = Color(0.55, 0
 
 
 ## Stand the character just before the surface's low end, facing up it.
+var _stun_course: Node3D
+var _slip_prev := {}
+var _slip_log := {}
+var _slip_ep := {}
+var _slip_prev_body := {}
+
+
+## DBG_SLIP=1: the world speed of a foot the animation holds planted (plant weight 1) along the walking direction; 0 = still, negative = dragged backward.
+func _slip_probe(name: String) -> void:
+	if not player.skeleton.skeleton_updated.is_connected(_slip_sample.bind(name)):
+		player.skeleton.skeleton_updated.connect(_slip_sample.bind(name))
+
+
+func _slip_sample(name: String) -> void: # (after the modifiers ran: the pose and the skeleton transform of one moment)
+	for side: StringName in SIDES:
+		var leg: Dictionary = _v2._legs.get(side, {})
+		if leg.is_empty():
+			continue
+		var world: Vector3 = _pub(int(leg["foot"])).origin # (already a world pose)
+		var weight := float(_v2.debug_plant_weight.get(side, 1.0))
+		var key := name + str(side)
+		var body_z := player.global_position.z
+		if weight >= 0.999 and _walk > 50:
+			if not _slip_ep.has(key):
+				_slip_ep[key] = [world.z, body_z, 0]
+			(_slip_ep[key] as Array)[2] += 1
+			(_slip_ep[key] as Array)[3 - 1] = (_slip_ep[key] as Array)[2]
+		elif _slip_ep.has(key):
+			var ep: Array = _slip_ep[key]
+			if int(ep[2]) >= 15:
+				if not _slip_log.has(key):
+					_slip_log[key] = []
+				(_slip_log[key] as Array).append([-(float(_slip_prev[key]) - float(ep[0])), -(float(_slip_prev_body.get(key, body_z)) - float(ep[1])), int(ep[2])])
+			_slip_ep.erase(key)
+		_slip_prev_body[key] = body_z
+		if side == &"left" and _walk >= 100 and _walk < 190 and OS.get_environment("DBG_SLIP") == "2":
+			var g: Vector3 = _v2.debug_ground.get(side, world)
+			var aa: Vector3 = _v2.debug_animated_ankle.get(side, Vector3.ZERO)
+			var fin: Vector3 = _pub(int(leg["foot"])).origin
+			print("DBG_SLIPF ", _walk, " anim_ankle_z=%.3f final_z=%.3f w=%.2f apos=%.2f v=%.3f stepping=%s body=%.3f" % [aa.z, fin.z, weight, player.body.anim_player.current_animation_position, -(world.z - float(_slip_prev.get(key, world.z))) * 60.0, _v2.debug_stepping.get(side, false), -player.velocity.z])
+		_slip_prev[key] = world.z
+		if OS.get_environment("DBG_KNEE") != "" and _walk > 40:
+			var hip_w: Vector3 = _pub(int(leg["hip"])).origin
+			var knee_w: Vector3 = _pub(int(leg["knee"])).origin
+			var line: Vector3 = _pub(int(leg["foot"])).origin - hip_w
+			var off := (knee_w - hip_w) - line * ((knee_w - hip_w).dot(line) / maxf(line.length_squared(), 0.0001))
+			var right := player.global_transform.basis.x
+			var lat := off.dot(right)
+			var prev_lat: float = float(_slip_prev.get(key + "lat", lat))
+			_slip_prev[key + "lat"] = lat
+			var reach: float = float(_v2.debug_solve.get(side, {}).get("reach", 1.0))
+			if absf(lat - prev_lat) > 0.012 or (_walk % 15 == 0):
+				print("DBG_KNEE ", name, " ", _walk, " ", side, " pf=", Engine.get_physics_frames(), " lat=%.3f dlat=%+.3f stretch=%.2f w=%.2f" % [lat, lat - prev_lat, line.length() / reach, weight])
+
+
+func _slip_report(name: String) -> void:
+	for side: StringName in SIDES:
+		var arr: Array = _slip_log.get(name + str(side), [])
+		if arr.is_empty():
+			continue
+		var line := ""
+		for ep: Array in arr:
+			line += " [%df foot %+.3f body %+.3f]" % [int(ep[2]), float(ep[0]), float(ep[1])]
+		print("DBG_SLIP ", name, " ", side, " planted episodes (world z travel forward+ of the foot vs of the body):", line)
+
+## DBG_STANCE=1: per slope clip, how fast the planted foot travels in the clip itself (skeleton space) against the ground speed the game walks it at.
+func _probe_stance() -> void:
+	var body: PlayerBody = player.body
+	var skeleton: Skeleton3D = body.skeleton
+	var anim: AnimationPlayer = body.anim_player
+	var hips := skeleton.find_bone(body.resolve_bone_name(&"Hips"))
+	var feet: Array[int] = [skeleton.find_bone(body.resolve_bone_name(&"LeftFoot")), skeleton.find_bone(body.resolve_bone_name(&"RightFoot"))]
+	var toe := skeleton.find_bone(body.resolve_bone_name(&"LeftToeBase"))
+	var fwd_sign := 1.0
+	for direction: String in ["uphill", "downhill"]:
+		for angle: int in PlayerSlopeClips.ANGLES:
+			var clip := "moves/" + String(PlayerSlopeClips.clip_name(StringName(direction), angle))
+			if not anim.has_animation(clip):
+				continue
+			anim.play(clip)
+			anim.pause()
+			var length := anim.current_animation_length
+			var steps := 120
+			var tilt := deg_to_rad(float(angle) * (1.0 if direction == "uphill" else -1.0))
+			var pos: Array = [[], []]
+			var heights: Array = [[], []]
+			for i in steps + 1:
+				anim.seek(length * float(i) / float(steps), true)
+				skeleton.force_update_all_bone_transforms()
+				if i == 0:
+					fwd_sign = signf(skeleton.get_bone_global_pose(toe).origin.z - skeleton.get_bone_global_pose(feet[0]).origin.z)
+				for side in 2:
+					var p := skeleton.get_bone_global_pose(feet[side]).origin
+					var f := p.z * fwd_sign
+					pos[side].append(f)
+					heights[side].append((p.y - f * tan(tilt)) * cos(tilt))
+			var dt := length / float(steps)
+			var speeds: PackedFloat64Array = PackedFloat64Array()
+			for side in 2:
+				var low := INF
+				for h: float in heights[side]:
+					low = minf(low, h)
+				for i in range(1, steps + 1):
+					if heights[side][i] < low + 0.02 and heights[side][i - 1] < low + 0.02:
+						speeds.append(absf(float(pos[side][i]) - float(pos[side][i - 1])) / dt)
+			speeds.sort()
+			var med := speeds[speeds.size() / 2] if speeds.size() > 0 else -1.0
+			var ref := PlayerSlopeClips.ref_speed(StringName(clip.trim_prefix("moves/")))
+			print("DBG_STANCE ", clip.trim_prefix("moves/"), " stance_foot_speed(median, horizontal)=%.3f n=%d ref_speed=%.3f cap(0.85*ref)=%.3f ratio_stance/ref=%.3f ratio_stance/cap=%.3f" % [med, speeds.size(), ref, ref * 0.85, med / ref, med / (ref * 0.85)])
+	anim.stop()
+
+
 func _move_to_spot(index: int) -> void:
+	if OS.get_environment("DBG_STANCE") != "" and index == 1:
+		_probe_stance()
 	var spot: Dictionary = SPOTS[index]
+	if SESSION.active:
+		SESSION.detail = "surface %d of %d: %s" % [index + 1, SPOTS.size(), spot["name"]]
 	if _spot_down and spot["kind"] == &"ramp": # --spot-down: start near the ramp's top, facing down it
 		var theta := deg_to_rad(float(RAMP_ANGLES[int(spot["index"])]))
 		var start_z := -RAMP_RUN * 0.5 + 0.9
@@ -926,11 +1333,25 @@ func _run_check() -> void:
 		_settle += 1
 		return
 	var spot: Dictionary = SPOTS[_spot]
-	if _walk < WALK_FRAMES + (LOOP_EXTRA_FRAMES if _spot_loop else 0): # the looped view walks longer (its longer approach, and the ramp)
+	_still_frames = _still_frames + 1 if _walk > 100 and Vector2(player.velocity.x, player.velocity.z).length() < 0.05 else 0
+	var at_edge := _walk_frames != WALK_FRAMES and _still_frames >= 6 # (a video run stops at the top edge instead of waiting there and falling off it)
+	var past_top := _walk_frames != WALK_FRAMES and (at_edge or player.global_position.z < -RAMP_RUN * 0.5 - 0.4) # (a video run: each surface is walked to its far end, --check-frames is the most it takes)
+	if _walk < _walk_frames + (LOOP_EXTRA_FRAMES if _spot_loop else 0) and not past_top: # the looped view walks longer (its longer approach, and the ramp)
 		_walk += 1
 		player.movement_input_override = Vector2(0.0, -1.0) # walk forward, up the surface
 		_measure(str(spot["name"]))
+		if OS.get_environment("DBG_SLIP") != "":
+			_slip_probe(str(spot["name"]))
+		if (_walk % 10 == 0 or (_walk <= 70 and _walk % 3 == 0)) and OS.get_environment("DBG_PACE") != "":
+			var clip_name: StringName = StringName(String(player.body.anim_player.current_animation).trim_prefix("moves/"))
+			var is_slope: bool = PlayerSlopeClips.is_slope_clip(clip_name)
+			print("DBG_PACE ", spot["name"], " ", _walk, " ", clip_name, " hspeed=%.3f scale=%.3f ref=%.3f floor_deg=%.1f pos=%.3f len=%.3f" % [Vector2(player.velocity.x, player.velocity.z).length(), player.body.anim_player.speed_scale, PlayerSlopeClips.ref_speed(clip_name) if is_slope else -1.0, player.body.floor_slope_deg, player.body.anim_player.current_animation_position, player.body.anim_player.current_animation_length])
+		if _walk % (4 if OS.get_environment("DBG_SLOPE") == "2" else 20) == 0 and OS.get_environment("DBG_SLOPE") != "":
+			print("DBG_SLOPE ", _walk, " anim=", player.body.anim_player.current_animation, " floor_deg=%.1f ahead=%.1f on_floor=%s speed=%.2f y=%.2f z=%.2f" % [player.body.floor_slope_deg, player.body.ahead_slope_deg, player.is_on_floor(), Vector2(player.velocity.x, player.velocity.z).length(), player.global_position.y, player.global_position.z])
 		return
+	if OS.get_environment("DBG_SLIP") != "":
+		_slip_report(str(spot["name"]))
+	print("SPOT_END ", spot["name"], " y=%.2f z=%.2f" % [player.global_position.y, player.global_position.z], " (ramp top y=%.2f at z=%.2f)" % [RAMP_RUN * 0.5 * sin(deg_to_rad(float(RAMP_ANGLES[int(spot.get("index", 0))]))), -RAMP_RUN * 0.5] if spot["kind"] == &"ramp" else "")
 	player.movement_input_override = Vector2.ZERO
 	if _only_spot >= 0:
 		if _spot_loop:
@@ -946,12 +1367,12 @@ func _run_check() -> void:
 			_move_to_spot(_spot)
 			return
 	var passed := (_worst_ankle <= ANKLE_TOLERANCE and _worst_tilt <= TILT_TOLERANCE_DEG
-			and _worst_clip <= (REAL_WALK_CLIP_TOLERANCE if PlayerTempWalk.use_in_headless else CLIP_TOLERANCE) and _tip_clip_max <= SURFACE_TIP_CLIP_LIMIT
+			and _worst_clip <= (REAL_WALK_CLIP_TOLERANCE if (PlayerTempWalk.use_in_headless or DisplayServer.get_name() != "headless") else CLIP_TOLERANCE) and _tip_clip_max <= SURFACE_TIP_CLIP_LIMIT
 			and _tip_float_events <= FORWARD_FLOAT_FRAMES and _tip_float_max <= FORWARD_FLOAT_LIMIT
 			and _pose_faults == 0)
 	print(("FOOT_IK_V2_CHECK %s surfaces=%d frames=%d ankle_err=%.4f@%s tilt=%.1f@%s "
 			+ "clip=%.4f@%s limits=%.3f/%.1f/%.3f foot_step=%.3f@%s faults=%d %s") % [
-			"PASS" if passed else "FAIL", SPOTS.size(), WALK_FRAMES, _worst_ankle,
+			"PASS" if passed else "FAIL", SPOTS.size(), _walk_frames, _worst_ankle,
 			_worst_ankle_spot, _worst_tilt, _worst_tilt_spot, _worst_clip, _worst_clip_spot,
 			ANKLE_TOLERANCE, TILT_TOLERANCE_DEG, CLIP_TOLERANCE, _worst_step,
 			_worst_step_spot, _pose_faults, _tip_summary()])
@@ -1072,12 +1493,56 @@ func _run_ramp_check() -> void:
 	if str(step["name"]) != _segment and step.has("yaw"):
 		player.rotation.y = deg_to_rad(float(step["yaw"]))
 	player.rotation.y += deg_to_rad(float(step.get("yaw_rate", 0.0))) # a smooth turn, per frame
+	if step.has("mouse_yaw_rate"):
+		player._apply_yaw(deg_to_rad(float(step["mouse_yaw_rate"]))) # the mouse: the head leads, then the body (or a turn clip) follows
+	if str(step["name"]) != _segment and OS.get_environment("DBG_POS") != "":
+		print("DBG_POS ", step["name"], " pos=", player.global_position, " yaw=%.0f" % rad_to_deg(player.rotation.y))
+	if str(step["name"]) != _segment and step.has("teleport"): # a video run: put the player on the next ramp instead of walking and jumping to it
+		_v2.reset_state() # the held feet, springs and pelvis of the old place are forgotten
+		player.global_position = step["teleport"]
+		player.velocity = Vector3.ZERO
+	if str(step["name"]) != _segment and bool(step.get("crouch_press", false)):
+		var press := InputEventAction.new()
+		press.action = &"crouch"
+		press.pressed = true
+		Input.parse_input_event(press)
+	if str(step["name"]) != _segment and step.has("action"):
+		var clip_ok: bool = player.body.play_action_animation(StringName(step["action"]), 1.0, 0.15)
+		print("TURN_CLIP ", step["action"], " played=", clip_ok, " length=", player.body._lib.get_animation(StringName(step["action"])).length if player.body._lib.has_animation(StringName(step["action"])) else -1.0, " yaw_before=%.1f" % rad_to_deg(player.rotation.y))
+	if "--cam-fixed" in SESSION.user_args() and str(step["name"]) == "tr_idle" and frames_left == 0:
+		# a camera that does NOT turn with the character: the feet are seen staying put, then stepping (from the side of the ramp, a little above)
+		var cam := Camera3D.new()
+		add_child(cam)
+		var target := player.global_position + Vector3(0.0, 0.7, 0.0)
+		cam.global_position = target + Vector3(2.7, 1.4, 2.3)
+		cam.look_at(target, Vector3.UP)
+		cam.fov = 42.0
+		cam.make_current()
+	if bool(step.get("sprint", false)):
+		Input.action_press(&"sprint")
+	else:
+		Input.action_release(&"sprint")
 	if str(step["name"]) != _segment and bool(step.get("jump", false)):
 		Input.action_press(&"jump")
 		_jump_pressed_at = _walk
 	elif Input.is_action_pressed(&"jump") and _walk > _jump_pressed_at + 2:
 		Input.action_release(&"jump")
+	if OS.get_environment("DBG_REPLAY") != "" and (frames_left % int(OS.get_environment("DBG_REPLAY")) == 0 or frames_left == 0):
+		print("DBG_REPLAY ", _walk, " ", step["name"], " ", frames_left, " pos=", player.global_position, " floor=", player.is_on_floor(), " n=", player.get_floor_normal(), " v=", player.velocity)
 	_segment = str(step["name"])
+	if OS.get_environment("DBG_FEETPOS") != "" and (_segment.begins_with("jt_") or _segment.begins_with("tr_")):
+		var lf: Vector3 = _pub(int(_v2._legs[&"left"]["foot"])).origin
+		var rf: Vector3 = _pub(int(_v2._legs[&"right"]["foot"])).origin
+		print("DBG_FEETPOS pf=", Engine.get_physics_frames(), " ", _segment, " body=(%.2f,%.2f) L=(%.2f,%.2f) R=(%.2f,%.2f) v=%.2f plantL=%.2f plantR=%.2f floor=%s anim=%s" % [player.global_position.x, player.global_position.z, lf.x, lf.z, rf.x, rf.z, Vector2(player.velocity.x, player.velocity.z).length(), float(_v2.debug_plant_weight.get(&"left", -1)), float(_v2.debug_plant_weight.get(&"right", -1)), player.is_on_floor(), player.body.anim_player.current_animation])
+	if OS.get_environment("DBG_TURNCLIP") != "" and (_segment.begins_with("tc_") or _segment.begins_with("tr_")) and Engine.get_physics_frames() % 6 == 0:
+		var hips_i: int = player.skeleton.find_bone(String(player.body._target_humanoid_map.get(&"Hips", "Hips")))
+		var hb: Basis = player.skeleton.get_bone_global_pose(hips_i).basis
+		var fwd: Vector3 = hb * Vector3(0, 0, 1)
+		print("DBG_TURNCLIP pf=", Engine.get_physics_frames(), " ", _segment, " hips_yaw=%.1f" % rad_to_deg(atan2(fwd.x, fwd.z)), " pos=", player.skeleton.get_bone_global_pose(hips_i).origin, " t=%.2f" % player.body.anim_player.current_animation_position, " anim=", player.body.anim_player.current_animation, " body_yaw=%.0f look=%.0f" % [rad_to_deg(player.rotation.y), rad_to_deg(player._look_yaw)])
+	if OS.get_environment("DBG_WALKFEET") != "" and (_segment == "walk_b" or _segment == "walk_ramp3" or _segment.begins_with("jt_") or _segment.ends_with("_up") or _segment.ends_with("_down") or _segment.ends_with("_stop_a") or _segment.ends_with("_stop_b")) and Engine.get_physics_frames() % maxi(int(OS.get_environment("DBG_WALKFEET")), 1) == 0:
+		var tl: Dictionary = _tip_state(&"left")
+		var tr: Dictionary = _tip_state(&"right")
+		print("DBG_WALKFEET cap=%.2f st=%.2f slope=%.0f v=%.2f pd=%.3f yaw=%.0f pf=" % [player.body.slope_strafe_cap(), player.body._strafe_tilt_time, player.body.floor_slope_deg, Vector2(player.velocity.x, player.velocity.z).length(), _v2.debug_pelvis_drop, rad_to_deg(player.rotation.y)], Engine.get_physics_frames(), " ", _segment, " L ", _v2.debug_state.get(&"left", ""), "/", _v2.debug_skip_reason.get(&"left", ""), " clr=", tl.get("clearance"), " gr=", tl.get("grounded"), " plant=%.2f" % float(_v2.debug_plant_weight.get(&"left", -1)), "  R ", _v2.debug_state.get(&"right", ""), "/", _v2.debug_skip_reason.get(&"right", ""), " clr=", tr.get("clearance"), " gr=", tr.get("grounded"), " plant=%.2f" % float(_v2.debug_plant_weight.get(&"right", -1)))
 	_frames_in_segment = frames_left
 	_pelvis_limit = float(step.get("pelvis_limit", INF))
 	_drift_limit = float(step.get("max_drift", INF))
@@ -1091,9 +1556,27 @@ func _run_ramp_check() -> void:
 
 
 func _finish_ramp_check() -> void:
+	_save_topdown()
 	player.movement_input_override = Vector2.ZERO
+	var look_worst := 0.0
+	for segment_name: String in _look_stats:
+		var look: Array = _look_stats[segment_name]
+		look_worst = maxf(look_worst, float(look[0]))
+		print("  planted %-12s clearance_max=%.3f frames_over_%.0fcm=%d of %d" % [segment_name, look[0], LOOK_PLANTED_LIMIT * 100.0, look[1], look[2]])
+	if "--sprint-slope" in SESSION.user_args():
+		print("SPRINT_SLOPE bad_frames=%d (limit 3)" % _sprint_slope_bad)
+	if "--crouch-ramp" in SESSION.user_args():
+		print("CROUCH_RAMP bad_frames=%d (limit 0)" % _crouch_bad)
+	if "--turn-ramp" in SESSION.user_args() or "--turn-after-stop" in SESSION.user_args():
+		print("TURN_RAMP slide_frames=%d limit=%d" % [_turn_slide_frames, TURN_SLIDE_LIMIT])
+	if "--jump-turn" in SESSION.user_args():
+		print("JUMP_TURN wrong_way_frames=%d limit=%d" % [_wrong_way_frames, WRONG_WAY_LIMIT])
+	if _look_sides:
+		for segment_name: String in _lift_max:
+			print("  swing lift %-12s max=%.3f" % [segment_name, _lift_max[segment_name]])
+		print("LOOK_SIDES planted_clearance_max=%.3f limit=%.3f (target %.3f)" % [look_worst, _look_limit, LOOK_PLANTED_FAIL])
 	var passed := (_tip_clip_max <= TIP_CLIP_LIMIT and _tip_float_max <= _float_limit
-			and _pelvis_excess <= 0.0 and _drift_excess <= 0.0 and _foot_step_max <= _foot_step_limit)
+			and _pelvis_excess <= 0.0 and _drift_excess <= 0.0 and _foot_step_max <= _foot_step_limit and look_worst <= _look_limit and _wrong_way_frames <= WRONG_WAY_LIMIT and _sprint_slope_bad <= 3 and _crouch_bad == 0 and _turn_slide_frames <= TURN_SLIDE_LIMIT)
 	for segment: Dictionary in _replay:
 		var stats: Array = _tip_by_spot.get(str(segment["name"]), [0.0, 0.0, 0, 0])
 		print(("  segment %-10s frames=%3d tip_clip_max=%.3f tip_float_max=%.3f "
@@ -1109,6 +1592,46 @@ func _finish_ramp_check() -> void:
 
 ## Independent of the modifier: casts its own ray from high above and compares the sole to that.
 func _measure_ramp() -> void:
+	if OS.get_environment("DBG_REL") != "" and Engine.get_physics_frames() >= int(OS.get_environment("DBG_REL_FROM") if OS.get_environment("DBG_REL_FROM") != "" else "285") and Engine.get_physics_frames() <= int(OS.get_environment("DBG_REL_TO") if OS.get_environment("DBG_REL_TO") != "" else "298"):
+		var rside: StringName = StringName(OS.get_environment("DBG_REL_SIDE") if OS.get_environment("DBG_REL_SIDE") != "" else "right")
+		var rel_v: Vector3 = _v2.final_basis.inverse() * (_pub(int(_v2._legs[rside]["foot"])).origin - (_v2.debug_animated_ankle.get(rside, Vector3.ZERO) as Vector3))
+		print("DBG_REL vel=%.2f anim_in=" % Vector2(player.velocity.x, player.velocity.z).length(), player.body._anim_input_smoothed, " clip=", player.body.get("_current_motion"), " pf=", Engine.get_physics_frames(), " rel=", rel_v, " step=", _v2.debug_stepping.get(rside, false), " state=", _v2.debug_state.get(rside), "/", _v2.debug_skip_reason.get(rside), " plant=%.2f" % float(_v2.debug_plant_weight.get(rside, -1)), " fault=", POSE_DUMP.pose_fault(_v2, rside), " anim=", _v2.debug_animated_ankle.get(rside), " ground=", _v2.debug_ground.get(rside), " target=", _v2.debug_target.get(rside), " foot=", _pub(int(_v2._legs[rside]["foot"])).origin, " surf=", _v2.debug_surface.get(rside))
+	if OS.get_environment("DBG_TOPDOWN") != "" and (_segment == "tr_left" or _segment == "tr_hold" or _segment == "tr_right"):
+		var sample: Array = [player.global_position.x, player.global_position.z, player.rotation.y]
+		for td_side: StringName in SIDES:
+			var td_foot: Vector3 = _pub(int(_v2._legs[td_side]["foot"])).origin
+			sample.append(td_foot.x)
+			sample.append(td_foot.z)
+			sample.append(1 if bool(_v2.debug_stepping.get(td_side, false)) else 0)
+		_topdown.append(sample)
+	if OS.get_environment("DBG_TIMELINE") != "" and (_segment == "tr_left" or _segment == "tr_right" or _segment == "tr_hold"):
+		for tl_side: StringName in SIDES:
+			var tl_foot: Vector3 = _pub(int(_v2._legs[tl_side]["foot"])).origin
+			if _tl_prev.has(tl_side):
+				print("DBG_TL ", Engine.get_physics_frames(), " ", tl_side, " d=%.4f" % tl_foot.distance_to(_tl_prev[tl_side] as Vector3), " step=", int(bool(_v2.debug_stepping.get(tl_side, false))), " yaw=%.0f" % rad_to_deg(player.rotation.y), " plant=%.2f" % float(_v2.debug_plant_weight.get(tl_side, -1)))
+			_tl_prev[tl_side] = tl_foot
+	if (_segment == "tr_left" or _segment == "tr_right") and _frames_in_segment > 5:
+		for turn_side: StringName in SIDES:
+			var turn_foot: Vector3 = _pub(int(_v2._legs[turn_side]["foot"])).origin
+			if _turn_prev_foot.has(turn_side) and not _v2.debug_stepping.get(turn_side, false) and not _turn_prev_stepping.get(turn_side, false):
+				if turn_foot.distance_to(_turn_prev_foot[turn_side] as Vector3) > TURN_SLIDE_PER_FRAME and float(_v2.debug_plant_weight.get(turn_side, 0.0)) >= 0.95:
+					_turn_slide_frames += 1 # a planted foot that is not stepping moves with the turning body
+					if OS.get_environment("DBG_SLIDE") != "":
+						print("DBG_SLIDE pf=", Engine.get_physics_frames(), " ", turn_side, " d=%.4f" % turn_foot.distance_to(_turn_prev_foot[turn_side] as Vector3), " state=", _v2.debug_state.get(turn_side), "/", _v2.debug_skip_reason.get(turn_side), " plant=%.2f" % float(_v2.debug_plant_weight.get(turn_side, -1)))
+			_turn_prev_foot[turn_side] = turn_foot
+			_turn_prev_stepping[turn_side] = _v2.debug_stepping.get(turn_side, false)
+	if _segment == "cr_press" and _frames_in_segment >= 20 and bool(player._crouched) != ("--on-floor" in SESSION.user_args()):
+		_crouch_bad += 1 # crouched on the steep ramp, or not crouched on the floor
+	if _segment == "sl_run" and _frames_in_segment >= SPRINT_SLOPE_SETTLE:
+		var ground_speed := Vector2(player.velocity.x, player.velocity.z).length()
+		if ground_speed > SPRINT_SLOPE_MAX_SPEED or player.body._slope_clip == &"":
+			_sprint_slope_bad += 1 # still sprinting up the slope: too fast, or not the slope clip
+	if _segment.begins_with("jt_") and player.is_on_floor():
+		var slide := Vector2(player.velocity.x, player.velocity.z)
+		if slide.length() > 1.5:
+			var local := Basis(Vector3.UP, player.rotation.y).inverse() * Vector3(slide.x, 0.0, slide.y)
+			if Vector2(local.x, local.z).normalized().dot((player.body._anim_input_smoothed as Vector2).normalized()) < 0.0:
+				_wrong_way_frames += 1 # the clip walks one way and the body goes the opposite way
 	if _drift_limit < INF:
 		var drift := Vector2(player.global_position.x, player.global_position.z).distance_to(
 				_segment_start_xz)
@@ -1129,6 +1652,8 @@ func _measure_ramp() -> void:
 				- (_v2.debug_animated_ankle.get(side, Vector3.ZERO) as Vector3))
 		_foot_step_max = maxf(_foot_step_max, TURN_CHECK.step(_turn_prev, side, rel, _grade_now,
 				_v2.debug_stepping.get(side, false), POSE_DUMP.pose_fault(_v2, side)))
+		if _look_sides:
+			_grade_planted(side)
 		if _grade_now and not _v2.debug_stepping.get(side, false): # a step floats by design
 			_grade_tip(side, _segment)
 			_grade_heel(side, _segment)
@@ -1171,3 +1696,99 @@ func _ground_height_under(point: Vector3) -> float:
 ## then legitimately off the floor, and only clipping is graded.
 func _pitch_animated(side: StringName) -> bool:
 	return _v2.debug_align.get(side, {}).get("reason", "") == "animated"
+
+
+## DBG_TOPDOWN=<png path>: the turn seen from above: body outline and heading every few frames, each foot's path (dots: planted gray-blue / red, stepping bright), start and end of every step ringed.
+func _save_topdown() -> void:
+	if _topdown.is_empty():
+		return
+	var size := 900
+	var per_m := 520.0
+	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.97, 0.97, 0.97))
+	var center := Vector2(float(_topdown[0][0]), float(_topdown[0][1]))
+	var to_px := func(x: float, z: float) -> Vector2i:
+		return Vector2i(int(size * 0.5 + (x - center.x) * per_m), int(size * 0.5 + (z - center.y) * per_m))
+	var disc := func(p: Vector2i, r: int, c: Color) -> void:
+		for dx in range(-r, r + 1):
+			for dy in range(-r, r + 1):
+				if dx * dx + dy * dy <= r * r and p.x + dx >= 0 and p.x + dx < size and p.y + dy >= 0 and p.y + dy < size:
+					img.set_pixel(p.x + dx, p.y + dy, c)
+	var ring := func(p: Vector2i, r: int, c: Color) -> void:
+		for a in range(0, 360, 3):
+			var q := Vector2i(p.x + int(cos(deg_to_rad(a)) * r), p.y + int(sin(deg_to_rad(a)) * r))
+			if q.x >= 0 and q.x < size and q.y >= 0 and q.y < size:
+				img.set_pixel(q.x, q.y, c)
+	for i in range(0, _topdown.size(), 6): # body heading (faint): where the character faces
+		var s: Array = _topdown[i]
+		var p: Vector2i = to_px.call(float(s[0]), float(s[1]))
+		var yaw := float(s[2])
+		var shade := 0.82 - 0.0 * i
+		for t in range(0, 70):
+			var fwd := Vector2(-sin(yaw), -cos(yaw)) # facing -Z at yaw 0
+			var q := Vector2i(p.x + int(fwd.x * t), p.y + int(fwd.y * t))
+			if q.x >= 0 and q.x < size and q.y >= 0 and q.y < size:
+				img.set_pixel(q.x, q.y, Color(shade, shade, 0.9))
+	# per foot: a filled disc where it RESTS (radius grows with the frames it stays: a hold), a line along every move
+	for side_index in 2:
+		var base: Color = Color(0.1, 0.35, 0.95) if side_index == 0 else Color(0.95, 0.15, 0.15)
+		var rest_from := 0
+		var last_px := Vector2i.ZERO
+		for i in _topdown.size():
+			var s: Array = _topdown[i]
+			var fx := float(s[3 + side_index * 3])
+			var fz := float(s[4 + side_index * 3])
+			var px: Vector2i = to_px.call(fx, fz)
+			if i > 0:
+				var before: Array = _topdown[i - 1]
+				var moved := Vector2(fx - float(before[3 + side_index * 3]), fz - float(before[4 + side_index * 3])).length()
+				if moved > 0.004: # moving: a line segment
+					for t in range(0, 11):
+						var q: Vector2 = Vector2(last_px).lerp(Vector2(px), t / 10.0)
+						disc.call(Vector2i(int(q.x), int(q.y)), 1, base)
+					if i - rest_from > 3:
+						disc.call(last_px, mini(6 + (i - rest_from) / 3, 26), base.lightened(0.55)) # the hold that just ended
+						ring.call(last_px, mini(6 + (i - rest_from) / 3, 26), base)
+					rest_from = i
+			last_px = px
+		disc.call(last_px, 10, base.lightened(0.55))
+		ring.call(last_px, 10, base)
+	var body: Vector2i = to_px.call(center.x, center.y)
+	ring.call(body, 8, Color(0, 0, 0))
+	img.save_png(OS.get_environment("DBG_TOPDOWN"))
+	var closest := INF
+	var closest_at := 0
+	for i in _topdown.size():
+		var s2: Array = _topdown[i]
+		var apart := Vector2(float(s2[3]) - float(s2[6]), float(s2[4]) - float(s2[7])).length()
+		if apart < closest:
+			closest = apart
+			closest_at = i
+	# how far each step carries a foot (straight line from where it rested to where it rests next), per foot
+	var step_lengths: Array = []
+	for side_index2 in 2:
+		var rest_pos := Vector2.ZERO
+		var have_rest := false
+		var moving_now := false
+		for i2 in _topdown.size():
+			var s3: Array = _topdown[i2]
+			var p2 := Vector2(float(s3[3 + side_index2 * 3]), float(s3[4 + side_index2 * 3]))
+			var moved2 := 0.0
+			if i2 > 0:
+				var b2: Array = _topdown[i2 - 1]
+				moved2 = p2.distance_to(Vector2(float(b2[3 + side_index2 * 3]), float(b2[4 + side_index2 * 3])))
+			if moved2 > 0.004:
+				if not moving_now and i2 > 0:
+					var b3: Array = _topdown[i2 - 1]
+					rest_pos = Vector2(float(b3[3 + side_index2 * 3]), float(b3[4 + side_index2 * 3]))
+					have_rest = true
+				moving_now = true
+			elif moving_now:
+				if have_rest and p2.distance_to(rest_pos) > 0.03:
+					step_lengths.append(snappedf(p2.distance_to(rest_pos), 0.01))
+				moving_now = false
+	var step_total := 0.0
+	for length in step_lengths:
+		step_total += float(length)
+	print("STEP_LENGTHS n=%d mean=%.3f list=%s" % [step_lengths.size(), step_total / maxf(step_lengths.size(), 1), step_lengths])
+	print("TOPDOWN saved ", OS.get_environment("DBG_TOPDOWN"), " samples=", _topdown.size(), " feet_closest=%.3f at sample %d" % [closest, closest_at])

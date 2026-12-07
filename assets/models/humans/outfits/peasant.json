@@ -1,0 +1,59 @@
+{
+	"name": "peasant",
+	"garments": [
+		"peasant_trousers",
+		"tunic",
+		"belt",
+		"boots"
+	],
+	"colours": {
+		"tunic": {
+			"male": [
+				0.62,
+				0.55,
+				0.38
+			],
+			"female": [
+				0.6,
+				0.53,
+				0.38
+			]
+		},
+		"peasant_trousers": {
+			"male": [
+				0.27,
+				0.2,
+				0.14
+			],
+			"female": [
+				0.28,
+				0.21,
+				0.15
+			]
+		},
+		"belt": {
+			"male": [
+				0.3,
+				0.19,
+				0.1
+			],
+			"female": [
+				0.32,
+				0.2,
+				0.11
+			]
+		},
+		"boots": {
+			"male": [
+				0.24,
+				0.17,
+				0.11
+			],
+			"female": [
+				0.26,
+				0.18,
+				0.12
+			]
+		}
+	}
+}

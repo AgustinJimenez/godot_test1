@@ -53,6 +53,19 @@ const UAL_GAMEPLAY_CLIPS: Dictionary = {
 	&"unarmed_interact": &"Interact",
 	&"unarmed_pickup": &"PickUp_Table",
 }
+## A TRIAL: clips of the Unreal "Free Animation Library" pack (converted by tools/uasset_anim) in place of the Universal Animation Library's for these gameplay clips.
+## false puts the UAL clips back. The jump has no start clip in the pack: its in-place jump plays as the start, its fall loop as the air loop; the landing stays UAL's.
+const USE_UNREAL_CLIPS := false
+const UNREAL_CLIP_DIR := "res://assets/animations/unreal/"
+const UNREAL_GAMEPLAY_CLIPS: Dictionary = {
+	&"unarmed_idle": &"anim_Idle",
+	&"unarmed_crouch_idle": &"anim_Crouch_Idle",
+	&"unarmed_crouch_walk": &"anim_Crouch_Fwd_Loop",
+	&"unarmed_jump_start": &"anim_InPlace_Jump_L",
+	&"unarmed_jump": &"anim_FallLoop_01_L",
+	&"unarmed_roll": &"anim_LandRoll_R",
+}
+const IN_PLACE_EXTRA_CLIPS: Array[StringName] = [&"OverhandThrow", &"Melee_Hook"] ## extra clips whose horizontal hips travel is taken out when they are loaded (see ensure_clip)
 const UAL2_GAMEPLAY_CLIPS: Dictionary = {
 	&"unarmed_torch_idle": &"Idle_Lantern",
 }
@@ -215,7 +228,8 @@ const STRAFE_REF_SPEED := 2.05
 const SPRINT_REF_SPEED := 5.8
 const CROUCH_REF_SPEED := 1.7
 const LOCOMOTION_BLEND_TIME := 0.18
-const MOVING_LANDING_BLEND_TIME := 0.15
+const MOVING_LANDING_BLEND_TIME := 0.22 # (0.15: a shin turned 53 degrees in one frame, transition_snap_lab)
+const JUMP_START_BLEND_TIME := 0.18 # (0.1: arms and shins turned 30-74 degrees in one frame)
 const JUMP_PHASE_SPEED := 2.5
 const JUMP_LAND_BLEND_TIME := 0.25
 ## Camera pitch/yaw in radians, pushed by the player each physics tick.
@@ -228,10 +242,12 @@ var _lib: AnimationLibrary
 var _held_pose: Animation
 var _look_pose_modifier: PlayerLookPoseModifier
 var _hand_grip_modifier: PlayerHandGripModifier
+var _torch_arm_modifier: PlayerTorchArmModifier
 var _skeleton_visualizer: PlayerSkeletonDebugVisualizer
 var _flashlight_attachment: BoneAttachment3D
 var _flashlight_model: Node3D
 var _equipped_attachment: BoneAttachment3D
+var _held_fit_pending := false
 var _equipped_model: Node3D
 ## Remembered so swap_character() can restore it after rebuilding the skeleton.
 var _equipped_item: Item
@@ -284,8 +300,14 @@ var locomotion_playback_scale := 1.0 # Per-instance tool slow motion; gameplay s
 ## Signed slope under the feet in degrees (player.gd): positive going uphill, negative going downhill, 0 in the air.
 var floor_slope_deg := 0.0
 var ahead_slope_deg := 0.0 ## the ground just ahead, when it is one smooth ramp (Player._ahead_slope_deg)
+var floor_tilt_deg := 0.0 ## the surface angle under the feet whichever way the walk goes (Player)
+var _tilt_time := 0.0
+var _fall_line_time := 0.0
+var _strafe_tilt_time := 0.0 # builds while the floor is tilted, drains twice as fast otherwise: a frame off the floor at 3 m/s down a ramp must not drop the cap that keeps it from happening
 const SLOPE_ENTER_DEG := 10.0 ## the game's own thresholds (task 095)
 const SLOPE_EXIT_DEG := 7.0
+const STRAFE_SLOPE_PACE := 1.0 # a sideways walk keeps this share of the forward slope walk's pace limit
+const STRAFE_CAP_HOLD := 0.1 # s the floor must stay tilted before the cap (a stair tread flattens it every 0.2 s or so)
 const SLOPE_SMOOTHING := 4.0
 const SLOPE_FLAT_DEG := 4.0
 ## On a ramp the foot IK may sink the pelvis this far while walking (its default, 0.06 m, leaves the trailing foot hanging in the air), and its
@@ -295,13 +317,20 @@ const SLOPE_IK_PELVIS_RATE := 1.0 ## m/s the pelvis may move while walking a ram
 ## Crossfade into and out of the slope clips: they differ most from the flat walk, a quick blend pops the pose.
 const SLOPE_BLEND_TIME := 0.4
 const SLOPE_HOLD_TIME := 0.6
+const FALL_LINE_SINK_DEG := 20.0 # a ramp walked along its fall line with the flat walk sinks the pelvis from this tilt (the 15 degree one is within the flat cap)
 const SLOPE_CLIP_MAX_RATE := 0.85 ## playback rate the slope clips reach at the capped climb speed
+const SLOPE_CLIP_ENTRY_RATE := 1.5 ## fastest a slope clip plays, whatever the ground speed (the slow-down on entering a ramp is not raced by the legs)
 var _slope_tilted_time := 0.0
 var _slope_smoothed := 0.0
 var _slope_clip: StringName = &""
+var _slope_recent := 0.0 ## seconds left of "a slope clip played a moment ago" (the foot IK keeps the knees forward over the top of a ramp)
+const SLOPE_RECENT_TIME := 1.5
 var _foot_ik: FootIKV2Modifier
 var _foot_ik_pelvis_drop := 0.06 ## the foot IK's own walking pelvis drop / ground filter, restored off a slope
 var _foot_ik_ground_filter := true
+var _foot_ik_fade := 1.0 # 1 = the foot IK at full weight, 0 = off: it fades out when a roll starts and back in after it (a hard switch popped the legs 80 degrees on a slope)
+const ROLL_IK_FADE_OUT := 0.12
+const ROLL_IK_FADE_IN := 0.45
 var _foot_ik_pelvis_rate := 0.25
 @export_range(0.0, 1.0, 0.05) var stair_cadence_match := 0.5 # stairs: 1 = clips step alike, 0 = old
 ## Instantiates character_scene and finds its Skeleton3D/AnimationPlayer/mesh generically - mesh
@@ -350,6 +379,8 @@ func _cloth_pose_taps_last() -> void:
 
 ## Spawns as the Creator's chosen catalog character (ui/character_creator.gd via PlayerProfile).
 func _apply_stored_profile_character() -> void:
+	if OS.get_environment("PLAYER_STOCK_CHARACTER") != "":
+		return   # (the checks' own character: the results must not depend on the character the user saved on this machine)
 	if PlayerProfile.human_character != "":
 		# the character saved by the parametric human editor (task 106)
 		_avatar = HumanAvatar.build_saved(PlayerProfile.human_character, "user://characters", simulate_avatar_cloth, true)   # (the hair grows on a worker thread: the scene opens in about a second and a half, the hair follows)
@@ -405,6 +436,7 @@ func _build_character_visuals() -> void:
 	_foot_ik_pelvis_drop = _foot_ik.moving_pelvis_drop
 	_foot_ik_ground_filter = _foot_ik.ground_filter
 	_foot_ik_pelvis_rate = _foot_ik.moving_pelvis_rate
+	_foot_ik.foot_lock = true # a resting foot stays planted while the body turns, and steps once the twist is too far (it slid with the body before)
 	_setup_held_flashlight()
 
 	var lib := AnimationLibrary.new()
@@ -418,7 +450,11 @@ func _build_character_visuals() -> void:
 	_held_pose = lib.get_animation(&"relaxed_idle")
 	for gameplay_name: StringName in UAL_GAMEPLAY_CLIPS:
 		var source_name: StringName = UAL_GAMEPLAY_CLIPS[gameplay_name]
-		var retargeted := _retarget_clip(UAL_PATH, source_name, _held_pose,
+		var clip_path := UAL_PATH
+		if USE_UNREAL_CLIPS and UNREAL_GAMEPLAY_CLIPS.has(gameplay_name):
+			clip_path = UNREAL_CLIP_DIR + String(UNREAL_GAMEPLAY_CLIPS[gameplay_name]) + ".scn"
+			source_name = UNREAL_GAMEPLAY_CLIPS[gameplay_name]
+		var retargeted := _retarget_clip(clip_path, source_name, _held_pose,
 				String(gameplay_name) in UAL_LOOPING_GAMEPLAY_CLIPS)
 		if gameplay_name == &"unarmed_idle":
 			HumanoidRetargeter.smooth_idle_leg_loop(retargeted, _target_humanoid_map)
@@ -428,6 +464,16 @@ func _build_character_visuals() -> void:
 		lib.add_animation(gameplay_name,
 				_retarget_clip(UAL2_PATH, source_name, _held_pose,
 						String(gameplay_name) in UAL_LOOPING_GAMEPLAY_CLIPS))
+	if USE_UNREAL_CLIPS and UNREAL_GAMEPLAY_CLIPS.has(&"unarmed_idle") and lib.has_animation(&"unarmed_torch_idle"):
+		# the torch pose is the arms of the lantern idle on the legs and body of the idle that plays without it (a whole lantern idle of another library moved the legs)
+		var torch_idle := _arms_over(lib.get_animation(&"unarmed_idle"), lib.get_animation(&"unarmed_torch_idle"))
+		lib.remove_animation(&"unarmed_torch_idle")
+		lib.add_animation(&"unarmed_torch_idle", torch_idle)
+	if lib.has_animation(&"unarmed_torch_idle"):
+		# while the body plays another clip (walking, running, crouching, falling) the torch arm is held in the torch idle's pose
+		_torch_arm_modifier = PlayerTorchArmModifier.from_clips(skeleton, lib.get_animation(&"unarmed_idle"), lib.get_animation(&"unarmed_torch_idle"), _is_arm_track)
+		skeleton.add_child(_torch_arm_modifier)
+		skeleton.move_child(_torch_arm_modifier, 0)   # (first: right after the animation, before the look and the foot IK)
 	PlayerStairClips.add_to(lib, self)
 	if OS.has_environment("PLAYER_GVHMR_PACK"): # (off by default) the clips made from generated video, as "gvhmr_<Name>"
 		GvhmrPack.add_to(lib, skeleton, _target_humanoid_map)
@@ -443,6 +489,23 @@ func _build_character_visuals() -> void:
 		# Publish idle before a zero-delta refresh can cache the imported pose as IK history (025).
 		anim_player.advance(0.0)
 	_apply_stored_profile_cosmetics()
+## `base` with the arm tracks (shoulders, arms, forearms, hands and fingers) of `arms` in place of its own.
+static func _arms_over(base: Animation, arms: Animation) -> Animation:
+	var result := base.duplicate() as Animation
+	for track in range(result.get_track_count() - 1, -1, -1):
+		if _is_arm_track(result.track_get_path(track)):
+			result.remove_track(track)
+	for track in arms.get_track_count():
+		if _is_arm_track(arms.track_get_path(track)):
+			arms.copy_track(track, result)
+	return result
+
+
+static func _is_arm_track(path: NodePath) -> bool:
+	var bone := String(path.get_subname(0))
+	return bone.contains("Shoulder") or bone.contains("Arm") or bone.contains("Hand")
+
+
 ## Swaps the live player's visible skin at runtime. Rebuilds the character
 ## subtree, restores equipped/held attachments, and updates modifiers.
 func swap_character(new_character_scene: PackedScene, new_avatar: Node3D = null) -> void:
@@ -457,6 +520,7 @@ func swap_character(new_character_scene: PackedScene, new_avatar: Node3D = null)
 	# .free() a second time on an already-freed object.
 	_look_pose_modifier = null
 	_hand_grip_modifier = null
+	_torch_arm_modifier = null
 	_skeleton_visualizer = null
 	_flashlight_attachment = null
 	_flashlight_model = null
@@ -743,6 +807,10 @@ func update_motion(crouched: bool, armed: bool, ground_speed: float,
 		sprinting: bool, on_floor: bool, vertical_velocity: float, delta: float,
 		torch_enabled: bool, movement_input: Vector2 = Vector2.ZERO,
 		preserve_ground_pose_in_fall: bool = false) -> void:
+	_foot_ik_follow_roll(delta)
+	if _held_fit_pending and ground_speed < 0.1 and on_floor and not crouched and _equipped_model != null and _equipped_item != null: # (the fit reads the arm as it hangs when the character stands: refit once then)
+		_held_fit_pending = false
+		_fit_held_model(_equipped_item)
 	set_held_flashlight_visible(torch_enabled)
 	if _hand_grip_modifier != null:
 		_hand_grip_modifier.active = false
@@ -763,7 +831,7 @@ func update_motion(crouched: bool, armed: bool, ground_speed: float,
 		if not _airborne:
 			_airborne = true
 			if vertical_velocity > 0.0:
-				_play_motion(&"unarmed_jump_start", 0.1, JUMP_PHASE_SPEED)
+				_play_motion(&"unarmed_jump_start", JUMP_START_BLEND_TIME, JUMP_PHASE_SPEED)
 			else:
 				_play_motion(&"unarmed_jump", 0.1)
 		elif vertical_velocity <= 0.0:
@@ -836,23 +904,64 @@ func update_motion(crouched: bool, armed: bool, ground_speed: float,
 	else:
 		target = &"unarmed_torch_idle" if torch_enabled else &"unarmed_idle"
 	if _hand_grip_modifier != null:
-		_hand_grip_modifier.active = target == &"unarmed_torch_idle"
+		_hand_grip_modifier.active = torch_enabled
+	if _torch_arm_modifier != null:
+		_torch_arm_modifier.update(torch_enabled and target != &"unarmed_torch_idle", delta)   # (the torch idle's own clip has the arm)
 	# slope clips follow the ground speed exactly (the clamp's 0.8x floor would keep a slow walk's feet racing)
 	var on_slope := _slope_clip != &"" and target == _slope_clip
+	# a ramp crossed sideways plays the flat walk, but its low foot still stands 0.2 m below the high one: the pelvis has to sink as on a climb
+	var on_tilt := floor_tilt_deg >= SLOPE_ENTER_DEG and not PlayerStairClips.on_staircase(self)
+	_tilt_time = _tilt_time + delta if on_tilt and absf(floor_slope_deg) < SLOPE_ENTER_DEG else 0.0
+	_fall_line_time = _fall_line_time + delta if on_tilt else 0.0
+	_strafe_tilt_time = _strafe_tilt_time + delta if on_tilt else maxf(_strafe_tilt_time - 2.0 * delta, 0.0)
+	var tilted := on_slope or _tilt_time >= SLOPE_HOLD_TIME
+	var along_fall := _fall_line_time >= SLOPE_HOLD_TIME # (walking along the fall line with the flat walk: its ground drops as fast as the body, and the ground filter would hold the foot above it)
+	var sinks := tilted or (along_fall and floor_tilt_deg >= FALL_LINE_SINK_DEG) # (the pelvis sinks too, the held feet stay as on the flat)
 	if _foot_ik != null:
-		_foot_ik.moving_pelvis_drop = maxf(_foot_ik_pelvis_drop, SLOPE_IK_PELVIS_DROP) if on_slope else _foot_ik_pelvis_drop
-		_foot_ik.ground_filter = _foot_ik_ground_filter and not on_slope
-		_foot_ik.moving_pelvis_rate = maxf(_foot_ik_pelvis_rate, SLOPE_IK_PELVIS_RATE) if on_slope else _foot_ik_pelvis_rate
-		_foot_ik.stretch_when_moving = on_slope
-	var play_rate := rate if on_slope else PlayerStairClips.clamp_rate(self, target, rate)
+		_foot_ik.input_held = movement_input.length_squared() > 0.01 # (a held key starts the walk before the speed does: no resting foot)
+
+		_foot_ik.turning = _action_animation == &"moves/unarmed_turn_left" or _action_animation == &"moves/unarmed_turn_right"
+		_foot_ik.moving_pelvis_drop = maxf(_foot_ik_pelvis_drop, SLOPE_IK_PELVIS_DROP) if sinks else _foot_ik_pelvis_drop
+		_foot_ik.ground_filter = _foot_ik_ground_filter and not on_slope and not along_fall
+		_foot_ik.moving_pelvis_rate = maxf(_foot_ik_pelvis_rate, SLOPE_IK_PELVIS_RATE) if sinks else _foot_ik_pelvis_rate
+		_foot_ik.stretch_when_moving = on_slope # (not `tilted`: a sideways walk on a ramp keeps its swing foot's lift, the ground-height ankle target flattened it)
+		_foot_ik.sink_on_stretch = sinks
+		_slope_recent = SLOPE_RECENT_TIME if on_slope else maxf(_slope_recent - delta, 0.0)
+		_foot_ik.ramp_recent = _slope_recent > 0.0
+	# (on a slope the rate is capped too: walking onto a ramp at 3.2 m/s, the ground speed takes ~0.2 s to fall to the climb pace, and ground_speed / ref
+	# raced the legs at 1.7x on 15 deg, 2.4x on 30 and 2.9x on 45 (the slope clips' ref speed falls with the grade) for that time)
+	var play_rate := minf(rate, SLOPE_CLIP_ENTRY_RATE) if on_slope else PlayerStairClips.clamp_rate(self, target, rate)
 	_play_motion(target,
 			MOVING_LANDING_BLEND_TIME if moving_landing else LOCOMOTION_BLEND_TIME,
 			play_rate)
 
 
+var _sprint_slope := false
+
+
+## A sprint ends on a slope (uphill or downhill, seen ahead or underfoot): the sprint clip has no slope version and ran at full speed, so it is walked there,
+## with the slope pace cap and the slope clips. Latched with the clips' enter / exit grades; stairs keep their own handling.
+func slope_ends_sprint() -> bool:
+	if PlayerStairClips.on_staircase(self):
+		_sprint_slope = false
+		return false
+	var grade := maxf(absf(floor_slope_deg), absf(ahead_slope_deg))
+	_sprint_slope = grade >= (SLOPE_EXIT_DEG if _sprint_slope else SLOPE_ENTER_DEG)
+	return _sprint_slope
+
+
+## The pace a sideways / backward walk along a steep slope may keep (the flat strafe clips have no slope version, so nothing capped them: they ran at 2.7-3 m/s and the trailing foot hung 0.3-0.45 m).
+## The grade along the walk picks the slope clip whose pace limit is used; INF off a slope or when a slope clip already plays (slope_pace_cap).
+func slope_strafe_cap() -> float:
+	if _slope_clip != &"" or _anim_input_smoothed.y < -0.5 or absf(floor_slope_deg) < SLOPE_ENTER_DEG or _strafe_tilt_time < STRAFE_CAP_HOLD or PlayerStairClips.on_staircase(self): # (a forward walk has its slope clips)
+		return INF
+	var clip := PlayerSlopeClips.clip_for(floor_slope_deg, &"")
+	return STRAFE_SLOPE_PACE * PlayerSlopeClips.ref_speed(clip) * PlayerSlopeClips.max_rate(clip) if clip != &"" else INF
+
+
 ## Fastest ground speed the active slope clip may be walked at (INF when none plays).
 func slope_pace_cap() -> float:
-	return PlayerSlopeClips.ref_speed(_slope_clip) * SLOPE_CLIP_MAX_RATE if _slope_clip != &"" else INF
+	return PlayerSlopeClips.ref_speed(_slope_clip) * PlayerSlopeClips.max_rate(_slope_clip) if _slope_clip != &"" else INF
 
 
 ## The uphill / downhill cycle on a slope steeper than SLOPE_ENTER_DEG (until it flattens below SLOPE_EXIT_DEG); the flat walk otherwise.
@@ -1007,6 +1116,11 @@ func set_equipped_item(item: Item) -> void:
 	_equipped_model.position = item.held_position
 	_equipped_model.rotation_degrees = item.held_rotation_degrees
 	_equipped_attachment.add_child(_equipped_model)
+	if item.held_fit == 3:
+		_fit_palm_held_model(item) # (from the hand's own geometry, not the pose: nothing to refit)
+	elif item.held_fit != 0:
+		_held_fit_pending = true # (and refitted when the character next stands idle)
+		_fit_held_model(item)
 
 
 ## Starts a one-shot action that temporarily owns the body animation. An
@@ -1014,6 +1128,92 @@ func set_equipped_item(item: Item) -> void:
 ## gameplay effects to align with the motion without living in this visual
 ## component. Normal locomotion resumes from animation_finished; jumping can
 ## interrupt the action and therefore prevent its pending contact.
+
+
+## Places a held model from the skeleton's pose as it is when called (Item.held_fit 1 firearm, 2 staff; refitted when the character stands idle): the model's grip point goes to the centre of the knuckles, and its axes follow the character's
+## (a firearm: the muzzle forward, up up; a staff: its axis up, leaning a little forward). Computed from the skeleton, it fits any rig whatever its bone axes.
+## Item.held_fit 3 (palm): a handle or shaft the fingers close round. The item's grip line (`held_grip_point` along `grip_axis`) lies across the palm on its surface (the axis along the bend of the fingers, so the
+## fingers wrap it), `grip_down` along the fingers; all from the rest pose's palm frame, so it fits any rig with finger bones.
+func _fit_palm_held_model(item: Item) -> void:
+	var frame := PlayerHandHoldIKModifier.palm_frame_rest(skeleton, self)
+	if frame.is_empty() or item.grip_axis == Vector3.ZERO:
+		return
+	var normal: Vector3 = frame["normal"]
+	var fingers: Vector3 = frame["fingers"]
+	var bend: Vector3 = frame["bend"]
+	if item.grip_tilt_degrees != 0.0: # (the item turned about the palm's normal: the shaft lies diagonally across the palm)
+		var tilt := Basis(normal, deg_to_rad(item.grip_tilt_degrees))
+		bend = tilt * bend
+		fingers = tilt * fingers
+	var model_axis := item.grip_axis.normalized()
+	var model_down := item.grip_down.normalized()
+	var model_basis := Basis(model_axis, model_down, model_axis.cross(model_down))
+	var local_basis := Basis(bend, fingers, bend.cross(fingers)) * model_basis.inverse()
+	var center: Vector3 = (frame["surface"] as Vector3) + normal * (item.grip_radius + 0.0065) + fingers * PlayerHandHoldIKModifier.PALM_SHIFT
+	_equipped_model.basis = local_basis * item.held_scale
+	_equipped_model.position = center - local_basis * (item.held_grip_point * item.held_scale)
+
+
+## Where the held model of `item` sits in the hand bone's frame (scale included), worked out from the item's data alone, without the model being on the hand: what the hands aim a reach at, so that the item is
+## already where the hand holds it when it is taken. Items fitted by hand (`held_fit` 0: the ball, the stone) and by the palm (`held_fit` 3: a handle, a bar); IDENTITY for the others.
+func held_model_in_hand(item: Item) -> Transform3D:
+	if item.held_fit == 0:
+		return Transform3D(Basis.from_euler(item.held_rotation_degrees * (PI / 180.0)).scaled(Vector3.ONE * item.held_scale), item.held_position)
+	if item.held_fit != 3 or item.grip_axis == Vector3.ZERO:
+		return Transform3D.IDENTITY
+	var frame := PlayerHandHoldIKModifier.palm_frame_rest(skeleton, self)
+	if frame.is_empty():
+		return Transform3D.IDENTITY
+	var normal: Vector3 = frame["normal"]
+	var fingers: Vector3 = frame["fingers"]
+	var bend: Vector3 = frame["bend"]
+	if item.grip_tilt_degrees != 0.0:
+		var tilt := Basis(normal, deg_to_rad(item.grip_tilt_degrees))
+		bend = tilt * bend
+		fingers = tilt * fingers
+	var model_axis := item.grip_axis.normalized()
+	var model_down := item.grip_down.normalized()
+	var model_basis := Basis(model_axis, model_down, model_axis.cross(model_down))
+	var local_basis := Basis(bend, fingers, bend.cross(fingers)) * model_basis.inverse()
+	var center: Vector3 = (frame["surface"] as Vector3) + normal * (item.grip_radius + 0.0065) + fingers * PlayerHandHoldIKModifier.PALM_SHIFT
+	return Transform3D(local_basis * item.held_scale, center - local_basis * (item.held_grip_point * item.held_scale))
+
+
+func _fit_held_model(item: Item) -> void:
+	var hand := skeleton.find_bone(_equipped_attachment.bone_name)
+	if hand < 0:
+		return
+	var rest_hand: Transform3D = skeleton.get_bone_global_pose(hand)
+	rest_hand.basis = rest_hand.basis.orthonormalized()
+	var knuckle_sum := Vector3.ZERO
+	var knuckle_count := 0
+	for child in skeleton.get_bone_children(hand):
+		var child_name := skeleton.get_bone_name(child).to_lower()
+		for finger in ["index", "middle", "ring", "pinky"]:
+			if child_name.contains(finger):
+				knuckle_sum += skeleton.get_bone_global_pose(child).origin
+				knuckle_count += 1
+				break
+	var knuckles := rest_hand.origin + rest_hand.basis.y * 0.09 # (no finger bones: a hand length down the bone)
+	if knuckle_count > 0:
+		knuckles = knuckle_sum / float(knuckle_count)
+		knuckles += (knuckles - rest_hand.origin).normalized() * 0.03 # (a little towards the fingers: the handle goes through the curled fingers)
+	var to_skeleton := skeleton.global_transform.basis.orthonormalized().inverse()
+	var forward: Vector3 = (to_skeleton * global_transform.basis.z).normalized() # (the body node faces its +Z: the character's forward)
+	var up: Vector3 = (to_skeleton * Vector3.UP).normalized()
+	var wanted := Basis.IDENTITY
+	if item.held_fit == 2: # staff: the model's Z axis up, tilted 12 degrees forward
+		var axis := (-up * cos(deg_to_rad(12.0)) + forward * sin(deg_to_rad(12.0))).normalized() # (the leather end of the model, +Z, points down: the stick stands in the fist with its long end up)
+		var side := axis.cross(forward).normalized()
+		wanted = Basis(side, axis.cross(side).normalized(), axis)
+	else: # firearm: model -Z forward, +Y up
+		var y_axis := up
+		var z_axis := -forward
+		var x_axis := y_axis.cross(z_axis).normalized()
+		wanted = Basis(x_axis, z_axis.cross(x_axis).normalized(), z_axis)
+	var local_basis := rest_hand.basis.inverse() * wanted
+	_equipped_model.basis = local_basis * item.held_scale
+	_equipped_model.position = rest_hand.affine_inverse() * knuckles - local_basis * (item.held_grip_point * item.held_scale)
 func play_action_animation(animation_name: StringName, speed: float = 1.0,
 		blend_time: float = 0.12, contact_ratio: float = -1.0) -> bool:
 	if _action_animation != &"" or not _lib.has_animation(animation_name):
@@ -1089,6 +1289,41 @@ func get_animation_source_pack(anim_name: StringName) -> StringName:
 	return &""
 
 
+## Makes sure an extra clip of the animation packs (UAL_EXTRA_CLIPS / UAL2_EXTRA_CLIPS: OverhandThrow, Melee_Hook, Walk_Carry...) is in the motion library, retargeted on first use, so
+## play_action_animation() can play it. False when the clip is not one of them.
+func ensure_clip(anim_name: StringName) -> bool:
+	if _lib.has_animation(anim_name):
+		return true
+	var in_ual2 := String(anim_name) in UAL2_EXTRA_CLIPS
+	if not in_ual2 and String(anim_name) not in UAL_EXTRA_CLIPS:
+		return false
+	var retargeted: Animation = _retarget_clip(UAL2_PATH if in_ual2 else UAL_PATH, anim_name, _held_pose)
+	if retargeted == null:
+		return false
+	if anim_name in IN_PLACE_EXTRA_CLIPS:
+		_flatten_hips_travel(retargeted)
+	_lib.add_animation(anim_name, retargeted)
+	return true
+
+
+## Some extra clips carry the body forward (a throw's step and lunge, about 1 m) in the hips track: played on the capsule that is a visual body sliding out of it (through a table, a wall), so the
+## horizontal hips travel is taken out (the height stays): the body throws in place.
+func _flatten_hips_travel(p_anim: Animation) -> void:
+	var hips_name := String(resolve_bone_name(&"Hips"))
+	for track in p_anim.get_track_count():
+		if p_anim.track_get_type(track) != Animation.TYPE_POSITION_3D:
+			continue
+		var track_path := String(p_anim.track_get_path(track))
+		if not (track_path.ends_with(":" + hips_name) or track_path.ends_with(":root") or track_path.ends_with(":Root")): # (the travel is in the hips or in the root bone, depending on the pack)
+			continue
+		if p_anim.track_get_key_count(track) == 0:
+			continue
+		var start: Vector3 = p_anim.track_get_key_value(track, 0)
+		for key in p_anim.track_get_key_count(track):
+			var value: Vector3 = p_anim.track_get_key_value(track, key)
+			p_anim.track_set_key_value(track, key, Vector3(start.x, value.y, start.z))
+
+
 ## Debug menu only: play a clip once directly, bypassing update_motion.
 ## UAL_EXTRA_CLIPS retarget on demand into their own library to avoid crossfade mutation segfaults.
 func play_debug_anim(anim_name: StringName, blend_time: float = 0.2) -> void:
@@ -1100,3 +1335,20 @@ func play_debug_anim(anim_name: StringName, blend_time: float = 0.2) -> void:
 	anim_player.play("moves/" + anim_name, blend_time)
 	anim_player.speed_scale = 1.0
 	_debug_preview_active = true
+
+
+## Ends a turn-in-place clip at once (a key was pressed, or the player left the ground): the locomotion takes over instead of waiting for it.
+func stop_turn_action() -> void:
+	if _action_animation == &"moves/unarmed_turn_left" or _action_animation == &"moves/unarmed_turn_right":
+		_action_animation = &""
+
+
+## The foot IK is switched off while the roll plays: it plants feet on the ground under a body that is upside down, and the legs flipped 90-175 degrees in one frame
+## (found by tests/manual/locomotion/transition_snap_lab.gd: the clip itself turns 26-31 degrees there). It starts again clean afterwards.
+func _foot_ik_follow_roll(delta: float) -> void:
+	if _foot_ik == null:
+		return
+	var rolling := _action_animation == &"moves/unarmed_roll"
+	_foot_ik_fade = move_toward(_foot_ik_fade, 0.0 if rolling else 1.0, delta / (ROLL_IK_FADE_OUT if rolling else ROLL_IK_FADE_IN))
+	# the skeleton blends the modifier's result with its input pose by `influence`: the foot IK fades out and in with no cliff
+	_foot_ik.influence = _foot_ik_fade

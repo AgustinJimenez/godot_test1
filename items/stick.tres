@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="Item" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://items/item.gd" id="1_item"]
+[ext_resource type="PackedScene" path="res://assets/models/weapons/stick.glb" id="2_model"]
+[ext_resource type="Resource" path="res://items/stats/stick_stats.tres" id="3_stats"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"stick"
+display_name = "Hardwood Stick"
+description = "A leather-wrapped hardwood staff with iron caps. Heavy enough to hurt, long enough to keep them at a distance."
+kind = 3
+max_stack = 1
+world_scene = ExtResource("2_model")
+world_rotation_degrees = Vector3(0, 35, 0)
+world_offset = Vector3(0, 0.035, 0)
+held_bone = &"RightHand"
+held_scale = 1.0
+held_position = Vector3(0, 0.2, -0.07)
+held_rotation_degrees = Vector3(90, 0, 0)
+held_fit = 2
+held_grip_point = Vector3(0, 0, 0.28)
+melee_damage = 24.0
+melee_range = 1.6
+weapon_stats = ExtResource("3_stats")

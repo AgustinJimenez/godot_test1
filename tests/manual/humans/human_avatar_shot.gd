@@ -111,13 +111,16 @@ func _apply_walk() -> void:
 		return
 	if _walk and _ual != "":
 		var player_constants: Dictionary = (load("res://actors/player/player_body.gd") as GDScript).get_script_constant_map()   # (loaded here, not named: the player script needs the game's autoloads to compile)
-		var ual_root: Node = (load(player_constants["UAL_PATH"]) as PackedScene).instantiate()
+		var ual_root: Node = (load(_ual if _ual.begins_with("res://") else player_constants["UAL_PATH"]) as PackedScene).instantiate()   # (--ual=res://...scn: a scene made by tools/uasset_anim)
 		var ual_player := ual_root.find_child("AnimationPlayer", true, false) as AnimationPlayer
 		var ual_skeleton := ual_root.find_child("Skeleton3D", true, false) as Skeleton3D
 		var ual_source: Animation = null
 		for library_name: StringName in ual_player.get_animation_library_list():
-			if ual_player.get_animation_library(library_name).has_animation(StringName(_ual)):
-				ual_source = ual_player.get_animation_library(library_name).get_animation(StringName(_ual))
+			var library := ual_player.get_animation_library(library_name)
+			if _ual.begins_with("res://") and library.get_animation_list().size() > 0:
+				ual_source = library.get_animation(library.get_animation_list()[0])
+			elif library.has_animation(StringName(_ual)):
+				ual_source = library.get_animation(StringName(_ual))
 		var ual_map := {}
 		for bone_index: int in skeleton.get_bone_count():
 			var bone_name := skeleton.get_bone_name(bone_index)
@@ -128,6 +131,14 @@ func _apply_walk() -> void:
 		print("HUMAN_AVATAR_SHOT ual ", _ual, " length ", _anim.length, " tracks ", _anim.get_track_count())
 		ual_root.free()
 		_pose(_anim, skeleton, walk_time)
+		for bone_name: String in ["mixamorig_Hips", "mixamorig_Spine2", "mixamorig_Head"]:
+			var global_basis: Basis = skeleton.get_bone_global_pose(skeleton.find_bone(bone_name)).basis
+			print("HUMAN_AVATAR_SHOT ", bone_name, " yaw/pitch/roll deg ", (global_basis.get_euler(EULER_ORDER_YXZ) * 180.0 / PI).snapped(Vector3.ONE * 0.1))
+		for pair: Array in [["mixamorig_LeftUpLeg", "mixamorig_RightUpLeg", "pelvis"], ["mixamorig_LeftArm", "mixamorig_RightArm", "shoulders"], ["mixamorig_LeftFoot", "mixamorig_RightFoot", "feet"]]:
+			var left: Vector3 = skeleton.get_bone_global_pose(skeleton.find_bone(pair[0])).origin
+			var right: Vector3 = skeleton.get_bone_global_pose(skeleton.find_bone(pair[1])).origin
+			var line := left - right
+			print("HUMAN_AVATAR_SHOT facing ", pair[2], " turned ", snappedf(rad_to_deg(atan2(line.z, -line.x)), 0.1), " deg from straight ahead")
 		return
 	if _walk:
 		# the Mixamo walk the way the game retargets it (HumanoidRetargeter + the avatar's own bone names), the pose at --time= set straight on the skeleton

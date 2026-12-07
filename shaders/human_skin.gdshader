@@ -44,6 +44,10 @@ uniform float age : hint_range(0.0, 1.0) = 0.25;           // wrinkles: crow's f
 uniform float freckles : hint_range(0.0, 1.0) = 0.0;       // freckles (nose and cheeks most) and a few moles
 uniform float spots : hint_range(0.0, 1.0) = 0.35;         // small brown spots and tiny moles anywhere (most skin has some)
 uniform float fuzz : hint_range(0.0, 1.0) = 0.35;          // peach fuzz: the fine hair's soft sheen where the skin turns away (Godot's rim light)
+uniform float decay : hint_range(0.0, 1.0) = 0.0;           // the undead: grey-green pallor, bruises, dead patches, sunken dark eyes (0 = a living person)
+uniform vec3 decay_tint : source_color = vec3(0.47, 0.55, 0.40);
+uniform float gore : hint_range(0.0, 1.0) = 0.0;            // dried and wet blood: streaks and splashes on the skin
+uniform float decay_seed = 0.0;                             // a different pattern for every body
 // makeup (the face zones above): lipstick on the lips, blush on the cheeks, eyeshadow on the upper lids, a dark line along the upper lash line
 uniform vec3 lipstick_color : source_color = vec3(0.6, 0.08, 0.12);
 uniform float lipstick : hint_range(0.0, 1.0) = 0.0;
@@ -468,6 +472,21 @@ void fragment() {
 		base = mix(base, vec3(0.0, 0.6, 1.0), vein_line);
 		base = mix(base, vec3(1.0, 1.0, 0.0), palm_zone);
 		base = mix(base, vec3(1.0, 0.5, 0.0), armpit_zone);
+	}
+	if (decay > 0.0 || gore > 0.0) {
+		vec2 dq = vec2(local_pos.x * 6.0 + local_pos.z * 5.0, local_pos.y * 6.0) + vec2(decay_seed * 7.3, decay_seed * 3.1);
+		float lum = dot(base, vec3(0.3, 0.59, 0.11));
+		float n_bruise = value_noise(dq) * 0.6 + value_noise(dq * 2.7 + 11.0) * 0.4;
+		float n_dead = value_noise(dq * 1.6 + 31.0) * 0.55 + value_noise(dq * 5.3 + 47.0) * 0.45;
+		float n_blood = value_noise(vec2(dq.x * 1.8, dq.y * 0.35) + 71.0) * 0.6 + value_noise(dq * 4.1 + 83.0) * 0.4;
+		vec3 pallid = vec3(lum) * decay_tint * 1.95;
+		base = mix(base, pallid, decay * 0.72);
+		base = mix(base, vec3(0.27, 0.15, 0.24), smoothstep(0.52, 0.76, n_bruise) * decay * 0.65);                  // bruises
+		base = mix(base, vec3(0.13, 0.15, 0.08), smoothstep(0.66, 0.82, n_dead) * decay * 0.8);                      // dead, rotted patches
+		base *= 1.0 - 0.45 * decay * eye_zone;                                                                        // sunken, dark eyes
+		float splash = smoothstep(0.60, 0.70, n_blood) * gore;
+		base = mix(base, vec3(0.24, 0.025, 0.02), splash);                                                           // blood
+		rough = clamp(mix(rough, 0.82, decay * 0.55) - 0.25 * splash, 0.0, 1.0);                                      // dry dead skin, wet blood
 	}
 	ALBEDO = mix(base, scalp_color, scalp_here);
 	if (skin_debug == 2) {

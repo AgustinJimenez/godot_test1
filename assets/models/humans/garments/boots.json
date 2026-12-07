@@ -1,0 +1,50 @@
+{
+	"name": "boots",
+	"layer": 0,
+	"shape": "shell",
+	"covers": [
+		"foot"
+	],
+	"top": {
+		"at": "ankle",
+		"shin": 0.66
+	},
+	"ease": {
+		"torso": 0.0,
+		"limb": 0.004,
+		"flare_torso": 0.0,
+		"flare_limb": 0.0
+	},
+	"openings": {
+		"cuffs": "open"
+	},
+	"material": "shoe_leather",
+	"shoe": {
+		"sole": 0.006,
+		"toe_point": 0.02,
+		"toe_shape": "round",
+		"opening_below_ankle": 0.03,
+		"throat": 0.55,
+		"tongue": 0.0,
+		"lace": 0.0024,
+		"welt": 0.005,
+		"outsole": 0.008,
+		"heel": 0.012,
+		"cords": {
+			"rings": 1,
+			"radius": 0.0026,
+			"below_top": [
+				0.02
+			]
+		},
+		"shaft": {
+			"gap": 0.006,
+			"wall": 0.004,
+			"lace": {
+				"rows": 5,
+				"spread": 0.3,
+				"radius": 0.0022
+			}
+		}
+	}
+}

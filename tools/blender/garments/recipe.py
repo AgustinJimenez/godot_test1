@@ -51,6 +51,13 @@ class Recipe:
 	shoe: dict = None
 	crotch_drop: float = None    # metres: the crotch seam's lowest line below the body's crotch (garments covering the thighs; None: the builder's
 	sleeve_taper: float = None   # share of the upper arm's room left at the wrist (sleeves; None: the builder's default; 1: a straight tube)
+	smooth_passes: int = None    # the fit's smoothing pairs (None: the builder's 40; more blurs the body's contours: a loose, blousy garment)
+	patches: list = None         # [{"side": "l"|"r", "width": m, "height": m, "below": m}]: leather patches on the front of a leg, centred this far below the knee joint
+	skirt: dict = None           # {"length": m, "flare": m}: the hem continued down as a tube round the hips and thighs (a tunic to mid-thigh), flaring out
+	lacing: dict = None          # {"strands": n, "radius": m, "tails": m}: a lace crossing the V of a neckline, tied at its bottom, held to the body
+	pouch: dict = None           # {"side": "l"|"r", "width", "height", "depth": m, "buckle": bool}: a pouch hung from a belt (a waist band), held to the body
+	accessories: dict = None     # {"hood": {thick, width, drop}, "strap": {shoulder, width, hip_x, end_above_hem}}: a hood worn down and a bag strap, held to the body
+	slits: dict = None           # {"height": m, "width": m}: a vertical slit up each side of the torso's hem (a tunic's)
 	overrides: dict = field(default_factory=dict)
 
 
@@ -66,7 +73,7 @@ class RecipeError(ValueError):
 
 
 _REQUIRED = ("name", "layer", "shape", "covers", "top", "ease", "openings", "material")
-_OPTIONAL = ("neckline", "bottom", "sleeve_end", "leg_end", "belt", "overrides", "shoe", "crotch_drop", "sleeve_taper")
+_OPTIONAL = ("neckline", "bottom", "sleeve_end", "leg_end", "belt", "overrides", "shoe", "crotch_drop", "sleeve_taper", "smooth_passes", "slits", "pouch", "lacing", "skirt", "patches", "accessories")
 _EASE_KEYS = ("torso", "limb", "flare_torso", "flare_limb")
 
 
@@ -156,7 +163,7 @@ def load_recipe(path):
 			_keys(path, "overrides.freedom", data["overrides"]["freedom"], REGIONS)
 	if "shoe" in data:
 		_keys(path, "shoe", data["shoe"], ("sole", "toe_point", "toe_shape", "cords", "opening_below_ankle", "throat", "lace", "welt", "outsole",
-				"heel", "tongue"), ("sole", "toe_point"))
+				"heel", "tongue", "shaft"), ("sole", "toe_point"))
 		if data["shoe"].get("toe_shape", "pointed") not in ("pointed", "almond", "round", "square"):
 			_fail(path, "field 'shoe': 'toe_shape' can be pointed, almond, round or square")
 		for key in ("sole", "toe_point"):
@@ -174,6 +181,47 @@ def load_recipe(path):
 			_fail(path, "field 'sleeve_taper' needs a garment covering the forearms")
 		if not (_number(data["sleeve_taper"]) and 0.0 < data["sleeve_taper"] <= 1.0):
 			_fail(path, "field 'sleeve_taper' must be a share, above 0 and at most 1")
+	if "smooth_passes" in data and not (isinstance(data["smooth_passes"], int) and not isinstance(data["smooth_passes"], bool) and data["smooth_passes"] >= 1):
+		_fail(path, "field 'smooth_passes' must be a whole number, 1 or more")
+	if "slits" in data:
+		_keys(path, "slits", data["slits"], ("height", "width"), ("height", "width"))
+		if "bottom" not in data:
+			_fail(path, "field 'slits' needs a garment with a hem ('bottom')")
+		for key in ("height", "width"):
+			if not (_number(data["slits"][key]) and data["slits"][key] > 0.0):
+				_fail(path, "field 'slits': '%s' must be a number of metres above 0" % key)
+	if "patches" in data:
+		for patch in data["patches"]:
+			_keys(path, "patches[]", patch, ("side", "width", "height", "below"), ("side", "width", "height"))
+			if patch["side"] not in ("l", "r"):
+				_fail(path, "field 'patches': 'side' can be l or r")
+			if "thigh" not in data["covers"] and "shin" not in data["covers"]:
+				_fail(path, "field 'patches' needs a garment covering the legs")
+	if "skirt" in data:
+		_keys(path, "skirt", data["skirt"], ("length", "flare", "steps"), ("length", "flare"))
+		if "bottom" not in data or "slits" in data:
+			_fail(path, "field 'skirt' needs a 'bottom' and cannot be combined with 'slits'")
+		for key in ("length", "flare"):
+			if not (_number(data["skirt"][key]) and data["skirt"][key] >= 0.0):
+				_fail(path, "field 'skirt': '%s' must be a number of metres, 0 or more" % key)
+	if "lacing" in data:
+		_keys(path, "lacing", data["lacing"], ("strands", "radius", "tails"), ("strands", "radius", "tails"))
+		if data.get("top", {}).get("at") != "neck" or data.get("neckline", {}).get("v_depth", 0.0) < 0.06:
+			_fail(path, "field 'lacing' is for a neck top with a V at least 6 cm deep (neckline 'v_depth')")
+		if not (isinstance(data["lacing"]["strands"], int) and data["lacing"]["strands"] >= 1):
+			_fail(path, "field 'lacing': 'strands' must be a whole number, 1 or more")
+		for key in ("radius", "tails"):
+			if not (_number(data["lacing"][key]) and data["lacing"][key] > 0.0):
+				_fail(path, "field 'lacing': '%s' must be a number of metres above 0" % key)
+	if "pouch" in data:
+		_keys(path, "pouch", data["pouch"], ("side", "width", "height", "depth", "buckle", "tail", "out", "dagger", "forward", "dagger_forward"), ("side", "width", "height", "depth"))
+		if data["pouch"]["side"] not in ("l", "r"):
+			_fail(path, "field 'pouch': 'side' can be l or r")
+		for key in ("width", "height", "depth"):
+			if not (_number(data["pouch"][key]) and data["pouch"][key] > 0.0):
+				_fail(path, "field 'pouch': '%s' must be a number of metres above 0" % key)
+		if data.get("top", {}).get("at") != "waist":
+			_fail(path, "field 'pouch' is for a waist band (top 'waist')")
 	if "belt" in data and not isinstance(data["belt"], bool):
 		_fail(path, "field 'belt' must be true or false")
 	return Recipe(**data)

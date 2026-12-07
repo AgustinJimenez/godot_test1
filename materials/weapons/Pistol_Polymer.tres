@@ -1,0 +1,16 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/weapon_spom.gdshader" id="1_shader"]
+
+[resource]
+resource_name = "Pistol_Polymer"
+shader = ExtResource("1_shader")
+shader_parameter/kind = 2
+shader_parameter/albedo_color = Color(0.025, 0.025, 0.028, 1)
+shader_parameter/deep_color = Color(0.01, 0.01, 0.012, 1)
+shader_parameter/metallic_amount = 0.0
+shader_parameter/roughness_base = 0.72
+shader_parameter/detail_scale = 1800.0
+shader_parameter/relief_depth = 0.0004
+shader_parameter/normal_strength = 0.25
+shader_parameter/specular_amount = 0.15

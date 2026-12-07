@@ -56,6 +56,10 @@ public:
 	FIK_PROP(bool, reach_when_still, true)
 	FIK_PROP(bool, reach_when_moving, true)
 	FIK_PROP(bool, stretch_when_moving, false)
+	FIK_PROP(bool, ramp_recent, false) // a slope clip played a moment ago (the top of a ramp, the flat after it)
+	FIK_PROP(bool, input_held, false) // the player holds a move key: a foot does not rest (the walk starts before the speed does)
+	FIK_PROP(bool, turning, false) // a turn-in-place clip plays: feet rest (are pinned) at once, not after 0.5 s still
+	FIK_PROP(bool, sink_on_stretch, false) // a planted foot out of reach while walking lowers the pelvis by the shortfall (the part of stretch_when_moving that does that, alone)
 	FIK_PROP(bool, plant_fade, true)
 	FIK_PROP(double, reach_clamp_plant_min, 0.85)
 	FIK_PROP(bool, ground_filter, true)

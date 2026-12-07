@@ -321,6 +321,398 @@ def _add_cords(bm, layers, cord_layer, j, recipe):
 					except ValueError:
 						pass
 
+def _add_lacing(bm, layers, cord_layer, edge_index, neck, v_depth, recipe):
+	"""A lace crossing the V of a neckline (strands from one edge to the other, criss-cross, tied at the bottom with two tails): thin prisms with
+	the skin weights and body-shape moves of the nearest cloth point, marked 3 in `cord_layer` (the mask pass holds them to the body)."""
+	spec = recipe.lacing
+	deform = bm.verts.layers.deform.active
+	bm.verts.ensure_lookup_table()
+	edge = [bm.verts[i] for i in edge_index if bm.verts[i].co.y < neck.y - 0.01 and neck.z - v_depth - 0.01 < bm.verts[i].co.z < neck.z - 0.03 and abs(bm.verts[i].co.x - neck.x) < 0.1]   # (the V's two edges, at the front)
+	left = sorted((v for v in edge if v.co.x > 0.004), key=lambda v: v.co.z)
+	right = sorted((v for v in edge if v.co.x < -0.004), key=lambda v: v.co.z)
+	base = left if len(left) >= len(right) else right   # (the V's cut edge is sampled on one side only: the other one is its mirror)
+	if len(base) < 2:
+		return
+	bottom = base[0].co.z + 0.012
+	top = base[-1].co.z - 0.012
+	levels = [bottom + (top - bottom) * k / float(spec["strands"]) for k in range(spec["strands"] + 1)]
+	radius = spec["radius"]
+
+	def edge_point(mirror, z):
+		best = min(base, key=lambda v: abs(v.co.z - z))
+		lo = max((v for v in base if v.co.z <= z), key=lambda v: v.co.z, default=best)
+		hi = min((v for v in base if v.co.z >= z), key=lambda v: v.co.z, default=best)
+		t = 0.0 if hi.co.z - lo.co.z < 1e-6 else (z - lo.co.z) / (hi.co.z - lo.co.z)
+		point = lo.co.lerp(hi.co, t) + (lo.normal.lerp(hi.normal, t)).normalized() * (radius + 0.002)
+		if mirror:
+			point.x = 2.0 * neck.x - point.x
+		return point, best
+
+	def prism(a, b, anchor):
+		axis = (b - a).normalized()
+		ref = Vector((0.0, 0.0, 1.0)) if abs(axis.z) < 0.9 else Vector((1.0, 0.0, 0.0))
+		u = axis.cross(ref).normalized() * radius
+		w_vec = axis.cross(u).normalized() * radius
+		ring_a, ring_b = [], []
+		for k in range(6):
+			ang = 2.0 * math.pi * k / 6.0
+			off = u * math.cos(ang) + w_vec * math.sin(ang)
+			for ring, base in ((ring_a, a), (ring_b, b)):
+				w = bm.verts.new(base + off)
+				for layer in layers:
+					w[layer] = w.co + (anchor[layer] - anchor.co)
+				if deform is not None:
+					for group, value in anchor[deform].items():
+						w[deform][group] = value
+				w[cord_layer] = 4
+				ring.append(w)
+		for k in range(6):
+			bm.faces.new((ring_a[k], ring_b[k], ring_b[(k + 1) % 6], ring_a[(k + 1) % 6]))
+		bm.faces.new(list(reversed(ring_a)))
+		bm.faces.new(ring_b)
+
+	for k in range(len(levels) - 1):   # criss-cross: each level's left point to the next level's right, and the other way
+		pa, anchor_a = edge_point(False, levels[k])
+		pb, anchor_b = edge_point(True, levels[k + 1])
+		prism(pa, pb, anchor_a)
+		pc, anchor_c = edge_point(True, levels[k])
+		pd, anchor_d = edge_point(False, levels[k + 1])
+		prism(pc, pd, anchor_c)
+	# the tie at the bottom: two tails hanging down from the lowest crossing
+	p_left, anchor = edge_point(False, levels[0])
+	p_right, _ = edge_point(True, levels[0])
+	middle = (p_left + p_right) * 0.5
+	for sign in (-1.0, 1.0):
+		end = middle + Vector((sign * 0.012, -0.004, -spec["tails"]))
+		prism(middle, end, anchor)
+
+
+def _add_hood_and_strap(bm, layers, cord_layer, j, body, recipe):
+	"""A hood worn down (a rolled collar round the neckline and a bunched hood behind the neck) and a bag strap crossing the chest from one shoulder to
+	the opposite hip: closed prisms/boxes with the skin weights and body-shape moves of the nearest cloth point, marked 3 in `cord_layer`."""
+	spec = recipe.accessories
+	deform = bm.verts.layers.deform.active
+	bm.verts.ensure_lookup_table()
+	verts = list(bm.verts)
+	neck = j["neck"]
+
+	def anchor_for(point):
+		return min(verts, key=lambda v: (v.co - point).length_squared)
+
+	def solid(corners_a, corners_b, anchor):
+		ring_a, ring_b = [], []
+		for ring, corners in ((ring_a, corners_a), (ring_b, corners_b)):
+			for c in corners:
+				w = bm.verts.new(c)
+				for layer in layers:
+					w[layer] = w.co + (anchor[layer] - anchor.co)
+				if deform is not None:
+					for group, value in anchor[deform].items():
+						w[deform][group] = value
+				w[cord_layer] = 3
+				ring.append(w)
+		n = len(ring_a)
+		made = [bm.faces.new((ring_a[k], ring_b[k], ring_b[(k + 1) % n], ring_a[(k + 1) % n])) for k in range(n)]
+		made.append(bm.faces.new(list(reversed(ring_a))))
+		made.append(bm.faces.new(ring_b))
+		bmesh.ops.recalc_face_normals(bm, faces=made)   # (outward whatever the corners' order)
+		return made
+
+	def ribbon(a, b, width, thick, outward, anchor):
+		axis = (b - a).normalized()
+		wide = axis.cross(outward).normalized() * (width * 0.5)
+		out = outward.normalized() * (thick * 0.5)
+		for_a = [a + wide + out, a - wide + out, a - wide - out, a + wide - out]
+		for_b = [b + wide + out, b - wide + out, b - wide - out, b + wide - out]
+		made = solid(for_a, for_b, anchor)
+
+	def strip(points, width, thick, outward_for, closed=False):
+		"""One continuous band through `points` (a list of (position, anchor cloth point)): rings of four corners joined into a smooth tube-like strip."""
+		rings = []
+		count = len(points)
+		for k in range(count):
+			prev_p = points[(k - 1) % count][0] if (closed or k > 0) else points[k][0]
+			next_p = points[(k + 1) % count][0] if (closed or k < count - 1) else points[k][0]
+			tangent = (next_p - prev_p).normalized()
+			p, anchor = points[k]
+			outward = outward_for(p)
+			wide = tangent.cross(outward).normalized() * (width * 0.5)
+			out = outward.normalized() * (thick * 0.5)
+			ring = []
+			for m in range(8):   # (a rounded section: a soft roll of cloth, not a flat strip)
+				ang = 2.0 * math.pi * m / 8.0
+				w = bm.verts.new(p + wide * math.cos(ang) + out * math.sin(ang))
+				for layer in layers:
+					w[layer] = w.co + (anchor[layer] - anchor.co)
+				if deform is not None:
+					for group, value in anchor[deform].items():
+						w[deform][group] = value
+				w[cord_layer] = 3
+				ring.append(w)
+			rings.append(ring)
+		made = []
+		for k in range(count if closed else count - 1):
+			a, b = rings[k], rings[(k + 1) % count]
+			for m in range(8):
+				made.append(bm.faces.new((a[m], b[m], b[(m + 1) % 8], a[(m + 1) % 8])))
+		if not closed:
+			made.append(bm.faces.new(list(reversed(rings[0]))))
+			made.append(bm.faces.new(rings[-1]))
+		bmesh.ops.recalc_face_normals(bm, faces=made)
+
+	hood = spec.get("hood")
+	if hood:
+		top = max(v.co.z for v in verts)
+		rim = [v for v in verts if v.is_boundary and v.co.z > top - 0.14 and abs(v.co.x - neck.x) < 0.2 and abs(v.co.y - neck.y) < 0.2]   # (the whole neckline's edge, the V at the front too)
+		rim.sort(key=lambda v: math.atan2(v.co.y - neck.y, v.co.x - neck.x))
+		step = max(1, len(rim) // 36)
+		pts = [(v.co + v.normal * (hood["thick"] * 0.5 + 0.008) + Vector((0.0, 0.0, 0.012)), v) for v in rim[::step]]
+		strip([(a, v) for a, v in pts], hood["thick"] * 1.3, hood["thick"], lambda q: q - Vector((neck.x, neck.y, q.z)), closed=True)
+		if hood.get("drape"):   # (the cowl's front falls in a soft second roll over the chest: each front point of the collar dropped onto the cloth below it)
+			front = [(a, v) for a, v in pts if a.y < neck.y - 0.02]
+			low = []
+			for a, v in front:
+				fall = hood["drape"] * min(1.0, (neck.y - a.y) / 0.08)
+				spot = Vector((a.x, a.y - 0.01, a.z - fall))
+				near = min(verts, key=lambda w: (w.co - spot).length_squared)
+				low.append((near.co + near.normal * (hood["thick"] * 0.45 + 0.008), near))
+			low.sort(key=lambda item: item[0].x)
+			if len(low) >= 3:
+				strip(low, hood["thick"] * 0.9, hood["thick"] * 0.9, lambda q: Vector((0.0, -1.0, 0.0)) + Vector((q.x - neck.x, 0.0, 0.0)) * 2.0)
+		back = Vector((neck.x, neck.y + 0.175, top - 0.05))   # the hood's bunched cloth behind the neck, hanging down the back
+		anchor = anchor_for(back)
+		half = hood["width"] * 0.5
+		for sgn in (-1.0, 1.0):
+			a = Vector((neck.x + sgn * half * 0.9, back.y, top - 0.02))
+			b = Vector((neck.x + sgn * half * 0.55, back.y + 0.012, top - hood["drop"]))
+			ribbon(a, b, 0.07, 0.05, Vector((0.0, 1.0, 0.0)), anchor)
+		ribbon(Vector((neck.x, back.y + 0.01, top - 0.015)), Vector((neck.x, back.y + 0.02, top - hood["drop"])), hood["width"] * 0.7, 0.05, Vector((0.0, 1.0, 0.0)), anchor)
+	strap = spec.get("strap")
+	if strap:
+		sign = 1.0 if j["shoulder_" + strap["shoulder"]].x > 0.0 else -1.0
+		shoulder = j["shoulder_" + strap["shoulder"]]
+		top_z = max(v.co.z for v in verts) - 0.005
+		low_z = min(v.co.z for v in verts) + strap["end_above_hem"]
+		samples = []
+		count = 12
+		for k in range(count + 1):
+			t = k / float(count)
+			x = sign * (abs(shoulder.x) * 0.5 * (1.0 - t) - strap["hip_x"] * t)
+			z = top_z + (low_z - top_z) * t
+			near = [v for v in verts if abs(v.co.x - x) < 0.03 and abs(v.co.z - z) < 0.03 and v.co.y < body.hips_axis.y]
+			if not near:
+				continue
+			front = min(near, key=lambda v: v.co.y)
+			samples.append((Vector((x, front.co.y - strap["width"] * 0.04 - 0.004, z)), front))
+		strip(samples, strap["width"], 0.009, lambda q: Vector((0.0, -1.0, 0.0)))
+
+
+def _add_pouch(bm, layers, cord_layer, j, body, recipe):
+	"""A pouch (and a buckle) hung from a belt: closed boxes with the skin weights and body-shape moves of the nearest belt point (so they follow the
+	body rigidly), marked 3 in `cord_layer` (the mask pass holds them to the skin)."""
+	spec = recipe.pouch
+	deform = bm.verts.layers.deform.active
+	sign = 1.0 if j["shoulder_" + spec["side"]].x > 0.0 else -1.0
+	belt_bottom = min(v.co.z for v in bm.verts)
+	belt_top = max(v.co.z for v in bm.verts)
+
+	def add_box(centre, size, anchor_point):
+		near = sorted(bm.verts, key=lambda v: (v.co - anchor_point).length)[:8]
+		anchor = near[0]
+		cube = bmesh.ops.create_cube(bm, size=1.0)["verts"]
+		bmesh.ops.scale(bm, vec=Vector(size), verts=cube)
+		bmesh.ops.translate(bm, vec=Vector(centre), verts=cube)
+		for w in cube:
+			for layer in layers:
+				w[layer] = w.co + sum((v[layer] - v.co for v in near), Vector()) / len(near)   # (the mean of the neighbours' body-shape moves: one point's could differ)
+			if deform is not None:
+				for group, value in anchor[deform].items():
+					w[deform][group] = value
+			w[cord_layer] = 3
+
+	# the belt's outer surface at the hip's side and at the front
+	forward = spec.get("forward", 0.0)   # (hung this far toward the front of the hip)
+	side_pts = [v.co for v in bm.verts if v.co.x * sign > 0.0 and abs(v.co.y - body.hips_axis.y + 0.03 + forward) < 0.02 and v.co.z < belt_top - 0.03]
+	outer_x = max((p.x * sign for p in side_pts), default=0.17)
+	outer_x += spec.get("out", 0.0)   # (hung further out: over a skirt that flares below the belt)
+	centre_y = body.hips_axis.y - 0.03 - forward
+	hang = spec["height"]
+	top_z = belt_bottom + 0.025   # (the pouch's top overlaps the belt)
+	pouch_centre = (sign * (outer_x + spec["depth"] * 0.5 + 0.004), centre_y, top_z - hang * 0.5)
+	add_box(pouch_centre, (spec["depth"], spec["width"], hang), Vector((sign * outer_x, centre_y, belt_bottom + 0.01)))
+	flap_h = hang * 0.4   # the flap over the pouch's top, a little proud
+	add_box((sign * (outer_x + spec["depth"] + 0.0015), centre_y, top_z - flap_h * 0.5), (0.004, spec["width"] * 1.04, flap_h), Vector((sign * outer_x, centre_y, belt_bottom + 0.01)))
+	add_box((sign * (outer_x + spec["depth"] + 0.004), centre_y, top_z - flap_h - 0.002), (0.005, 0.012, 0.02), Vector((sign * outer_x, centre_y, belt_bottom + 0.01)))   # the clasp
+	if spec.get("dagger"):   # (a sheathed dagger on the other hip: the sheath hangs from the belt, then the guard and the grip stand above it)
+		other = -sign
+		dforward = spec.get("dagger_forward", 0.0)
+		pts = [v.co for v in bm.verts if v.co.x * other > 0.0 and abs(v.co.y - body.hips_axis.y + 0.03 + dforward) < 0.02 and v.co.z < belt_top - 0.03]
+		edge_x = max((p.x * other for p in pts), default=0.17) + spec.get("out", 0.0)
+		dagger_y = body.hips_axis.y - 0.03 - dforward
+		anchor_pt = Vector((other * edge_x, dagger_y, belt_bottom + 0.01))
+		length = float(spec["dagger"]) if not isinstance(spec["dagger"], bool) else 0.3
+		sheath_h = length * 0.68
+		cx = other * (edge_x + 0.017)
+		add_box((cx, dagger_y, belt_bottom + 0.03 - sheath_h * 0.5), (0.03, 0.05, sheath_h), anchor_pt)   # the scabbard
+		add_box((cx + other * 0.001, dagger_y, belt_bottom + 0.03 - sheath_h - 0.008), (0.022, 0.032, 0.03), anchor_pt)   # the chape at its tip
+		add_box((cx + other * 0.002, dagger_y, belt_bottom + 0.045), (0.036, 0.085, 0.014), anchor_pt)   # the cross guard
+		add_box((cx + other * 0.002, dagger_y, belt_bottom + 0.1), (0.025, 0.03, 0.095), anchor_pt)   # the grip
+		add_box((cx + other * 0.002, dagger_y, belt_bottom + 0.156), (0.03, 0.036, 0.026), anchor_pt)   # the pommel
+	if spec.get("buckle"):
+		front = [v.co for v in bm.verts if abs(v.co.x) < 0.03 and v.co.y < body.hips_axis.y]
+		front_y = min(p.y for p in front) if front else body.hips_axis.y - 0.12
+		mid_z = (belt_top + belt_bottom) * 0.5
+		add_box((0.0, front_y - 0.006, mid_z), (0.045, 0.008, belt_top - belt_bottom + 0.012), Vector((0.0, front_y, mid_z)))
+		if spec.get("tail"):   # (the belt's loose end: a strap hanging beside the buckle, proud of the belt and the tunic under it)
+			tail = spec["tail"]
+			add_box((-sign * 0.045, front_y - 0.014, belt_top - tail * 0.5 - 0.004), (0.026, 0.005, tail), Vector((-sign * 0.045, front_y, mid_z)))
+
+
+def _add_skirt(bm, layers, j, body, hem_z, recipe, skin, smoothed, normal, dist, lower):
+	"""The hem continued down as a tube (a tunic to mid-thigh): the torso's bottom edge extruded in steps, each ring a little further out from the
+	hips' axis than the one above (the flare). Works on the fitted positions (`smoothed`): the layer pushes after it keep the tube outside the
+	garments below, in every body shape. Each new point has the skin weights and body-shape moves of the ring it came from."""
+	spec = recipe.skirt
+	deform = bm.verts.layers.deform.active
+	steps = spec.get("steps", 8)
+	axis = body.hips_axis
+	edges = [e for e in bm.edges if e.is_boundary and all(skin[v].z < hem_z + 0.12 for v in e.verts)]   # (the cut rises toward the sides: not level)
+	if not edges:
+		return
+	# the seat's cleft: across the back's middle each horizontal slice takes its outer envelope (a skirt hangs straight over the cleft, not into it)
+	slices = {}
+	for v in smoothed:
+		p = smoothed[v]
+		if not v.is_valid or abs(p.x) > 0.07 or p.y - axis.y < 0.03 or not (hem_z - 0.05 < p.z < hem_z + 0.03):
+			continue
+		slices.setdefault(int(math.floor(p.z / 0.01)), []).append(v)
+	for members in slices.values():
+		pts = sorted((smoothed[v].x, smoothed[v].y) for v in members)
+		hull = []
+		for x, y in pts:
+			while len(hull) >= 2 and (hull[-1][0] - hull[-2][0]) * (y - hull[-2][1]) - (hull[-1][1] - hull[-2][1]) * (x - hull[-2][0]) >= 0.0:
+				hull.pop()
+			hull.append((x, y))
+		for v in members:
+			x, y = smoothed[v].x, smoothed[v].y
+			for k in range(len(hull) - 1):
+				if hull[k][0] <= x <= hull[k + 1][0] and hull[k + 1][0] > hull[k][0]:
+					env = hull[k][1] + (hull[k + 1][1] - hull[k][1]) * (x - hull[k][0]) / (hull[k + 1][0] - hull[k][0])
+					if env > y:
+						smoothed[v].y = env
+					break
+	before_all = set(smoothed)
+	hem_ring = {v for e in edges for v in e.verts}   # (the torso's own hem points: they are pushed clear of the layers below too)
+	for _pass in range(4):   # (a pinch in the hem loop, one point where it touches itself: the small loop it closes (a notch over the seat's cleft) is filled, or
+		# the extrusion would hang a slit from it)
+		edge_set = set(edges)
+		pinch = sorted((v for v in {v for e in edges for v in e.verts} if len([o for o in v.link_edges if o in edge_set]) > 2), key=lambda v: v.index)
+		if not pinch:
+			break
+		v0 = pinch[0]
+
+		def walk(first):
+			path, cur, prev = [first], first.other_vert(v0), first
+			while cur != v0 and len(path) < 500:
+				nxt = [o for o in cur.link_edges if o in edge_set and o != prev]
+				if not nxt:
+					break
+				prev = nxt[0]
+				path.append(prev)
+				cur = prev.other_vert(cur)
+			return path
+		at_pinch = [o for o in v0.link_edges if o in edge_set]
+		first = walk(at_pinch[0])
+		second = walk(next(o for o in at_pinch if o not in first))
+		small = first if len(first) <= len(second) else second
+		if len(small) == 3:   # (a triangular hole: one face)
+			corners = sorted({v for e in small for v in e.verts}, key=lambda v: v.index)
+			try:
+				filled = [bm.faces.new(corners)]
+			except ValueError:
+				filled = []
+		else:
+			filled = bmesh.ops.triangle_fill(bm, edges=small, use_beauty=True)["geom"]
+		for f in [g for g in filled if isinstance(g, bmesh.types.BMFace)]:
+			c = f.calc_center_median()
+			f.normal_update()
+			if f.normal.dot(Vector((c.x - axis.x, c.y - axis.y, 0.0))) < 0.0:
+				f.normal_flip()
+		bm.verts.ensure_lookup_table()
+		edges = [e for e in bm.edges if e.is_boundary and all(skin[v].z < hem_z + 0.12 for v in e.verts)]
+	hem_ring = {v for e in edges for v in e.verts}   # (the torso's own hem points, after the pinch fix)
+	_front = set(hem_ring)
+	hem_near = set(hem_ring)
+	for _r in range(2):
+		_front = {e.other_vert(v) for v in _front for e in v.link_edges if e.other_vert(v) not in hem_near}
+		hem_near |= _front
+	target = hem_z - spec["length"]   # (every ring ends at the same height: a level bottom edge)
+	for k in range(steps):
+		before = sorted({v for e in edges for v in e.verts}, key=lambda v: v.index)   # (by index: ties between copies at one position must break the same way every run)
+		result = bmesh.ops.extrude_edge_only(bm, edges=edges)
+		new_verts = [g for g in result["geom"] if isinstance(g, bmesh.types.BMVert)]
+		new_edges = [g for g in result["geom"] if isinstance(g, bmesh.types.BMEdge)]
+		new_faces = [g for g in result["geom"] if isinstance(g, bmesh.types.BMFace)]
+		sources = {}
+		for w in new_verts:   # (the copy sits where its source was: matched by position)
+			sources[w] = min(before, key=lambda v: (v.co - w.co).length_squared)
+		for w, src in sources.items():
+			radial = Vector((smoothed[src].x - axis.x, smoothed[src].y - axis.y, 0.0))
+			radial = radial.normalized() if radial.length > 1e-6 else Vector()
+			drop = max(skin[src].z - target, 0.0) / (steps - k)
+			skin[w] = skin[src] + Vector((0.0, 0.0, -drop))
+			normal[w] = normal[src].copy()
+			dist[w] = 1.0
+			smoothed[w] = smoothed[src] + radial * (spec["flare"] / steps) + Vector((0.0, 0.0, -drop))
+			w.co = skin[w]
+			for layer in layers:
+				w[layer] = w.co + (src[layer] - src.co) * (1.0 if k < 2 else max(0.0, 1.0 - (k - 1) / float(steps - 2)))   # (the hem's body-shape moves fade out down the tube: the legs move differently; the layer pushes place it)
+			if deform is not None:
+				for group, value in src[deform].items():
+					w[deform][group] = value
+		for f in new_faces:   # (facing out: away from the hips' axis)
+			c = sum((smoothed[v] for v in f.verts), Vector()) / len(f.verts)
+			radial = Vector((c.x - axis.x, c.y - axis.y, 0.0))
+			f.normal_update()
+			if f.normal.dot(radial) < 0.0:
+				f.normal_flip()
+		edges = [e for e in new_edges if e.is_boundary]
+	bmesh.ops.remove_doubles(bm, verts=[v for v in bm.verts if v not in before_all], dist=1e-5)   # (the extrusion copied a doubled hem point twice: a crack down the tube)
+	# a small hole left in the tube where the pinch was (a slit a few cm long): filled
+	small = [e for e in bm.edges if e.is_boundary and all(v in skin and skin[v].z < hem_z + 0.12 for v in e.verts)]
+	if small:
+		filled = bmesh.ops.holes_fill(bm, edges=small, sides=12)["faces"]
+		for f in filled:
+			c = sum((smoothed[v] for v in f.verts), Vector()) / len(f.verts)
+			f.normal_update()
+			if f.normal.dot(Vector((c.x - axis.x, c.y - axis.y, 0.0))) < 0.0:
+				f.normal_flip()
+	# the tube smoothed (Taubin: no shrinking; the seat's cleft and the legs' gap left creases in it), then pushed straight out of the layers below,
+	# a few rounds of each: it ends smooth and clear of them
+	made = [v for v in smoothed if v not in before_all and v.is_valid]
+	soft = list(made) + [v for v in before_all if v.is_valid and skin[v].z < hem_z + 0.03 and v in hem_near]   # (the torso's own points just above the hem too: the crease at the seat)
+	clearance = LAYER_CLEARANCE + 0.012
+	for _round in range(4):
+		for step in range(16):
+			weight = 0.5 if step % 2 == 0 else -0.53
+			nxt = {}
+			for v in soft:
+				ring = [e.other_vert(v) for e in v.link_edges]
+				nxt[v] = smoothed[v].lerp(sum((smoothed[o] for o in ring), Vector()) / len(ring), weight)
+			smoothed.update(nxt)
+		for _, surfaces in lower:
+			tree = surfaces[None][0]
+			for v in soft:
+				loc, nrm, _, d = tree.find_nearest(smoothed[v])
+				if loc is None or d > 0.1:
+					continue
+				outside = (smoothed[v] - loc).dot(nrm)
+				if outside < clearance:
+					smoothed[v] = smoothed[v] + nrm * (clearance - outside)
+	bm.verts.ensure_lookup_table()
+	bm.verts.index_update()
+
+
 def build_garment(body_path, out_path, body, recipe, lower):
 	"""Fit `recipe` to the body in `body_path` and write `out_path`. `lower`: [(recipe, tree, top)] for the finished lower layers of the outfit."""
 	j = body.joints
@@ -444,6 +836,8 @@ def build_garment(body_path, out_path, body, recipe, lower):
 				return False   # (outside an armhole)
 		if hem_z is not None and p.z < hem_z - 1e-4:
 			return False
+		if recipe.slits and p.z < hem_z + recipe.slits["height"] and abs(p.x) > 0.07 and abs(p.y - body.hips_axis.y) < recipe.slits["width"] * 0.5:
+			return False   # (a slit up each side: the strip of the body's side is left out)
 		if waist_z is not None and p.z > waist_z + 1e-4:
 			return False
 		if top_at == "neck":
@@ -560,7 +954,7 @@ def build_garment(body_path, out_path, body, recipe, lower):
 	smoothed = {v: skin[v] + place_dir(v) * offset[v] for v in bm.verts}
 
 	# 4. smoothing (Taubin: lambda 0.5, mu -0.53), never closer to the skin than 0.15 of the offset, nor inside a lower layer's floor
-	for step in range(SMOOTH_PASSES):
+	for step in range(recipe.smooth_passes or SMOOTH_PASSES):
 		weight = 0.5 if step % 2 == 0 else -0.53
 		nxt = {}
 		for v in bm.verts:
@@ -733,9 +1127,28 @@ def build_garment(body_path, out_path, body, recipe, lower):
 					avg = sum((smoothed[o] for o in ring), Vector()) / len(ring)
 					nxt[v] = Vector((avg.x, smoothed[v].y, avg.z))
 				smoothed.update(nxt)
-	for _, surfaces in lower:   # (the bridging moved points: outside the layers below again)
-		tree, lower_top = surfaces[None]
-		smoothed = _push_outside(bm, smoothed, tree, lower_top, dist)
+	if recipe.skirt:
+		_add_skirt(bm, layers, j, body, hem_z, recipe, skin, smoothed, normal, dist, lower)
+	if recipe.skirt:   # (the skirt step moved points after the unfold above: triangles facing into the body are relaxed again, before the pushes)
+		for _ in range(60):
+			folded = set()
+			for f in bm.faces:
+				vs = f.verts
+				n_face = (smoothed[vs[1]] - smoothed[vs[0]]).cross(smoothed[vs[2]] - smoothed[vs[0]])
+				n_skin = sum((normal[v] for v in vs), Vector())
+				if n_face.length < 1e-12 or n_face.normalized().dot(n_skin.normalized()) < 0.0:
+					folded.update(v for v in vs if dist[v] > 1e-6 and smoothed[v].y < body.hips_axis.y - 0.02)   # (the front only: relaxing the back left a flap)
+			if not folded:
+				break
+			relaxed = {}
+			for v in folded:
+				ring = [e.other_vert(v) for e in v.link_edges]
+				relaxed[v] = sum((smoothed[o] for o in ring), Vector()) / len(ring)
+			smoothed.update(relaxed)
+	for _repeat in range(30 if (recipe.skirt or any(getattr(r, 'skirt', None) for r, _ in lower)) else 1):   # (a skirt over the seat's bridged cleft needs more rounds than a hem above it)
+		for _, surfaces in lower:   # (the bridging moved points: outside the layers below again)
+			tree, lower_top = surfaces[None]
+			smoothed = _push_outside(bm, smoothed, tree, lower_top, dist)
 	for v in bm.verts:
 		move = smoothed[v] - skin[v]
 		v.co = smoothed[v]
@@ -759,7 +1172,9 @@ def build_garment(body_path, out_path, body, recipe, lower):
 				continue
 			tree, lower_top = surfaces[shape]
 			k = SHAPE_STRENGTH[shape]
-			pos = _push_outside(bm, {v: v.co + (v[layer] - v.co) * k for v in bm.verts}, tree, lower_top, dist)   # (at the slider's strongest)
+			pos = {v: v.co + (v[layer] - v.co) * k for v in bm.verts}   # (at the slider's strongest)
+			for _repeat in range(30 if (recipe.skirt or any(getattr(r, 'skirt', None) for r, _ in lower)) else 1):
+				pos = _push_outside(bm, pos, tree, lower_top, dist)
 			for v in bm.verts:
 				v[layer] = v.co + (pos[v] - v.co) / k
 	if recipe.shoe:
@@ -770,7 +1185,9 @@ def build_garment(body_path, out_path, body, recipe, lower):
 	rim = material.rim_depth
 	boundary_edges = [] if recipe.shoe else [e for e in bm.edges if e.is_boundary]
 	inner = {}
+	edge_index = set()   # (the opening's own points, by index: the dict's keys go stale as the mesh grows)
 	for e in boundary_edges:
+		edge_index.update(v.index for v in e.verts)
 		for v in e.verts:
 			if v in inner:
 				continue
@@ -811,6 +1228,12 @@ def build_garment(body_path, out_path, body, recipe, lower):
 			pass
 	bm.normal_update()
 	cord_layer = bm.verts.layers.int.get("cord") or bm.verts.layers.int.new("cord")   # (footwear makes its own: its lace)
+	if recipe.pouch:
+		_add_pouch(bm, layers, cord_layer, j, body, recipe)
+	if recipe.accessories:
+		_add_hood_and_strap(bm, layers, cord_layer, j, body, recipe)
+	if recipe.lacing:
+		_add_lacing(bm, layers, cord_layer, edge_index, neck, v_depth, recipe)
 	if recipe.shoe and recipe.shoe.get("cords"):
 		_add_cords(bm, layers, cord_layer, j, recipe)
 	bm.normal_update()
@@ -847,6 +1270,12 @@ def build_garment(body_path, out_path, body, recipe, lower):
 				hem_or_groove = 0.0
 			attribute.data[v.index].color = (sole, hem_or_groove, 1.0 if is_cord else (0.5 if is_lace else 0.0), 1.0)
 			continue
+		if cords is not None and v[cords] == 3:   # (a pouch or a buckle: held to the body)
+			attribute.data[v.index].color = (0.0, 0.0, 0.0, 1.0)
+			continue
+		if cords is not None and v[cords] == 4:   # (a lace: held to the body, drawn as leather: R)
+			attribute.data[v.index].color = (1.0, 0.0, 0.0, 1.0)
+			continue
 		p = v.co
 		part = part_of(p)
 		edge_distance = dist2[v]
@@ -854,6 +1283,11 @@ def build_garment(body_path, out_path, body, recipe, lower):
 		belt = 0.0
 		if recipe.belt and waist_z is not None and p.z > waist_z - BELT_WIDTH:
 			belt, near_hem = 1.0, 0.0
+		for patch in (recipe.patches or []):   # (a patch of leather on the front of a leg: R, as the belt's, with a soft ramp the shader cuts at 0.5)
+			c = j["knee_" + patch["side"]]
+			dx, dz = abs(p.x - c.x) / (patch["width"] * 0.5), abs(p.z - (c.z + patch.get("below", 0.0) * -1.0)) / (patch["height"] * 0.5)
+			if part[0] == "leg" and p.y < c.y - 0.02:
+				belt = max(belt, min(max((1.0 - max(dx, dz)) * 8.0, 0.0), 1.0))
 		inside = 1.0
 		if part[0] == "torso" and arms and any((p - a).length < ARMPIT_NO_INSIDE for a in armpits):
 			inside = 0.0

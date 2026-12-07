@@ -1,7 +1,144 @@
 {
-	"linen": {"simulated": true, "freedom_scale": 1.0, "stiffness": 0.9, "bend_stiffness": 0.6, "rim_depth": 0.003, "look": {}},
-	"wool": {"simulated": true, "freedom_scale": 1.0, "stiffness": 0.9, "bend_stiffness": 0.6, "rim_depth": 0.003, "look": {"threads_per_metre": 600.0, "roughness_base": 0.93, "sheen": 0.35}},
-	"leather": {"simulated": true, "freedom_scale": 0.12, "stiffness": 0.95, "bend_stiffness": 0.9, "rim_depth": 0.005, "bridge": 80, "shader": "res://shaders/human_leather.gdshader", "look": {"creases": 0.35, "wear": 0.3}},
-	"mail": {"simulated": true, "freedom_scale": 0.3, "stiffness": 0.85, "bend_stiffness": 0.2, "rim_depth": 0.003, "shader": "res://shaders/human_mail.gdshader", "look": {}},
-	"shoe_leather": {"simulated": false, "freedom_scale": 0.0, "stiffness": 1.0, "bend_stiffness": 1.0, "rim_depth": 0.004, "shader": "res://shaders/human_leather.gdshader", "look": {"footwear": 1.0}}
+	"linen": {
+		"simulated": true,
+		"freedom_scale": 1.0,
+		"stiffness": 0.9,
+		"bend_stiffness": 0.6,
+		"rim_depth": 0.003,
+		"look": {}
+	},
+	"wool": {
+		"simulated": true,
+		"freedom_scale": 1.0,
+		"stiffness": 0.9,
+		"bend_stiffness": 0.6,
+		"rim_depth": 0.003,
+		"look": {
+			"threads_per_metre": 600.0,
+			"roughness_base": 0.93,
+			"sheen": 0.35
+		}
+	},
+	"leather": {
+		"simulated": true,
+		"freedom_scale": 0.12,
+		"stiffness": 0.95,
+		"bend_stiffness": 0.9,
+		"rim_depth": 0.005,
+		"bridge": 80,
+		"shader": "res://shaders/human_leather.gdshader",
+		"look": {
+			"creases": 0.35,
+			"wear": 0.3
+		}
+	},
+	"mail": {
+		"simulated": true,
+		"freedom_scale": 0.3,
+		"stiffness": 0.85,
+		"bend_stiffness": 0.2,
+		"rim_depth": 0.003,
+		"shader": "res://shaders/human_mail.gdshader",
+		"look": {}
+	},
+	"shoe_leather": {
+		"simulated": false,
+		"freedom_scale": 0.0,
+		"stiffness": 1.0,
+		"bend_stiffness": 1.0,
+		"rim_depth": 0.004,
+		"shader": "res://shaders/human_leather.gdshader",
+		"look": {
+			"footwear": 1.0
+		}
+	},
+	"burlap": {
+		"simulated": true,
+		"freedom_scale": 1.0,
+		"stiffness": 0.9,
+		"bend_stiffness": 0.6,
+		"rim_depth": 0.003,
+		"look": {
+			"threads_per_metre": 190.0,
+			"weave_depth": 0.8,
+			"thread_height": 0.0016,
+			"yarn_mix": 0.7,
+			"gap_shade": 0.3,
+			"thread_width": 0.62,
+			"thread_width_spread": 0.45,
+			"thread_wander": 0.1,
+			"yarn_twist": 0.1,
+			"fibre_scale": 2.7,
+			"weave_bump": 2.6,
+			"pom_depth": 2.3,
+			"roughness_base": 0.96,
+			"sheen": 0.04,
+			"wear": 0.8,
+			"folds": 0.7
+		},
+		"bridge": 80
+	},
+	"coarse_wool": {
+		"simulated": true,
+		"freedom_scale": 1.0,
+		"stiffness": 0.9,
+		"bend_stiffness": 0.6,
+		"rim_depth": 0.003,
+		"look": {
+			"threads_per_metre": 170.0,
+			"weave_depth": 0.75,
+			"thread_height": 0.0015,
+			"yarn_mix": 0.7,
+			"gap_shade": 0.22,
+			"thread_width": 0.64,
+			"thread_width_spread": 0.4,
+			"thread_wander": 0.1,
+			"yarn_twist": 0.1,
+			"fibre_scale": 2.7,
+			"weave_bump": 2.4,
+			"pom_depth": 2.1,
+			"roughness_base": 0.97,
+			"sheen": 0.06,
+			"wear": 0.85,
+			"folds": 0.7
+		}
+	},
+	"belt_leather": {
+		"simulated": false,
+		"freedom_scale": 0.0,
+		"stiffness": 0.95,
+		"bend_stiffness": 0.9,
+		"rim_depth": 0.005,
+		"bridge": 80,
+		"shader": "res://shaders/human_leather.gdshader",
+		"look": {
+			"creases": 0.35,
+			"wear": 0.3
+		}
+	},
+	"robe_wool": {
+		"simulated": true,
+		"freedom_scale": 1.0,
+		"stiffness": 0.9,
+		"bend_stiffness": 0.6,
+		"rim_depth": 0.003,
+		"look": {
+			"threads_per_metre": 420.0,
+			"weave_depth": 0.55,
+			"thread_height": 0.0015,
+			"yarn_mix": 0.7,
+			"gap_shade": 0.22,
+			"thread_width": 0.64,
+			"thread_width_spread": 0.4,
+			"thread_wander": 0.1,
+			"yarn_twist": 0.1,
+			"fibre_scale": 2.7,
+			"weave_bump": 2.2,
+			"pom_depth": 1.8,
+			"roughness_base": 0.9,
+			"sheen": 0.18,
+			"wear": 0.75,
+			"folds": 1.3
+		}
+	}
 }

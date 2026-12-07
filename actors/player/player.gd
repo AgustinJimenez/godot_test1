@@ -70,7 +70,30 @@ const THIRD_PERSON_ZOOM_STEP := 0.4
 var stamina: float
 var _sprint_locked := false
 var _crouched := false
+const CLIMB_EYE_SHIFT := Vector3(0.0, -0.02, 0.12) ## m (body frame: the rig faces +Z): the head is pitched over in the climb clips, the eye is out in front of the head bone by more than at rest
+const STUN_LIE_SECONDS := 1.0 ## s a stunned body lies on the floor before it gets up
+var item_hands: PlayerItemHands ## reaches for pickups, carries, throws and eats items (the right hand's IK)
 var _dead := false
+var _ragdoll: PlayerRagdoll ## the body gone limp after death or a stun (player_ragdoll.gd); null otherwise
+var _stun_left := 0.0 ## seconds of stun left (the body is a ragdoll meanwhile)
+var _mixers_off := false ## the animation was switched off for a ragdoll (a watchdog switches it back on if no ragdoll is running)
+var _ragdoll_taps_fixed := false ## the cloth solvers' pose taps were put after the ragdoll's simulator (it is rebuilt when the simulation starts)
+var _get_up: PlayerGetUpModifier ## blends the lying pose into the animation after a stun
+signal stunned(impulse: Vector3)
+signal recovered_from_stun
+signal got_up ## the get-up that follows a stun is over: the body stands again
+signal staggered(velocity: Vector3) ## a small blow: the body keeps its feet (hit())
+const BODY_MASS := 78.0 ## kg: a blow's impulse over this is the speed it gives the body
+const STAGGER_MAX_SPEED := 2.6 ## m/s: up to this the body catches itself with a step or two
+const STAGGER_FALL_SPEED := 3.8 ## m/s: up to this it tries, loses the balance and falls; past it, it falls at once
+var _stagger_left := 0.0
+var _stagger_total := 1.0
+var _stagger_velocity := Vector3.ZERO ## horizontal, world: the speed the blow gave, it fades over the stagger
+var _stagger_fall_seconds := 0.0 ## > 0: the blow was too much; after STAGGER_TRY_SECONDS the body falls (a stun this long)
+var _stagger_modifier: PlayerStaggerModifier
+const STAGGER_TRY_SECONDS := 0.3
+## seconds the body lies there before the death screen (which pauses the game) comes up
+var ragdoll_death_seconds := 3.0
 var climb: PlayerClimb = null # ledge climbing, opt-in (player_climb_install.gd)
 var _debug_cam_active := false
 var _roll_time_left := 0.0
@@ -83,6 +106,11 @@ const AIRBORNE_ANIMATION_GRACE := 0.15
 ## past this - used to tell "just jumped, animate instantly" apart from
 ## "briefly airborne between stair treads, don't pop the fall pose yet".
 const JUMP_VELOCITY_THRESHOLD := 0.5
+## No crouching on a floor tilted this much (the 30 and 45 degree ramps): the crouch key is ignored there and a crouch ends on stepping onto it.
+const NO_CROUCH_TILT_DEG := 25.0
+## Landing with a heading far from the held keys (a jump turned in the air): above this speed and past this angle the clip follows the body, not the keys.
+const SLIDE_ANIM_MIN_SPEED := 1.5
+const SLIDE_ANIM_MAX_COS := 0.0 # (more than 90 degrees apart)
 ## A lower surface within this distance beyond step_height can support one
 ## Foot IK leg even though the capsule itself must remain on the upper ledge.
 const LEDGE_FOOT_SUPPORT_MARGIN := 0.25
@@ -95,6 +123,7 @@ var _punch_cooldown_left := 0.0
 var _action_rng := RandomNumberGenerator.new()
 var _pending_melee_animation := &""
 var _pending_melee_damage := 0.0
+var _pending_melee_stats: WeaponStats
 var _pending_melee_range := 0.0
 ## Debug menu toggle: the FOV gizmo already only shows up while the third-
 ## person view is active (no point drawing the first-person camera's FOV
@@ -224,6 +253,9 @@ var _fov_mesh := ImmediateMesh.new()
 ## into visible spin. Plain float addition has no such ambiguity.
 var _look_pitch := 0.0
 var _look_yaw := 0.0
+## what an unarmed blow does (damage type, push, flinch, noise)
+const FISTS_STATS := preload("res://items/stats/fists_stats.tres")
+const MELEE_ORIGIN_HEIGHT := 1.35 ## m above the feet: where a melee blow starts (the chest, steady while the animated head swings)
 var equipped_item: Item
 
 @onready var head: Node3D = $HeadPivot
@@ -238,6 +270,9 @@ var equipped_item: Item
 @onready var melee_weapon: MeleeWeapon = $MeleeWeapon
 @onready var health: Health = $Health
 @onready var weapon: PistolWeapon = $HeadPivot/Camera3D/WeaponRig
+@onready var machine_gun: PistolWeapon = $HeadPivot/Camera3D/MachineGunRig
+## Every firearm rig under the camera (the pistol, the machine gun): at most one is out at a time, the rest of the weapons are held melee items.
+var firearms: Array[PistolWeapon] = []
 @onready var body: PlayerBody = $Body
 # Not a fixed $Body/Skeleton3D path anymore - Body's own _setup_character_scene()
 # instantiates its skin as a child and finds Skeleton3D dynamically underneath
@@ -257,15 +292,19 @@ func _ready() -> void:
 	stamina = sprint_duration
 	hud.bind_inventory(inventory)
 	hud.bind_health(health)
-	weapon.setup(inventory)
-	hud.bind_weapon(weapon)
+	firearms = [weapon, machine_gun]
+	for firearm in firearms:
+		firearm.setup(inventory)
+		hud.bind_weapon(firearm)
+		firearm.fired.connect(_on_weapon_fired.bind(firearm))
 	inventory.changed.connect(_update_weapon_equip)
-	weapon.fired.connect(_on_weapon_fired)
 	body.action_finished.connect(_on_body_action_finished)
 	body.action_contact.connect(_on_body_action_contact)
 	body.character_changed.connect(_resolve_body_bone_indices)
 	health.died.connect(_on_died)
 	_action_rng.randomize()
+	item_hands = PlayerItemHands.new().setup(self)
+	add_child(item_hands)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_free_mode_default_collision_layer = collision_layer
 	_free_mode_default_collision_mask = collision_mask
@@ -331,6 +370,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		# the detached camera also descends on "crouch" (see _process()): no body crouch then
 		if climb != null and climb.wants_crouch():
 			pass  # crouch drops from a ledge instead
+		elif _no_crouch_here():
+			pass  # a steep ramp (30 deg and up): no crouching on it
 		elif _crouched and uncrouch_check.is_colliding():
 			pass  # no headroom to stand up
 		else:
@@ -406,7 +447,7 @@ func get_stair_debug() -> Dictionary:
 
 
 func _apply_yaw(delta_yaw: float) -> void:
-	var limit := deg_to_rad(head_yaw_limit_deg)
+	var limit := deg_to_rad(STAND_TURN_LIMIT_DEG if _can_turn_in_place() else head_yaw_limit_deg)
 	var new_head_yaw := _look_yaw + delta_yaw
 	_look_yaw = clampf(new_head_yaw, -limit, limit)
 	# Third person has no HeadPivot in its parent chain (ThirdPersonArm
@@ -424,6 +465,14 @@ func _apply_yaw(delta_yaw: float) -> void:
 ## it. Otherwise walking toward a glanced-at direction would strafe there
 ## forever with the body never turning to face it.
 const BODY_CATCHUP_DEG_PER_SEC := 220.0
+## Turning in place with the pack's turn clips: standing still, the camera may lead the body by up to STAND_TURN_LIMIT_DEG (the head itself stops at head_yaw_limit_deg);
+## at the trigger the left / right turn clip plays and the body turns after the camera at TURN_CLIP_DEG_PER_SEC (the clip's 90 degrees in about its own length).
+## Off: the clips only twist the pelvis and leave the 90 degrees to the player (in-place exports), which slid the feet; the foot IK steps the turn instead (lock + stepper).
+const TURN_CLIPS_ENABLED := false
+const STAND_TURN_LIMIT_DEG := 100.0
+const STAND_TURN_TRIGGER_DEG := 55.0
+const STAND_TURN_DONE_DEG := 3.0
+const TURN_CLIP_DEG_PER_SEC := 90.0
 
 func _catch_up_body_yaw(input_dir: Vector2, sprinting: bool, delta: float) -> void:
 	if input_dir.length() < 0.1:
@@ -445,9 +494,59 @@ func _catch_up_body_yaw(input_dir: Vector2, sprinting: bool, delta: float) -> vo
 	rotate_y(step)
 
 
+var _turning_in_place := false
+
+
+## Standing still on the ground with no key held (the turn clips play only then; walking turns the body by the catch-up above).
+func _can_turn_in_place() -> bool:
+	return (TURN_CLIPS_ENABLED and is_on_floor() and not _crouched and not free_mode_enabled and not detached_cam_active
+			and _smoothed_input_dir.length() < 0.1 and Vector2(velocity.x, velocity.z).length() < 0.5
+			and _roll_time_left <= 0.0 and (climb == null or not climb.is_active()))
+
+
+## The camera leads past the head's limit; the body turns after it with a turn clip (left or right), at the clip's pace.
+func _update_turn_in_place(delta: float) -> void:
+	if not _can_turn_in_place():
+		if _turning_in_place:
+			_turning_in_place = false
+			body.stop_turn_action()
+		return
+	if not _turning_in_place and absf(_look_yaw) >= deg_to_rad(STAND_TURN_TRIGGER_DEG):
+		_turning_in_place = true
+	if not _turning_in_place:
+		return
+	if not body.is_action_active() and absf(_look_yaw) >= deg_to_rad(STAND_TURN_TRIGGER_DEG * 0.4):
+		body.play_action_animation(&"unarmed_turn_left" if _look_yaw > 0.0 else &"unarmed_turn_right", 1.0, 0.15)
+	var step := clampf(_look_yaw, -deg_to_rad(TURN_CLIP_DEG_PER_SEC) * delta, deg_to_rad(TURN_CLIP_DEG_PER_SEC) * delta)
+	_look_yaw -= step
+	third_person_arm.rotation.y = _look_yaw
+	rotate_y(step)
+	if absf(_look_yaw) <= deg_to_rad(STAND_TURN_DONE_DEG):
+		_turning_in_place = false
+
+
 func _physics_process(delta: float) -> void:
 	if _dead:
+		if _ragdoll != null:
+			_ragdoll.step(delta) # (it drives the two start delays and the curl)
+		_fix_cloth_taps()
 		return
+	if _stun_left > 0.0: # knocked down: the ragdoll plays, the controls do nothing until it is over
+		if _ragdoll != null:
+			_ragdoll.step(delta)
+		if _ragdoll != null and _ragdoll.is_active(): # the capsule goes where the body goes, so the (third-person) camera follows it
+			var lying_pelvis := _ragdoll.bodies.get("pelvis") as PhysicalBone3D
+			if lying_pelvis != null:
+				global_position = Vector3(lying_pelvis.global_position.x, global_position.y, lying_pelvis.global_position.z)
+		_fix_cloth_taps()
+		if _ragdoll != null and _ragdoll.lying_seconds() > STUN_LIE_SECONDS: # (it has lain long enough: it gets up, it does not wait out the rest of the stun)
+			_stun_left = 0.0
+		_stun_left -= delta
+		if _stun_left <= 0.0:
+			_recover_from_stun()
+		return
+	if _mixers_off and not _dead: # (not stunned, no ragdoll: the animation must be on; a ragdoll that ended any other way left it off)
+		_activate_mixers()
 	if climb != null and climb.update(delta): return
 	if free_mode_enabled:
 		_process_free_mode(delta)
@@ -463,8 +562,11 @@ func _physics_process(delta: float) -> void:
 	else:
 		_smoothed_input_dir = Vector2.ZERO
 	debug_movement_input = _smoothed_input_dir
+	if _crouched and _no_crouch_here():
+		_crouched = false # stepped onto a steep ramp crouched: stands up
 	var sprinting := _update_stamina(delta, _smoothed_input_dir)
 	_catch_up_body_yaw(_smoothed_input_dir, sprinting, delta)
+	_update_turn_in_place(delta)
 	_update_capsule(delta)
 	_roll_cooldown_left = maxf(_roll_cooldown_left - delta, 0.0)
 	_punch_cooldown_left = maxf(_punch_cooldown_left - delta, 0.0)
@@ -476,16 +578,18 @@ func _physics_process(delta: float) -> void:
 		var requested_direction := (look_basis * (
 				roll_input.normalized() if not roll_input.is_zero_approx() else Vector3.FORWARD)
 				).normalized()
-		if body.play_action_animation(&"unarmed_roll", 1.8, 0.08):
+		if body.play_action_animation(&"unarmed_roll", 1.8, 0.16):
 			_crouched = false
 			_roll_direction = requested_direction
 			_roll_time_left = roll_duration
 			_roll_cooldown_left = roll_duration + roll_cooldown
+	elif (gameplay_action_input_enabled and Input.is_action_just_pressed(&"melee") and item_hands != null and item_hands.can_swing()):
+		item_hands.swing_carried() # (a hand-held item, a stone: the hand swings it, see PlayerItemHands)
 	elif (gameplay_action_input_enabled and Input.is_action_just_pressed(&"melee") and is_on_floor()
 			and _roll_time_left <= 0.0 and _punch_cooldown_left <= 0.0
 			and not body.is_action_active()):
 		var held_melee := (equipped_item != null
-				and equipped_item != weapon.weapon_item
+				and not is_firearm_item(equipped_item)
 				and equipped_item.melee_damage > 0.0)
 		var attack_animation := &"weapon_sword_attack" if held_melee else (
 				&"unarmed_punch_jab" if _next_punch_is_jab else &"unarmed_punch_cross")
@@ -494,6 +598,7 @@ func _physics_process(delta: float) -> void:
 			_pending_melee_animation = StringName("moves/" + String(attack_animation))
 			_pending_melee_damage = equipped_item.melee_damage if held_melee else 8.0
 			_pending_melee_range = equipped_item.melee_range if held_melee else 1.15
+			_pending_melee_stats = equipped_item.weapon_stats if held_melee else FISTS_STATS
 			if not held_melee:
 				_next_punch_is_jab = not _next_punch_is_jab
 	if (gameplay_action_input_enabled and Input.is_action_just_pressed(&"jump") and is_on_floor()
@@ -517,7 +622,7 @@ func _physics_process(delta: float) -> void:
 	speed = pace[0]
 	# The uphill / downhill clips step slowly (PlayerSlopeClips.ref_speed): past SLOPE_CLIP_MAX_RATE times that the legs race, so the climb takes their pace.
 	if walking_pace:
-		speed = minf(speed, body.slope_pace_cap())
+		speed = minf(speed, minf(body.slope_pace_cap(), body.slope_strafe_cap()))
 	body.locomotion_playback_scale = pace[1]
 	# Movement follows where you look (body yaw + the head offset), not the body facing:
 	# otherwise glancing sideways while walking forward would strafe.
@@ -527,7 +632,25 @@ func _physics_process(delta: float) -> void:
 	_ledge_direction_blocked = false
 	if ledge_safety_enabled and not walk_off:
 		direction = _clamp_direction_to_ledge(direction)
-	if _roll_time_left > 0.0:
+	var staggering := _stagger_left > 0.0
+	if staggering:
+		var elapsed := _stagger_total - _stagger_left
+		_stagger_left -= delta
+		var fade := clampf(_stagger_left / _stagger_total, 0.0, 1.0)
+		var stagger_now := _stagger_velocity * fade # (a step or two: the speed fades out)
+		velocity.x = stagger_now.x
+		velocity.z = stagger_now.z
+		if _stagger_fall_seconds > 0.0 and elapsed >= STAGGER_TRY_SECONDS: # (too much: it tried, and the balance is gone; the speed it has is kept by the ragdoll)
+			var fall_seconds := _stagger_fall_seconds
+			_stagger_left = 0.0
+			_stagger_fall_seconds = 0.0
+			_update_stagger_look(Vector3.ZERO, 0.0, delta)
+			stun(Vector3.ZERO, fall_seconds)
+			return
+	_update_stagger_look(_stagger_velocity, clampf(0.5 + 0.5 * _stagger_velocity.length() / STAGGER_MAX_SPEED, 0.0, 1.0) * clampf(sin(clampf((_stagger_total - _stagger_left) / 0.18, 0.0, 1.0) * PI * 0.5) * (_stagger_left / _stagger_total), 0.0, 1.0) if staggering else 0.0, delta)
+	if staggering:
+		pass
+	elif _roll_time_left > 0.0:
 		_roll_time_left = maxf(_roll_time_left - delta, 0.0)
 		if _roll_time_left > 0.0:
 			velocity.x = _roll_direction.x * roll_speed
@@ -594,15 +717,33 @@ func _physics_process(delta: float) -> void:
 	var report_on_floor := (
 			is_on_floor() or (not jumped and _airborne_time < AIRBORNE_ANIMATION_GRACE))
 	var floor_normal := get_floor_normal()
-	var slope_flat := Vector2(floor_normal.x, floor_normal.z)
-	var slope_deg := rad_to_deg(acos(clampf(floor_normal.y, -1.0, 1.0))) if is_on_floor() else 0.0
-	# uphill when moving against the way the ground tilts down (the normal leans downhill)
-	body.floor_slope_deg = slope_deg if Vector2(velocity.x, velocity.z).dot(slope_flat) < 0.0 else -slope_deg
-	body.ahead_slope_deg = _ahead_slope_deg()
-	body.update_motion(_crouched, weapon.equipped,
-			PlayerLedgeNudge.speed(self, Vector2(velocity.x, velocity.z).length()), sprinting,
+	# the grade ALONG the walk (positive uphill): crossing a ramp sideways is a flat walk, not the climb clip
+	# (along the INPUT direction while one is held: a slide on a steep ramp adds sideways velocity, and along the velocity that read as a grade of its own)
+	var grade_dir := look_basis * Vector3(_smoothed_input_dir.x, 0.0, _smoothed_input_dir.y) if _smoothed_input_dir.length_squared() > 0.01 else Vector3(velocity.x, 0.0, velocity.z)
+	body.floor_slope_deg = _grade_along(floor_normal, Vector2(grade_dir.x, grade_dir.z)) if is_on_floor() else 0.0
+	body.floor_tilt_deg = rad_to_deg(floor_normal.angle_to(Vector3.UP)) if is_on_floor() else 0.0
+	body.ahead_slope_deg = _ahead_slope_deg(Vector2(grade_dir.x, grade_dir.z))
+	# A jump turned in the air lands with the OLD heading: the body slides backward / sideways for a few tenths of a second while the keys say forward.
+	# The clip follows where the body goes then, not the keys (a forward walk or sprint over a backward slide read as walking the wrong way).
+	var anim_input := PlayerLedgeNudge.input(self, _smoothed_input_dir)
+	var slide_mismatch := false
+	var slide_velocity := Vector3(velocity.x, 0.0, velocity.z)
+	if is_on_floor() and anim_input.length_squared() > 0.01 and slide_velocity.length() > SLIDE_ANIM_MIN_SPEED:
+		var wish_world := look_basis * Vector3(anim_input.x, 0.0, anim_input.y)
+		if slide_velocity.normalized().dot(wish_world.normalized()) < SLIDE_ANIM_MAX_COS:
+			var slide_local := look_basis.inverse() * slide_velocity
+			anim_input = Vector2(slide_local.x, slide_local.z).normalized()
+			slide_mismatch = true
+	if staggering: # the feet step the way the body is sent (the walk clip of that direction: backwards when it is shoved back)
+		var stagger_flat := Vector3(velocity.x, 0.0, velocity.z)
+		if stagger_flat.length() > 0.3:
+			var stagger_local := look_basis.inverse() * stagger_flat
+			anim_input = Vector2(stagger_local.x, stagger_local.z).normalized()
+		sprinting = false
+	body.update_motion(_crouched, firearm_out() != null,
+			PlayerLedgeNudge.speed(self, Vector2(velocity.x, velocity.z).length()), sprinting and not slide_mismatch,
 			report_on_floor, velocity.y, delta, flashlight.visible,
-			PlayerLedgeNudge.input(self, _smoothed_input_dir),
+			anim_input,
 			_safe_zone_descent_active and not is_on_floor())
 	if _safe_zone_descent_active and not is_on_floor():
 		_safe_zone_descent_was_airborne = true
@@ -619,21 +760,32 @@ func _physics_process(delta: float) -> void:
 	# it just stops following once the camera pitches further than a real
 	# neck could.
 	body.head_pitch = body.clamp_head_pitch(_look_pitch) if _debug_cam_active else _look_pitch
-	body.head_yaw = _look_yaw
+	body.head_yaw = clampf(_look_yaw, -deg_to_rad(head_yaw_limit_deg), deg_to_rad(head_yaw_limit_deg)) # (the camera may lead further while a turn in place follows)
 
 	_place_head()
 
 
+## Slope in degrees of a surface along a horizontal walk direction (+ uphill, - downhill). A walk across the tilt (along the contour) reads 0,
+## straight up it reads the surface's full angle. A walk too slow to have a direction reads the surface's angle with the sign of 0 (flat).
+static func _grade_along(normal: Vector3, flat_velocity: Vector2) -> float:
+	var speed := flat_velocity.length()
+	if speed < 0.05 or normal.y <= 0.0001:
+		return 0.0
+	# height gained per metre walked: the surface y(x,z) has gradient -n.xz / n.y
+	var rise := -(Vector2(normal.x, normal.z).dot(flat_velocity) / speed) / normal.y
+	return rad_to_deg(atan(rise))
+
+
 ## The slope of the ground just ahead (deg, + uphill, - downhill; 0 when it is not one smooth ramp): two floor probes ahead of the walk that agree on a tilt.
 ## A ramp tilts both; stair treads read flat, so the slope clips can start before the feet reach the ramp (and stairs never trip them).
-func _ahead_slope_deg() -> float:
-	var flat := Vector2(velocity.x, velocity.z)
-	if not is_on_floor() or flat.length() < 0.5:
+func _ahead_slope_deg(walk_dir: Vector2) -> float:
+	var flat := walk_dir # the direction of the input (the velocity of a slide on a steep ramp points elsewhere)
+	var speed_flat := Vector2(velocity.x, velocity.z).length()
+	if not is_on_floor() or speed_flat < 0.5 or flat.length() < 0.001:
 		return 0.0
 	var dir := Vector3(flat.x, 0.0, flat.y).normalized()
 	var space := get_world_3d().direct_space_state
 	var angles: Array[float] = []
-	var downhill_lean := 0.0
 	for distance: float in [0.5, 0.9]:
 		var from := global_position + dir * distance + Vector3.UP * 1.0
 		var query := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 1.6, collision_mask, [get_rid()])
@@ -641,14 +793,14 @@ func _ahead_slope_deg() -> float:
 		if hit.is_empty():
 			return 0.0
 		var normal: Vector3 = hit["normal"]
-		var angle := rad_to_deg(acos(clampf(normal.y, -1.0, 1.0)))
-		if angle < 10.0 or angle > 50.0:
+		var surface := rad_to_deg(acos(clampf(normal.y, -1.0, 1.0)))
+		if surface < 10.0 or surface > 50.0:
 			return 0.0
-		angles.append(angle)
-		downhill_lean += Vector2(normal.x, normal.z).dot(flat.normalized())
+		# the grade along the walk: a ramp crossed sideways steps flat, only the way the feet climb matters
+		angles.append(_grade_along(normal, flat))
 	if absf(angles[0] - angles[1]) > 4.0:
 		return 0.0
-	return (angles[0] + angles[1]) * 0.5 * (1.0 if downhill_lean < 0.0 else -1.0)
+	return (angles[0] + angles[1]) * 0.5
 
 
 func _update_stair_hover(delta: float) -> void:
@@ -744,10 +896,17 @@ func _place_head() -> void:
 	if _head_bone_idx < 0 or not is_instance_valid(body):
 		return
 	var placed := body.transform * body.get_visual_bone_global_pose(_head_bone_idx) * _eye_socket
+	var climbing := climb != null and climb.state != PlayerClimb.State.FREE
+	if climb != null and climb.hands != null:
+		climb.hands.hide_head = climbing and camera.current
+	if climbing: # (the climb clips pitch the head far over and swing it over the ledge: the eye takes the head bone's position with the offset in the body's upright frame, and only the look gives the view direction)
+		placed.origin = (body.transform * body.get_visual_bone_global_pose(_head_bone_idx)).origin + body.transform.basis * (eye_offset + CLIMB_EYE_SHIFT)
+	if item_hands != null and item_hands.modifier != null and is_instance_valid(item_hands.modifier): # (a reach / squat moves the head after the cached pose this reads: the eye goes with it)
+		placed.origin += global_basis.inverse() * item_hands.modifier.head_shift
 	var applied := PlayerLookPoseModifier.applied_look(body)
 	var drawn := Basis(Vector3.UP, applied.y) * Basis(Vector3.RIGHT, applied.x)
 	var wanted := Basis(Vector3.UP, _look_yaw) * Basis(Vector3.RIGHT, _look_pitch)
-	placed.basis = (wanted * drawn.inverse() * placed.basis).orthonormalized()
+	placed.basis = wanted.orthonormalized() if climbing else (wanted * drawn.inverse() * placed.basis).orthonormalized()
 	head.transform = placed
 
 
@@ -812,9 +971,9 @@ func _update_fov_gizmo() -> void:
 	_fov_mesh.surface_end()
 
 func _update_stamina(delta: float, input_dir: Vector2) -> bool:
-	# Sprint only counts while actually moving forward, standing up.
+	# Sprint only counts while actually moving forward, standing up, and not on a slope (it is walked there: the pace caps and the slope clips play).
 	var wants_sprint: bool = (gameplay_action_input_enabled and Input.is_action_pressed(&"sprint")
-			and not _crouched and input_dir.y < -0.1)
+			and not _crouched and input_dir.y < -0.1 and not body.slope_ends_sprint())
 	var sprinting := wants_sprint and not _sprint_locked and stamina > 0.0
 	if sprinting:
 		stamina = maxf(stamina - delta, 0.0)
@@ -843,6 +1002,12 @@ func _update_weapon_equip() -> void:
 	_apply_equipped_item()
 
 
+## Puts `item` in the right hand as the carried / held item (an apple, a stone, a bar: any item with a held model), or empties the hand with null.
+func carry_item(item: Item) -> void:
+	equipped_item = item
+	_apply_equipped_item()
+
+
 func toggle_equip_item(item: Item) -> bool:
 	if item == null or item.kind != Item.Kind.WEAPON or inventory.count_of(item) == 0:
 		return false
@@ -856,17 +1021,32 @@ func is_item_equipped(item: Item) -> bool:
 
 
 func _apply_equipped_item() -> void:
-	var pistol_selected := equipped_item == weapon.weapon_item
-	weapon.equipped = pistol_selected
-	body.set_equipped_item(null if pistol_selected else equipped_item)
-	if equipped_item != null and not pistol_selected:
+	for firearm in firearms: # the rig of the equipped item (if it is a firearm) comes out, the others go away
+		firearm.equipped = firearm.weapon_item == equipped_item and equipped_item != null
+	body.set_equipped_item(equipped_item) # (the hand model in the third-person view: the stick, the pistol, the machine gun, the sword...)
+	if equipped_item != null and firearm_out() == null:
 		flashlight.visible = false
 
 
-func _on_weapon_fired() -> void:
-	# Recoil stays player-side: the weapon signals up, the player owns the head.
-	_look_pitch = minf(_look_pitch + 0.014, deg_to_rad(pitch_limit_deg))
+## Whether `item` is the item of one of the firearm rigs.
+func is_firearm_item(item: Item) -> bool:
+	for firearm in firearms:
+		if item != null and firearm.weapon_item == item:
+			return true
+	return false
 
+
+## The firearm rig that is out now (null when none is).
+func firearm_out() -> PistolWeapon:
+	for firearm in firearms:
+		if firearm.equipped:
+			return firearm
+	return null
+
+
+func _on_weapon_fired(firearm: PistolWeapon) -> void:
+	# Recoil stays player-side: the weapon signals up, the player owns the head.
+	_look_pitch = minf(_look_pitch + firearm.recoil_pitch, deg_to_rad(pitch_limit_deg))
 
 func _on_body_action_finished(animation_name: StringName) -> void:
 	if animation_name == _pending_melee_animation:
@@ -885,13 +1065,24 @@ func _on_body_action_finished(animation_name: StringName) -> void:
 func _on_body_action_contact(animation_name: StringName) -> void:
 	if animation_name != _pending_melee_animation:
 		return
-	melee_weapon.attack(camera, _pending_melee_damage, _pending_melee_range)
+	var aim := global_transform.basis * Basis(Vector3.UP, _look_yaw) * Basis(Vector3.RIGHT, _look_pitch)
+	melee_weapon.attack_from(
+		get_world_3d(),
+		global_position + Vector3.UP * MELEE_ORIGIN_HEIGHT,
+		-aim.z,
+		_pending_melee_damage,
+		_pending_melee_range,
+		DamageInfo.Type.BLUNT,
+		self,
+		_pending_melee_stats
+	)
 	_clear_pending_melee()
 
 
 func _clear_pending_melee() -> void:
 	_pending_melee_animation = &""
 	_pending_melee_damage = 0.0
+	_pending_melee_stats = null
 	_pending_melee_range = 0.0
 
 
@@ -908,9 +1099,188 @@ func noise_radius() -> float:
 
 func _on_died() -> void:
 	_dead = true
-	weapon.equipped = false
+	for firearm in firearms:
+		firearm.equipped = false
 	hud.set_prompt("")
+	if not _start_death_ragdoll():
+		hud.show_death()
+		return
+	await get_tree().create_timer(ragdoll_death_seconds).timeout
 	hud.show_death()
+
+
+## The body goes limp: the animation stops, the skeleton is posed curled and handed to the physics (PlayerRagdoll). False when there is no skeleton to do it on.
+func _start_death_ragdoll() -> bool:
+	return _start_ragdoll(Vector3.ZERO, true)
+
+
+func _start_ragdoll(impulse: Vector3 = Vector3.ZERO, p_limp: bool = false) -> bool:
+	if body == null or body.skeleton == null:
+		return false
+	if OS.get_environment("PLAYER_NO_RAGDOLL") != "": # (a perf switch: no ragdoll is ever built, the blow does nothing)
+		return false
+	for mixer in body.find_children("*", "AnimationMixer", true, false):
+		(mixer as AnimationMixer).active = false
+	_mixers_off = true
+	_ragdoll = PlayerRagdoll.new()
+	var exceptions: Array[CollisionObject3D] = [self]
+	if not _ragdoll.build(body.skeleton, exceptions):
+		if _ragdoll != null:
+			_ragdoll.dispose()
+		_ragdoll = null
+		_activate_mixers() # (the animation must not stay switched off with no ragdoll to replace it: a frozen mid-stride pose while the capsule moves)
+		return false
+	body._cloth_pose_taps_last() # (the ragdoll's simulator was just added to the skeleton: the cloth solvers' pose tap must be after it, or the clothes keep the old standing pose while the body lies)
+	_ragdoll_taps_fixed = false
+	_ragdoll.limp = p_limp
+	_ragdoll.start(velocity, impulse)
+	return true
+
+
+## The ragdoll's simulator is added to the skeleton (and rebuilt when the simulation starts): the clothes' pose taps must run after it, or the clothes keep the standing pose.
+func _fix_cloth_taps() -> void:
+	if _ragdoll != null and _ragdoll.is_active() and not _ragdoll_taps_fixed:
+		_ragdoll_taps_fixed = true
+		body._cloth_pose_taps_last()
+
+
+## Switches the animation back on (the ragdoll is over, or never started).
+func _activate_mixers() -> void:
+	_mixers_off = false
+	if body == null:
+		return
+	for mixer in body.find_children("*", "AnimationMixer", true, false):
+		(mixer as AnimationMixer).active = true
+
+## A hit that knocks the character down for a while (a swinging bar, a shove): it goes ragdoll with `impulse` (N s) on the chest for `seconds`, then gets up where its body
+## ended and plays on. Not while it is dead or already stunned. Returns whether the stun started.
+func stun(impulse: Vector3, seconds: float = 3.0) -> bool:
+	if _dead or _stun_left > 0.0 or not _start_ragdoll(impulse):
+		return false
+	_stun_left = seconds
+	stunned.emit(impulse)
+	return true
+
+
+## A blow on the body. A small one (about 2.6 m/s of speed) is only a stagger: the body keeps its feet, takes a step or two the way it was sent and swings its arms (the
+## velocity plays the matching walk clip, PlayerStaggerModifier leans the chest and throws the arms out). A bigger one (up to 3.8 m/s) is the same stagger that ends in a fall,
+## and a hard one, a blow from below or one in the air is a stun at once (the ragdoll, which reaches for the ground and the wall, PlayerRagdoll). True if it hit.
+func hit(impulse: Vector3, stun_seconds: float = 3.0) -> bool:
+	if _dead or _stun_left > 0.0:
+		return false
+	var speed_given := impulse / BODY_MASS
+	var flat := Vector3(speed_given.x, 0.0, speed_given.z)
+	if not is_on_floor() or speed_given.y > 2.0 or flat.length() > STAGGER_FALL_SPEED or _roll_time_left > 0.0 or free_mode_enabled:
+		return stun(impulse, stun_seconds)
+	_stagger_velocity = (_stagger_velocity * (_stagger_left / _stagger_total) + flat) if _stagger_left > 0.0 else flat # (a second blow adds to what is left of the first)
+	_stagger_total = 0.5 + 0.35 * minf(_stagger_velocity.length(), 4.0)
+	_stagger_left = _stagger_total
+	_stagger_fall_seconds = stun_seconds if _stagger_velocity.length() > STAGGER_MAX_SPEED else 0.0
+	staggered.emit(_stagger_velocity)
+	return true
+
+
+func is_staggering() -> bool:
+	return _stagger_left > 0.0
+
+
+## The upper body's reaction (lean, arms out) for the stagger's strength now; its modifier is made at the first use.
+func _update_stagger_look(p_direction: Vector3, p_amount: float, p_delta: float) -> void:
+	if _stagger_modifier == null:
+		if p_amount <= 0.0 or body == null or body.skeleton == null:
+			return
+		_stagger_modifier = PlayerStaggerModifier.new()
+		_stagger_modifier.name = &"StaggerModifier"
+		body.skeleton.add_child(_stagger_modifier)
+		body.skeleton.move_child(_stagger_modifier, 0) # (right after the animation, before the foot IK)
+		body._cloth_pose_taps_last()
+	_stagger_modifier.update(p_direction, p_amount, p_delta)
+
+
+func is_stunned() -> bool:
+	return _stun_left > 0.0
+
+
+## The stun is over: the capsule goes to where the ragdoll's pelvis lay, the ragdoll is taken down, the animation goes on, and the pose the ragdoll lay in blends into it
+## (PlayerGetUpModifier) so the body rises instead of popping. There is no get-up clip: it is a blend from the lying pose to the animation.
+func _recover_from_stun() -> void:
+	var lying_world := {} # bone index -> the pose it had in the world (the ragdoll's)
+	if _ragdoll != null:
+		for bone in body.skeleton.get_bone_count():
+			lying_world[bone] = body.skeleton.global_transform * _ragdoll.pose_of(bone)
+		var pelvis := _ragdoll.bodies.get("pelvis") as PhysicalBone3D
+		if pelvis != null:
+			# the capsule goes on the floor under the pelvis: placed above it, it fell to the floor after the lying pose had been taken in its frame, and the whole pose (the body lies 0.1 m up) sank 0.1-0.2 m into the floor for the first frames of the get-up
+			var query := PhysicsRayQueryParameters3D.create(pelvis.global_position + Vector3.UP * 0.3, pelvis.global_position + Vector3.DOWN * 2.0)
+			query.exclude = [get_rid()]
+			query.collision_mask = 1
+			var ground := get_world_3d().direct_space_state.intersect_ray(query)
+			var floor_y: float = (ground["position"] as Vector3).y + 0.002 if not ground.is_empty() else pelvis.global_position.y + 0.1
+			global_position = Vector3(pelvis.global_position.x, floor_y, pelvis.global_position.z)
+		_ragdoll.dispose()
+		_ragdoll = null
+	velocity = Vector3.ZERO
+	_activate_mixers()
+	var get_up_clip: Animation = _prepare_get_up_clip(lying_world)
+	if not lying_world.is_empty():
+		var to_skeleton := body.skeleton.global_transform.affine_inverse() # (the capsule has moved: the world poses are put in the skeleton's new frame)
+		var globals := {}
+		for bone: int in lying_world:
+			globals[bone] = to_skeleton * (lying_world[bone] as Transform3D)
+		var locals := {}
+		for bone: int in globals:
+			var parent := body.skeleton.get_bone_parent(bone)
+			locals[bone] = (globals[parent] as Transform3D).affine_inverse() * (globals[bone] as Transform3D) if parent >= 0 else globals[bone]
+		if _get_up == null:
+			_get_up = PlayerGetUpModifier.new()
+			_get_up.name = "GetUpModifier"
+			_get_up.finished.connect(func() -> void: got_up.emit())
+			body.skeleton.add_child(_get_up) # (last: after the foot IK)
+			body._cloth_pose_taps_last() # (and the cloth taps after it)
+			if body._lib != null and body._lib.has_animation(&"unarmed_crouch_idle"):
+				_get_up.set_waypoint(body.skeleton, body._lib.get_animation(&"unarmed_crouch_idle")) # (it rises through a crouch)
+		_get_up.begin(locals, get_up_clip)
+	recovered_from_stun.emit()
+
+
+const GET_UP_CLIPS := {"back": "ALS_CLF_GetUp_Back", "front": "ALS_CLF_GetUp_Front"} ## (res://assets/models/als_mannequin_standalone/full_set/): the ALS get-ups, retargeted at first use
+var _get_up_clips := {}
+
+
+## The get-up clip that fits the way the body lies (on its back: GetUp_Back; face down: GetUp_Front), and the body turned about its vertical axis so it lies the way the clip starts
+## (the clip's head is behind the body on the back clip, ahead of it on the front one; the camera keeps looking where it looked). Null when there is no fitting clip: the pose blend.
+func _prepare_get_up_clip(p_lying_world: Dictionary) -> Animation:
+	var map: Dictionary = body._target_humanoid_map
+	var names := [map.get("Hips", ""), map.get("Head", ""), map.get("Spine2", "")]
+	var bones := []
+	for bone_name in names:
+		bones.append(body.skeleton.find_bone(String(bone_name)))
+	if p_lying_world.is_empty() or bones.has(-1):
+		return null
+	var hips_world: Transform3D = p_lying_world[bones[0]]
+	var head_world: Transform3D = p_lying_world[bones[1]]
+	var chest_world: Transform3D = p_lying_world[bones[2]]
+	var skeleton_basis := body.skeleton.global_transform.basis.orthonormalized()
+	var chest_rest := skeleton_basis * body.skeleton.get_bone_global_rest(bones[2]).basis
+	var chest_forward: Vector3 = (chest_world.basis * chest_rest.inverse()) * (skeleton_basis * Vector3.BACK) # (the mixamo rig faces +z)
+	var on_back := chest_forward.y > 0.0
+	var head_direction := head_world.origin - hips_world.origin
+	head_direction.y = 0.0
+	if head_direction.length() < 0.15:
+		return null # (the head is not along the floor: it does not lie like a get-up clip starts)
+	var key := "back" if on_back else "front"
+	if not _get_up_clips.has(key):
+		_get_up_clips[key] = PlayerTempWalk._als(body, PlayerTempWalk.ALS_DIR + String(GET_UP_CLIPS[key]) + ".fbx")
+	var clip: Animation = _get_up_clips[key]
+	if clip == null:
+		return null
+	var facing := (-head_direction if on_back else head_direction).normalized()
+	var current := Vector3(skeleton_basis.z.x, 0.0, skeleton_basis.z.z).normalized()
+	var turn := current.signed_angle_to(facing, Vector3.UP)
+	rotate_y(turn)
+	_look_yaw = wrapf(_look_yaw - turn, -PI, PI)
+	third_person_arm.rotation.y = _look_yaw
+	return clip
 
 
 func _current_interactable() -> Interactable:
@@ -999,3 +1369,7 @@ func _ledge_support_probe_down(origin_up: float) -> float:
 	return origin_up + step_height + LEDGE_FOOT_SUPPORT_MARGIN
 func _ledge_allowed_drop() -> float:
 	return maxf(step_height + LEDGE_FOOT_SUPPORT_MARGIN, ledge_short_fall_height)
+
+
+func _no_crouch_here() -> bool:
+	return is_on_floor() and get_floor_normal().angle_to(Vector3.UP) >= deg_to_rad(NO_CROUCH_TILT_DEG)

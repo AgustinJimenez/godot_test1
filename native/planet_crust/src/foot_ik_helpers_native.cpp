@@ -53,7 +53,7 @@ void FootIKV2StepperNative::_bind_methods() {
 }
 
 Vector3 FootIKV2StepperNative::limit(const StringName &p_side, int p_frame, const Vector3 &p_here, bool p_planted) {
-	const double SPEED = 0.025, LIFT = 0.05, TRIGGER = 0.06;
+	const double SPEED = 0.025 * frame_scale, LIFT = 0.05, TRIGGER = 0.06 * frame_scale; // (a step covers SPEED a frame; a target that jumps TRIGGER in one frame starts one)
 	if ((int)frame_of.get(p_side, -1) != p_frame) {
 		frame_of[p_side] = p_frame;
 		const bool continuing = p_planted && (bool)was_planted.get(p_side, false);
@@ -85,20 +85,66 @@ void FootIKV2LockNative::_bind_methods() {
 }
 
 Vector3 FootIKV2LockNative::held(const StringName &p_side, const Vector3 &p_animated, const Vector3 &p_hip, bool p_resting) {
-	const double RELEASE = 0.25, FAR = 0.32;
+	// RELEASE: how far the animated ankle may leave the pinned spot (the turn's twist limit) before the foot steps; FAR: the same for the hip.
+	// LEAD: a foot that steps lands AHEAD of the turn (the ankle's own velocity over LEAD_FRAMES, at most MAX_LEAD), so it stays put for a good while after the step instead of chasing the body.
+	// SETTLED: m per frame the animated ankle may still move for a foot to be pinned (a turning body moves the far foot 7-10 mm a frame; the blend into the idle pose after a walk is kept out by the core: a foot rests only after 0.5 s still).
+	const double RELEASE = 0.22, FAR = 0.42, SETTLED = 0.08 * frame_scale, LEAD_FRAMES = 16.0 / frame_scale, MAX_LEAD = 0.14, MIN_FEET = 0.17, REACH_GROWTH = 0.10;
+	Vector2 velocity;
+	if (last_animated.has(p_side)) {
+		const Vector3 before = last_animated[p_side];
+		velocity = Vector2(p_animated.x - before.x, p_animated.z - before.z);
+	} else {
+		velocity = Vector2(1.0, 0.0);
+	}
+	last_animated[p_side] = p_animated;
+	const double moving = velocity.length();
 	if (!p_resting) {
 		anchor.erase(p_side);
+		landing.erase(p_side);
 		return p_animated;
 	}
+	bool released = false;
 	if (anchor.has(p_side)) {
 		const Vector3 a = anchor[p_side];
 		const double apart = Vector2(p_animated.x - a.x, p_animated.z - a.z).length();
 		const double reach = Vector2(p_hip.x - a.x, p_hip.z - a.z).length();
-		if (apart <= RELEASE && reach <= FAR) {
+		if (apart <= RELEASE && reach <= std::max(FAR, (double)pin_reach.get(p_side, 0.0) + REACH_GROWTH)) { // (a crouched stance stands wider than FAR: the foot is let go when the reach GROWS, not when it is long)
 			return Vector3(a.x, p_animated.y, a.z);
 		}
+		anchor.erase(p_side);
+		released = true;
 	}
-	anchor[p_side] = p_animated;
+	if (moving <= SETTLED) {
+		Vector3 pinned = p_animated;
+		if (released && moving > 0.0001) {
+			Vector2 lead = velocity * (real_t)LEAD_FRAMES;
+			if (lead.length() > MAX_LEAD) {
+				lead = lead.normalized() * (real_t)MAX_LEAD;
+			}
+			pinned.x += lead.x;
+			pinned.z += lead.y;
+		}
+		// never closer than MIN_FEET (m, on the ground plane) to the other foot's pin: a stepping foot of a tight turn landed 0.10 m from the other on the 45 degree ramp
+		// (the other foot's pin, or where it is stepping to: its last pin)
+		for (int index = 0; index < landing.keys().size(); index++) {
+			const StringName other = landing.keys()[index];
+			if (other == p_side) {
+				continue;
+			}
+			const Vector3 o = landing[other];
+			Vector2 away(pinned.x - o.x, pinned.z - o.z);
+			if (away.length() < MIN_FEET) {
+				away = away.length() > 0.0001 ? away.normalized() : Vector2(1.0, 0.0);
+				pinned.x = o.x + away.x * (real_t)MIN_FEET;
+				pinned.z = o.z + away.y * (real_t)MIN_FEET;
+			}
+		}
+		landing[p_side] = pinned;
+		anchor[p_side] = pinned;
+		pin_reach[p_side] = Vector2(p_hip.x - pinned.x, p_hip.z - pinned.z).length();
+		serial[p_side] = (int)serial.get(p_side, 0) + 1;
+		return pinned;
+	}
 	return p_animated;
 }
 

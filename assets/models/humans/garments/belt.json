@@ -1,0 +1,36 @@
+{
+	"name": "belt",
+	"layer": 2,
+	"shape": "shell",
+	"covers": [
+		"torso"
+	],
+	"top": {
+		"at": "waist",
+		"above_hips": 0.11
+	},
+	"bottom": {
+		"below_hips": -0.06
+	},
+	"ease": {
+		"torso": 0.082,
+		"limb": 0.03,
+		"flare_torso": 0.0,
+		"flare_limb": 0.0
+	},
+	"openings": {
+		"waist": "bound",
+		"hem": "open"
+	},
+	"material": "belt_leather",
+	"smooth_passes": 80,
+	"pouch": {
+		"side": "l",
+		"width": 0.085,
+		"height": 0.095,
+		"depth": 0.032,
+		"buckle": true,
+		"tail": 0.13,
+		"out": 0.012
+	}
+}

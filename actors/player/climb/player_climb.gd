@@ -11,6 +11,10 @@ extends RefCounted
 enum State { FREE, HANG, MANTLE, WALL }
 
 const GRAB_SPEED_Y := 3.5 # m/s: faster upward than this the jump is still launching
+const HANG_FOOT_HIGH := 0.62 # m above the capsule's base: the toes on the wall face
+const HANG_FOOT_LOW := 0.36
+const HANG_FOOT_OUT := 0.12 # m the ankle is out from the wall face (the foot's thickness)
+const HANG_FOOT_WEIGHT := 0.9
 const GRAB_BLEND := 0.2 # s to settle into the hang
 const SHIMMY_SPEED := 1.0 # m/s
 const MANTLE_TIME := 1.0 # s
@@ -26,7 +30,7 @@ const LEAP_UP := 6.5 # m/s a leap off a hold goes up
 const LEAP_OUT := 3.0 # m/s it goes toward / away from the wall or sideways
 const WRIST_HANG := 1.78 # m the wrists are above the capsule in the hang clip (measured)
 const WRIST_UP := 2.0 # the same at the start of the pull-up clip
-const HANG_BACK := 0.0 # m out from the wall face the capsule hangs with the clips
+const HANG_BACK := 0.18 # m out from the wall face the capsule hangs with the clips
 const GRAB_CLIP_SPEED := 3.0 # the jump-to-hang clip plays this much faster than authored
 const GRAB_CLIP_TIME := 0.5 # s before the hang idle takes over
 const UP_SPEED := 2.0 # the pull-up clip plays this much faster than authored
@@ -292,8 +296,22 @@ func _place_hands(weight: float) -> void:
 		hands.targets[side] = on_top + right * (shuffle.along(side) - base) \
 				+ Vector3.UP * shuffle.lift(side)
 	hands.weight = weight
-	hands.foot_weight = 0.0 # the legs hang from a ledge
 	hands.foot_targets.clear()
+	hands.foot_weight = 0.0
+	if state == State.HANG or state == State.MANTLE: # (a hang puts the toes on the wall face: knees bent out, one foot higher, so the legs do not dangle straight, the body has a stance and no limb is in the wall; the pull-up keeps the feet on the face until they come up to the top)
+		var base_y := _player.global_position.y
+		var wall_point := _ledge["point"] as Vector3
+		var in_hang := state == State.HANG
+		for side: StringName in [&"left", &"right"]:
+			var lateral := (-0.17 if side == &"left" else 0.17)
+			var lift := ((HANG_FOOT_HIGH if side == &"left" else HANG_FOOT_LOW) if in_hang else 0.14)
+			hands.foot_targets[side] = Vector3(wall_point.x, base_y + lift, wall_point.z) + right * lateral + normal * HANG_FOOT_OUT
+		hands.knee_way = (normal + Vector3.UP * 0.3).normalized()
+		if in_hang:
+			hands.foot_weight = HANG_FOOT_WEIGHT * smoothstep(0.0, 0.3, _time)
+		else: # (pulling up: the feet stay on the wall face until the ankle reaches the top edge)
+			var ankle_y := base_y + 0.14
+			hands.foot_weight = HANG_FOOT_WEIGHT * (1.0 - smoothstep(wall_point.y - 0.35, wall_point.y + 0.05, ankle_y))
 
 
 func face(direction: Vector3, delta: float) -> void:

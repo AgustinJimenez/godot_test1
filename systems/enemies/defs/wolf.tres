@@ -1,0 +1,87 @@
+[gd_resource type="Resource" script_class="EnemyDef" format=3]
+
+[ext_resource type="Script" path="res://systems/enemies/attack_def.gd" id="1_fp7nf"]
+[ext_resource type="Script" path="res://systems/enemies/enemy_def.gd" id="2_q3s47"]
+[ext_resource type="PackedScene" path="res://assets/models/animals/wolf.glb" id="3_h5qvt"]
+
+[sub_resource type="Resource" id="Resource_ogp8u"]
+script = ExtResource("1_fp7nf")
+attack_name = &"bite"
+clip = &"attack_bite"
+damage = 14.0
+damage_type = 5
+reach = 1.25
+contact_time = 0.42
+cooldown = 0.9
+knockback = 1.5
+stagger = 0.15
+
+[sub_resource type="Resource" id="Resource_a54jq"]
+script = ExtResource("1_fp7nf")
+attack_name = &"pounce"
+kind = 1
+clip = &"attack_pounce"
+damage = 20.0
+damage_type = 5
+reach = 2.5
+min_range = 1.7
+recover_time = 0.7
+cooldown = 3.0
+knockback = 4.5
+stagger = 0.5
+lunge_speed = 6.5
+weight = 0.6
+
+[resource]
+script = ExtResource("2_q3s47")
+id = &"wolf"
+display_name = "Wolf"
+archetype = 1
+temperament = 2
+visual_scene = ExtResource("3_h5qvt")
+clips = {
+&"attack_bite": &"attack_bite",
+&"attack_gore": &"attack_gore",
+&"attack_pounce": &"attack_pounce",
+&"attack_swipe": &"attack_swipe",
+&"death": &"death",
+&"hit": &"hit",
+&"idle": &"idle",
+&"run": &"run",
+&"stalk": &"stalk",
+&"walk": &"walk"
+}
+capsule_radius = 0.28
+capsule_height = 0.95
+max_health = 55.0
+head_height = 0.82
+limb_height = 0.35
+walk_speed = 0.95
+run_speed = 7.0
+turn_speed = 7.0
+acceleration = 14.0
+wander_radius = 14.0
+walk_clip_speed = 0.723
+stalk_clip_speed = 0.327
+run_clip_speed = 4.129
+vision_range = 24.0
+vision_angle_deg = 150.0
+notice_time = 0.7
+hearing_scale = 1.3
+smell_range = 16.0
+lose_interest_time = 10.0
+attacks = Array[ExtResource("1_fp7nf")]([SubResource("Resource_ogp8u"), SubResource("Resource_a54jq")])
+flinch_damage = 18.0
+flee_health_fraction = 0.3
+territory_radius = 7.0
+alert_radius = 28.0
+sounds = {
+&"alert": ["res://assets/sfx/enemies/wolf_alert_1.wav", "res://assets/sfx/enemies/wolf_alert_2.wav"],
+&"attack": ["res://assets/sfx/enemies/wolf_attack_1.wav", "res://assets/sfx/enemies/wolf_attack_2.wav", "res://assets/sfx/enemies/wolf_attack_3.wav"],
+&"death": ["res://assets/sfx/enemies/wolf_death_1.wav", "res://assets/sfx/enemies/wolf_death_2.wav"],
+&"fall": ["res://assets/sfx/enemies/body_fall_1.wav", "res://assets/sfx/enemies/body_fall_2.wav"],
+&"hit": ["res://assets/sfx/enemies/wolf_hit_1.wav", "res://assets/sfx/enemies/wolf_hit_2.wav"],
+&"idle": ["res://assets/sfx/enemies/wolf_idle_1.wav", "res://assets/sfx/enemies/wolf_idle_2.wav"],
+&"impact": ["res://assets/sfx/enemies/hit_flesh_1.wav", "res://assets/sfx/enemies/hit_flesh_2.wav", "res://assets/sfx/enemies/hit_flesh_3.wav"]
+}
+voice_range = 120.0

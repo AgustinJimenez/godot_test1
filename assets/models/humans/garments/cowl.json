@@ -1,0 +1,45 @@
+{
+	"name": "cowl",
+	"layer": 2,
+	"shape": "shell",
+	"covers": [
+		"torso"
+	],
+	"top": {
+		"at": "neck"
+	},
+	"neckline": {
+		"round_ease": 0.012,
+		"v_depth": 0.05,
+		"v_width": 0.06
+	},
+	"bottom": {
+		"below_hips": -0.22
+	},
+	"ease": {
+		"torso": 0.07,
+		"limb": 0.03,
+		"flare_torso": 0.02,
+		"flare_limb": 0.0
+	},
+	"openings": {
+		"neck": "bound",
+		"hem": "open"
+	},
+	"material": "robe_wool",
+	"smooth_passes": 120,
+	"accessories": {
+		"hood": {
+			"thick": 0.055,
+			"width": 0.28,
+			"drop": 0.2,
+			"drape": 0.12
+		},
+		"strap": {
+			"shoulder": "l",
+			"width": 0.035,
+			"hip_x": 0.2,
+			"end_above_hem": -0.01
+		}
+	}
+}

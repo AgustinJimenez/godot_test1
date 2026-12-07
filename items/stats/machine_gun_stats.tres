@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="WeaponStats" format=3]
+
+[ext_resource type="Script" path="res://components/weapon_stats.gd" id="1_synac"]
+
+[resource]
+script = ExtResource("1_synac")
+display_name = "Machine gun"
+damage = 14.0
+weapon_range = 70.0
+falloff_scale = 0.45
+rounds_per_minute = 705.8823529411765
+spread_degrees = 1.1
+knockback = 0.8
+noise_radius = 65.0
+magazine_size = 30
+reload_seconds = 2.1

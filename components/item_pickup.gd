@@ -30,6 +30,9 @@ func _load_item_visual() -> void:
 
 
 func _on_interactable_interacted(player: Node3D) -> void:
+	var typed_player := player as Player
+	if typed_player != null and typed_player.item_hands != null and typed_player.item_hands.pick_up(self): # (the hand reaches for it first; the hands put it in the inventory at the grab)
+		return
 	var inventory: Inventory = player.get_node_or_null(^"Inventory")
 	if inventory == null:
 		return

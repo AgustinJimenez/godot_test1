@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="WeaponStats" format=3]
+
+[ext_resource type="Script" path="res://components/weapon_stats.gd" id="1_fjgej"]
+
+[resource]
+script = ExtResource("1_fjgej")
+display_name = "Fists"
+damage = 8.0
+damage_type = 0
+weapon_range = 1.15
+falloff_start = 1.15
+falloff_scale = 1.0
+rounds_per_minute = 90.0
+knockback = 2.0
+stagger = 0.25
+noise_radius = 4.0

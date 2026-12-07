@@ -52,6 +52,13 @@ snap_check() {
 	fi
 }
 
+# The checks' limits were measured on the profile's catalog character (the default MotusMan mesh sinks its soles 3.7 cm below the origin and fails ~9 of them): only the saved
+# parametric human (HumanAvatar) is switched off, so the results do not depend on whether this machine has one. PLAYER_STOCK_CHARACTER=1 forces the default mesh.
+export PLAYER_HUMAN_CHARACTER=
+
+# A stale script-class cache (a class_name added since the editor last ran) makes the avatar fail to compile and the whole suite silently runs on the fallback player.
+godot --headless --path "$project_dir" --import >/dev/null 2>&1 || true
+
 run "Project checks" "Project checks passed" \
 	"$project_dir/scripts/check.sh"
 
@@ -63,6 +70,8 @@ run "Foot IK v2 slope sweep (still or slide, never walk)" "FOOT_IK_V2_SLOPE_SWEE
 run "Foot IK v2 solver regression" "FOOT_IK_V2_SOLVER_CHECK PASS" \
 	godot --headless --path "$project_dir" --script \
 	res://tests/manual/foot_ik_v2/foot_ik_v2_solver_check.gd
+
+run "Torch arm hold (stays up while the chest twists; switches on from influence 0)" "TORCH_ARM_CHECK PASS" 	godot --headless --path "$project_dir" --script 	res://tests/manual/player/torch_arm_check.gd
 
 run "Foot IK v2 native maths (matches the GDScript; SKIP when not built)" "FOOT_IK_V2_NATIVE_CHECK \(PASS\|SKIP\)" \
 	godot --headless --path "$project_dir" --script \
@@ -231,6 +240,12 @@ run "Foot IK v2 ramp strafe (user scenario)" "FOOT_IK_V2_RAMP_CHECK PASS" \
 	godot --headless --fixed-fps 60 --quit-after 1200 --path "$project_dir" \
 	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-ramp-check
 
+# The same ramp strafe with the walk the player really sees in a window (the Mixamo temp walk; the headless one is the UAL walk): the foot of a part-planted step must lie on
+# the slope (align_foot's slope boost in foot_ik_core_native.cpp). It floated 9.5 cm over the 15 degree ramp before (limit 8 cm).
+run "Foot IK v2 ramp strafe, the walk the player sees" "FOOT_IK_V2_RAMP_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 1200 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-ramp-check --temp-walk
+
 # The last frame of a live session as a test: idle across the ramp slope after a run, a jump onto
 # the ramp and two walk/stop cycles. Both toe tips must be on the floor (the downhill foot used to
 # hang 4-8 cm up). Fails with --foot-ik-v2-no-pelvis-drop.
@@ -279,6 +294,82 @@ run "Foot IK v2 jump on the 45 deg ramp keeps the pelvis up (live regression)" \
 	"FOOT_IK_V2_IDLE_CHECK PASS" \
 	godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
 	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --jump45
+
+# A jump forward onto the stairs (live log): the standing pose after the landing is graded (no toe clip or float, pelvis in place).
+run "Foot IK v2 jump onto the stairs settles (live regression)" \
+	"FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --jump-stairs
+
+# Run, jump, turn about 230 degrees in the air (live log): the body lands sliding backward while the keys say forward; the clip must follow the body (not walk the wrong way for more than a few frames).
+run "Foot IK v2 jump turned in the air plays the clip of the way the body goes (live regression)" \
+	"FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --jump-turn
+
+# Sprinting up a 30 degree ramp (live report): the sprint used to hold 5.8 m/s and its clip; it must end, slow to the climb pace and play the slope clip.
+run "Foot IK v2 sprint up a slope slows down and plays the slope clip (live regression)" \
+	"FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --sprint-slope
+
+# Crouching is disabled on the 30 and 45 degree ramps (user request) and still works on the floor.
+run "Foot IK v2 no crouching on the 45 degree ramp" \
+	"FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 600 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --crouch-ramp
+run "Foot IK v2 no crouching on the 30 degree ramp" \
+	"FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 600 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --crouch-ramp --ramp-index=1
+run "Foot IK v2 crouching still works on the floor" \
+	"FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 600 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --crouch-ramp --on-floor
+
+# A mouse turn in place (live log: the feet slid with the body): the planted feet stay fixed and step at the twist limit, on the flat floor and on the 30 and 45 degree ramps.
+run "Foot IK v2 turn in place steps the feet (30 degree ramp)" \
+	"FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --turn-ramp
+run "Foot IK v2 turn in place steps the feet (45 degree ramp)" \
+	"FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --turn-ramp --ramp-index=2
+run "Foot IK v2 turn in place steps the feet (flat floor)" \
+	"FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --turn-ramp --on-floor
+# Crouched: the stance stands wider than the lock's FAR, the foot was released and re-pinned every 6 frames (a 4.7 cm hop each: 59 slide frames).
+run "Foot IK v2 turn in place crouched steps the feet (flat floor)" \
+	"FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --turn-ramp --turn-crouch --on-floor
+# A mouse flick (360 deg/s, a full circle each way): the animated ankle moves 4 cm a frame, the lock used to give up (SETTLED 0.04) and the feet rode the body: 62-72 slide frames.
+run "Foot IK v2 fast turn in place steps the feet (30 degree ramp)" \
+	"FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --turn-ramp --turn-fast
+run "Foot IK v2 fast turn in place steps the feet (45 degree ramp)" \
+	"FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --turn-ramp --turn-fast --ramp-index=2
+run "Foot IK v2 fast turn in place steps the feet (flat floor)" \
+	"FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --turn-ramp --turn-fast --on-floor
+
+# Walking up and down a steep ramp with the body turned sideways (live report): the sideways pace is capped like the slope walk and the pelvis sinks for a foot out of reach.
+# The limits are today's measured worst hang of a planted foot (target 0.08 m): they only catch a regression.
+# KNOWN OPEN, not graded here: the 30 degree ramp (--look-sides --ramp-index=1): the right foot's correction swings 0.28 m sideways and 0.3 m up in 5 frames at the start of the strafe down, and the leg reaches an impossible pose (TURN_FAULT, foot_step 9.9). Present before the strafe pace cap and the sink option.
+run "Foot IK v2 sideways walk up and down the 45 degree ramp (no worse than today)" \
+	"FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --look-sides --ramp-index=2 --look-limit=0.09
+run "Foot IK v2 sideways walk up and down the flat floor" \
+	"FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --look-sides --on-floor
 
 # Turn in place on the stairs, 2 degrees at a time through a full circle (v1's rotation-snap idea).
 # A resting foot turned toward the next riser used to be lifted 10 cm onto it (heel 8 cm under the
@@ -340,5 +431,81 @@ for spot in flat-turn ramp-edge-turn; do
 		res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --spawn="$spot" >"$log" 2>&1 || true
 	printf "INFO %s: %s\n" "$spot" "$("$project_dir/scripts/edge_turn_report.sh")"
 done
+
+# The ragdoll (AGENT_TASKS/003): knocked down on a flat floor it goes limp like a person: no explosion, every joint inside its human range (soft limits: +25 deg for a few
+# frames after an impact), nothing through the floor, at rest, lying, and curled up (the knees and hips well bent) instead of lying in a T.
+for ragdoll_scenario in fall push jump die; do
+	run "Ragdoll lab: $ragdoll_scenario (human joint ranges, comes to rest curled up)" \
+		"RAGDOLL_RESULT PASS" \
+		godot --headless --fixed-fps 60 --quit-after 800 --path "$project_dir" \
+		res://tests/manual/ragdoll/ragdoll_lab.tscn -- --scenario=$ragdoll_scenario
+done
+# Through the game's own path (Player.stun: the cloth taps, the capsule following the body): a push from every side, a car's blow, and a fall towards a wall (the hands hold on to it).
+for ragdoll_scenario in push pushback pushside fast wall; do
+	run "Ragdoll lab, the game's path: $ragdoll_scenario" 		"RAGDOLL_RESULT PASS" 		godot --headless --fixed-fps 60 --quit-after 800 --path "$project_dir" 		res://tests/manual/ragdoll/ragdoll_lab.tscn -- --scenario=$ragdoll_scenario --real
+done
+# A small blow is a stagger (the body keeps its feet), a medium one a stagger that ends in a fall, a hard one a fall at once (Player.hit).
+run "Stagger: small blows only stagger, medium ones stagger then fall, hard ones fall" 	"STAGGER_RESULT PASS" 	godot --headless --fixed-fps 60 --quit-after 2000 --path "$project_dir" 	res://tests/manual/ragdoll/stagger_check.tscn
+
+# Locomotion transitions (idle, walk, sprint, stop, back, strafes, diagonal, crouch, jump, roll): the largest rotation any joint makes in ONE frame of the final pose.
+# The limit is today's measured worst (a regression guard); the per-segment table printed by the lab lists the snaps that are still there (AGENT_TASKS/099).
+run "Locomotion transitions: no joint turns more than the measured worst in one frame" \
+	"SNAP_RESULT PASS" \
+	godot --headless --fixed-fps 60 --path "$project_dir" \
+	res://tests/manual/locomotion/transition_snap_lab.tscn
+
+# The same sequence on a slope, up and down (limits: today's worst plus a margin; the 30 deg uphill 72 deg is a jump's foot, the clip's own).
+for slope_run in "15 62" "-15 62" "30 62" "-30 62"; do
+	set -- $slope_run
+	run "Locomotion transitions on a $1 degree slope" \
+		"SNAP_RESULT PASS" \
+		godot --headless --fixed-fps 60 --path "$project_dir" \
+		res://tests/manual/locomotion/transition_snap_lab.tscn -- --slope="$1" --limit="$2"
+done
+
+# The same sequence walked from a flat floor onto a slope (up and down): the edge is crossed during the walk / sprint (limits: today's worst plus a margin; the jump's foot is the clip's own).
+for edge_run in "15 62" "-15 66" "30 75" "-30 62"; do
+	set -- $edge_run
+	run "Locomotion transitions across a slope edge of $1 degrees" \
+		"SNAP_RESULT PASS" \
+		godot --headless --fixed-fps 60 --path "$project_dir" \
+		res://tests/manual/locomotion/transition_snap_lab.tscn -- --ramp-edge="$1" --limit="$2"
+done
+
+# The mouse: slow turns, flicks, spins, walking and sprinting while turning (head and body yaw): no joint (the spine, neck and head included) turns more than the measured worst in one frame.
+for look_run in "0 45" "30 45" "-30 45"; do
+	set -- $look_run
+	run "Mouse look transitions on a $1 degree slope" \
+		"SNAP_RESULT PASS" \
+		godot --headless --fixed-fps 60 --path "$project_dir" \
+		res://tests/manual/locomotion/transition_snap_lab.tscn -- --look --slope="$1" --limit="$2"
+done
+
+# The stun lab: platforms with sliding pillars and a sweeper bar; the character walks into a cylinder, is knocked down (ragdoll) for a few seconds and gets up (Player.stun).
+run "IK lab stun course (x = 30): a hit by a cylinder stuns the character (ragdoll) and it recovers" \
+	"STUN_RESULT PASS" \
+	godot --headless --fixed-fps 60 --quit-after 2400 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --stun-check
+run "IK lab stun course: a sliding (orange) pillar passing through the character stuns it" 	"STUN_RESULT PASS" 	godot --headless --fixed-fps 60 --quit-after 3000 --path "$project_dir" 	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --stun-check --stun-pillar
+
+# Every ordered pair of 8 locomotion states (56 transitions): the worst one-frame joint turn of any transition. The roughest are the exits from the sprint (60 deg: the sprint's own leg speed plus a blend start, AGENT_TASKS/099).
+run "Locomotion blend pairs: no transition turns a joint more than the measured worst in one frame" \
+	"SNAP_RESULT PASS" \
+	godot --headless --fixed-fps 60 --path "$project_dir" \
+	res://tests/manual/locomotion/transition_snap_lab.tscn -- --pairs --limit=65
+
+# The weapons (AGENT_TASKS/103): the stick, the pistol and the machine gun through the real Player: exclusive equipping, reloading from the shared 9mm ammo, a semi-automatic pistol,
+# an automatic machine gun, their damage, and the stick's melee blow (aimed from the chest along the look direction).
+run "Weapons: stick, pistol (semi-automatic) and machine gun (automatic) equip, reload, fire and hit" \
+	"WEAPONS_RESULT PASS" \
+	godot --headless --fixed-fps 60 --quit-after 1800 --path "$project_dir" \
+	res://tests/manual/weapons/weapons_check.tscn
+
+# The dummy drops of the IK v2 lab (task 003): four stations (stairs, ramp, 3 m and 5.5 m ledges) where dummy characters are shoved down in a loop: each one is knocked down and gets up,
+# no NaN, no explosion, none through the floor.
+run "IK v2 lab dummy drops (ragdoll falls in a loop)" \
+	"DUMMY_RESULT PASS" \
+	godot --headless --fixed-fps 60 --quit-after 3200 --path "$project_dir" \
+	res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --dummy-check
 
 exit "$status"

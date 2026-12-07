@@ -42,6 +42,14 @@ var _edges_hung := 0
 var _edge_index := 0
 var _end_y := -1.0
 var _failures: Array[String] = []
+var _cam_prev := Vector3.ZERO
+var _cam_step_max := 0.0 ## the biggest eye move in one physics frame while climbing (m)
+var _cam_jerk_max := 0.0 ## the biggest change of that step between two frames (m)
+var _cam_step_prev := Vector3.ZERO
+var _eye_inside_frames := 0
+var _clip_frames := 0 ## frames in which a body bone or a wrist is inside the wall volume
+var _clip_worst := 0.0 ## the deepest (m)
+var _clip_bones: Dictionary = {}
 
 
 func _ready() -> void:
@@ -52,11 +60,14 @@ func _ready() -> void:
 	_add_box(Vector3(0.0, -0.2, 0.0), Vector3(40.0, 0.4, 40.0))
 	_add_box(Vector3(0.0, WALL_TOP * 0.5, -0.5), Vector3(WALL_HALF_WIDTH * 2.0, WALL_TOP, 1.0))
 	player = PLAYER_SCENE.instantiate() as Player
+	if "--first-person" in OS.get_cmdline_user_args():
+		player.third_person_start = false
 	add_child(player)
 	player.global_position = START
 	player.floor_max_angle = deg_to_rad(60.0)
 	INSTALL_V2.install(player.body, player.skeleton)
 	climb = INSTALL_CLIMB.install(player)
+	climb.hands.record_bones = true
 	if "--gals-ledge" in OS.get_cmdline_user_args(): # the reverse-engineered game's hang / grab / pull-up clips
 		load("res://tests/manual/ledge_anim/gals_ledge_clips.gd").apply(player, true)
 	if "--dump-chest" in OS.get_cmdline_user_args():
@@ -217,6 +228,7 @@ func _process(_delta: float) -> void:
 	if _shot_camera != null and not _shot_camera.current:
 		_shot_camera.make_current() # the player's own camera takes over on its first frames
 	_last_hand_error = _hand_error() # the skeleton is posed by now (the physics tick runs before it)
+	_measure_clipping()
 	if _shots and ((_phase == "hang" and _phase_frame in [5, 25])
 			or (_phase == "shimmy" and _phase_frame in [8, 16, 24, 32])
 			or (_phase in ["edge", "leap", "drop"] and _phase_frame in [12, 25, 40, 60, 90])
@@ -261,9 +273,53 @@ func _finish() -> void:
 	if _hung_from_top < 0.0 or _leap_speed < 4.0 or not _regrabbed or _end_y > 0.2:
 		_failures.append("drop-to-hang %.2f, leap speed %.1f, regrab %s, end y %.2f" % [
 				_hung_from_top, _leap_speed, _regrabbed, _end_y])
+	if _eye_inside_frames > 0:
+		_failures.append("the first-person eye was inside the wall for %d frames" % _eye_inside_frames)
+	if _clip_frames > 10 or _clip_worst > 0.08:
+		_failures.append("body inside the wall: %d frames, worst %.3f m" % [_clip_frames, _clip_worst])
 	var line := "CLIMB_CHECK %s hand_error=%.3f shimmy=%.2f hang_y=%.2f leap=%.1f regrab=%s " \
-			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f %s"
+			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d bones=%s %s"
 	print(line % ["PASS" if _failures.is_empty() else "FAIL", _hang_hand_error, _shimmy_moved,
 			_hung_from_top, _leap_speed, _regrabbed, _e_hang, _edges_hung, _hops, _walk_off_y, _end_y,
-			"; ".join(_failures)])
+			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, str(_clip_bones), "; ".join(_failures)])
 	get_tree().quit()
+
+
+## How far inside the wall block (x +-3, y 0..2.5, z -1..0) the body's main bones and the wrists are (frames and the deepest, m): none should be.
+func _measure_camera() -> void:
+	var eye := player.head.global_position
+	var point := PhysicsPointQueryParameters3D.new()
+	point.position = eye
+	point.collision_mask = 1
+	if player.camera.current and not get_world_3d().direct_space_state.intersect_point(point, 1).is_empty():
+		_eye_inside_frames += 1
+	if climb != null and climb.state != PlayerClimb.State.FREE and _cam_prev != Vector3.ZERO and climb._time > 0.3 and _phase in ["hang", "shimmy", "mantle"]:
+		var step := eye - _cam_prev
+		_cam_step_max = maxf(_cam_step_max, step.length())
+		_cam_jerk_max = maxf(_cam_jerk_max, (step - _cam_step_prev).length())
+		_cam_step_prev = step
+	else:
+		_cam_step_prev = Vector3.ZERO
+	_cam_prev = eye
+
+
+func _measure_clipping() -> void:
+	_measure_camera()
+	if player == null or player.skeleton == null or _phase in ["settle", "run"]:
+		return
+	var inside_any := false
+	var points := {}
+	for role in climb.hands.debug_bones:
+		points[role] = climb.hands.debug_bones[role]
+	for side: StringName in climb.hands.debug_wrist:
+		points["wrist_" + side] = climb.hands.debug_wrist[side]
+	for key in points:
+		var at: Vector3 = points[key]
+		var depth := minf(minf(at.y, WALL_TOP - at.y), minf(minf(WALL_HALF_WIDTH - absf(at.x), 1.0 + at.z), -at.z))
+		if depth > 0.03 and at.y > 0.2: # (3 cm tolerance for the skin; the ground below is not the wall)
+			inside_any = true
+			_clip_worst = maxf(_clip_worst, depth)
+			var tag := "%s@%s" % [key, _phase]
+			_clip_bones[tag] = maxf(float(_clip_bones.get(tag, 0.0)), snappedf(depth, 0.001))
+	if inside_any:
+		_clip_frames += 1

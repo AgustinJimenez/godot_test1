@@ -17,9 +17,20 @@ const HOLE_LIFETIME := 20.0
 @export var weapon_item: Item
 @export var ammo_item: Item
 @export var damage: float = 25.0
+## Optional: the weapon as data (damage type, fall-off, pellets, penetration, noise...). When set
+## it replaces damage / fire_range / spread_degrees / fire_interval.
+@export var stats: WeaponStats
+## How far a shot is heard when there are no stats (m).
+@export var noise_radius: float = 35.0
 @export var fire_range: float = 40.0
 @export var magazine_size: int = 7
 @export var fire_interval: float = 0.35
+## Hold the trigger to keep firing (a machine gun); false = one shot per press (a pistol).
+@export var automatic := false
+## Half-angle of the cone the bullets leave in (degrees; 0 = every bullet exactly where the camera looks).
+@export var spread_degrees: float = 0.0
+## How far each shot kicks the view up (radians; the player applies it).
+@export var recoil_pitch: float = 0.014
 @export var reload_time: float = 1.4
 @export var aim_fov: float = 55.0
 @export var hip_position := Vector3(0.24, -0.21, -0.46)
@@ -88,9 +99,10 @@ func _process(delta: float) -> void:
 		_flash_left -= delta
 		if _flash_left <= 0.0:
 			muzzle_flash.visible = false
+	visible = equipped and camera.current # (the viewmodel is the first-person view: in the third-person view the model in the character's hand is what is seen)
 	if not equipped:
 		return
-	if Input.is_action_just_pressed(&"fire"):
+	if Input.is_action_pressed(&"fire") if automatic else Input.is_action_just_pressed(&"fire"):
 		_try_fire()
 	elif Input.is_action_just_pressed(&"reload"):
 		_try_reload()
@@ -107,7 +119,7 @@ func _try_fire() -> void:
 		_cooldown = 0.3
 		return
 	magazine -= 1
-	_cooldown = fire_interval
+	_cooldown = stats.fire_interval() if stats != null else fire_interval
 	fire_sound.play()
 	muzzle_flash.visible = true
 	_flash_left = 0.05
@@ -123,7 +135,7 @@ func _try_reload() -> void:
 	if available == 0:
 		var hud := get_tree().get_first_node_in_group(&"hud")
 		if hud:
-			hud.toast("No 9mm ammo left")
+			hud.toast("No %s left" % ammo_item.display_name)
 		return
 	var taken: int = mini(magazine_size - magazine, available)
 	_inventory.remove_item(ammo_item, taken)
@@ -134,21 +146,56 @@ func _try_reload() -> void:
 
 
 func _hitscan() -> void:
+	var shooter := get_tree().get_first_node_in_group(&"player")
+	var pellets := stats.pellets if stats != null else 1
+	for _i in pellets:
+		var spread := stats.spread_degrees if stats != null else spread_degrees
+		var reach := stats.weapon_range if stats != null else fire_range
+		_fire_ray(spread, reach, shooter)
+	# a shot is loud: every enemy within earshot turns to it (a silenced weapon sets a small
+	# noise radius)
+	var loudness := stats.noise_radius if stats != null else noise_radius
+	EnemyNoise.emit(get_tree(), camera.global_position, loudness, shooter)
+
+
+## One ray from the camera: through `penetration` bodies, stopping at the first wall. Each
+## damageable body it meets takes a DamageInfo.
+func _fire_ray(spread_deg: float, reach: float, shooter: Node) -> void:
 	var from := camera.global_position
-	var to := from - camera.global_transform.basis.z * fire_range
-	var query := PhysicsRayQueryParameters3D.create(from, to, HIT_MASK)
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	if hit.is_empty():
-		return
-	var collider := hit["collider"] as Node
-	var target_health := collider.get_node_or_null(^"Health") as Health
-	if target_health:
-		var applied := target_health.apply_damage(damage)
-		if applied > 0.0:
-			DamageHitEffect.spawn(
-					get_tree().current_scene, hit["position"], hit["normal"])
-	else:
-		_spawn_bullet_hole(hit["position"], hit["normal"])
+	var direction := -camera.global_transform.basis.z
+	if spread_deg > 0.0: # a random point of the cone the bullet may leave in
+		var spread := deg_to_rad(spread_deg)
+		var basis := camera.global_transform.basis
+		direction = direction.rotated(basis.x, randf_range(-spread, spread))
+		direction = direction.rotated(basis.y, randf_range(-spread, spread))
+	var origin := from
+	var passes_left := stats.penetration if stats != null else 0
+	var excluded: Array[RID] = []
+	while true:
+		var query := PhysicsRayQueryParameters3D.create(origin, from + direction * reach, HIT_MASK)
+		query.exclude = excluded
+		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		if hit.is_empty():
+			return
+		var collider := hit["collider"] as Node
+		var target_health := collider.get_node_or_null(^"Health") as Health
+		if target_health == null:
+			_spawn_bullet_hole(hit["position"], hit["normal"])
+			return
+		var distance: float = from.distance_to(hit["position"])
+		var info: DamageInfo
+		if stats != null:
+			info = stats.make_hit(distance, hit["position"], hit["normal"], direction, shooter)
+		else:
+			info = DamageInfo.make(damage, DamageInfo.Type.BULLET, shooter)
+			info.at(hit["position"], hit["normal"], direction)
+		if target_health.apply_hit(info) > 0.0:
+			DamageHitEffect.spawn(get_tree().current_scene, hit["position"], hit["normal"])
+		if passes_left <= 0:
+			return
+		passes_left -= 1
+		excluded.append(hit["rid"])
+		origin = hit["position"] + direction * 0.02
 
 
 func _spawn_bullet_hole(pos: Vector3, normal: Vector3) -> void:

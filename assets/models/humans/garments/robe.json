@@ -1,0 +1,40 @@
+{
+	"name": "robe",
+	"layer": 1,
+	"shape": "shell",
+	"covers": [
+		"torso",
+		"upper_arm",
+		"forearm"
+	],
+	"top": {
+		"at": "neck"
+	},
+	"neckline": {
+		"round_ease": 0.015,
+		"v_depth": 0.05,
+		"v_width": 0.06
+	},
+	"bottom": {
+		"below_hips": 0.01
+	},
+	"sleeve_end": 0.5,
+	"ease": {
+		"torso": 0.045,
+		"limb": 0.04,
+		"flare_torso": 0.01,
+		"flare_limb": 0.0
+	},
+	"openings": {
+		"neck": "bound",
+		"sleeves": "bound",
+		"hem": "open"
+	},
+	"material": "robe_wool",
+	"sleeve_taper": 0.75,
+	"smooth_passes": 160,
+	"skirt": {
+		"length": 0.72,
+		"flare": 0.1
+	}
+}

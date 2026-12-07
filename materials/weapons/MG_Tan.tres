@@ -1,0 +1,15 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/weapon_spom.gdshader" id="1_shader"]
+
+[resource]
+resource_name = "MG_Tan"
+shader = ExtResource("1_shader")
+shader_parameter/kind = 2
+shader_parameter/albedo_color = Color(0.42, 0.36, 0.25, 1)
+shader_parameter/deep_color = Color(0.34, 0.29, 0.2, 1)
+shader_parameter/normal_strength = 0.5
+shader_parameter/metallic_amount = 0.0
+shader_parameter/roughness_base = 0.6
+shader_parameter/detail_scale = 500.0
+shader_parameter/relief_depth = 0.001

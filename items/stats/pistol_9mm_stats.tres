@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="WeaponStats" format=3]
+
+[ext_resource type="Script" path="res://components/weapon_stats.gd" id="1_7fixb"]
+
+[resource]
+script = ExtResource("1_7fixb")
+display_name = "9mm pistol"
+weapon_range = 60.0
+falloff_start = 25.0
+falloff_scale = 0.55
+rounds_per_minute = 171.42857142857144
+knockback = 2.0
+stagger = 0.2
+noise_radius = 45.0
+magazine_size = 7

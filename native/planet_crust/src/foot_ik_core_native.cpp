@@ -22,10 +22,16 @@ using namespace godot;
 namespace {
 // constants of foot_ik_v2_modifier.gd
 const double SUPPORT_STEP = 0.02, SUPPORT_RATE = 0.3, SUPPORT_TOLERANCE = 0.03, SUPPORT_MIN_PLANT = 0.9, SINK_MIN = 0.04, SINK_MAX = 0.25;
-const double LEDGE_DROP = 0.25, LEDGE_PROBED = 0.16, BODY_LAG_SNAP = 0.4, MOVING_HOLD_SECONDS = 0.3, CORRECTION_STEP = 0.03, UP_HALF_LIFE = 0.05, TILT_HALF_LIFE = 0.06, PELVIS_ACCEL = 20.0, LANDING_MIN_SPEED = 1.5, LANDING_ABSORB = 0.6, LANDING_MAX_SPEED = 2.0, MAX_LANDING_DIP = 0.10, LANDING_SECONDS = 0.35, KNEE_FOLLOWS_FOOT = 0.1;
+const double SLOPE_ALIGN_BOOST = 0.6; // how far a part-planted foot is brought to a slope's surface (1 = as fully planted)
+const double LEDGE_DROP = 0.25, LEDGE_PROBED = 0.16, BODY_LAG_SNAP = 0.4, MOVING_HOLD_SECONDS = 0.3, LOCK_AFTER_SECONDS = 0.3, CORRECTION_STEP = 0.03, UP_HALF_LIFE = 0.05, TILT_HALF_LIFE = 0.06, PELVIS_ACCEL = 20.0, LANDING_MIN_SPEED = 1.5, LANDING_ABSORB = 0.6, LANDING_MAX_SPEED = 2.0, MAX_LANDING_DIP = 0.10, LANDING_SECONDS = 0.35, LANDING_FAST_SECONDS = 0.6, LANDING_MIN_AIRTIME = 0.1, KNEE_FOLLOWS_FOOT = 0.1;
 const double LEVEL_TOLERANCE = 0.03, SOFT_PELVIS_DROP = 0.10, STANCE_SHIFT_STEP = 0.05, STANCE_RELEASE_SPEED = 0.6, TOE_TIP_FORWARD = 0.035;
-const double RISER_PENETRATION = 0.04, SOLE_GAP_TOLERANCE = 0.001, RISER_RETREAT_STEP = 0.012, JUMP_SPEED_EPSILON = 0.5;
-const double PLANT_FADE_START = 0.03, TOE_TIP_REACH = 0.10, PLANT_FADE_END = 0.14, PLANT_RATE = 8.0, PLANT_RELEASE_BELOW = 0.02;
+const double RISER_PENETRATION = 0.04, TOE_CLEAR_DEPTH = 0.06, TOE_CLEAR_STEP = 0.08, SOLE_GAP_TOLERANCE = 0.001, RISER_RETREAT_STEP = 0.012, JUMP_SPEED_EPSILON = 0.5;
+const double FOLD_START = 0.2, FOLD_FULL = 0.45;
+
+const double POLE_TURN_DEG = 14.0; // the most the knee's bend direction turns about the leg line in one frame
+const int RELEASE_WINDOW_FRAMES = 4; // frames after a release in which the correction turn is limited
+const double CORRECTION_TURN_DEG = 20.0; // the most the IK's correction of a leg bone turns in one frame
+const double PIN_MIN_FEET = 0.18, PLANT_FADE_START = 0.03, TOE_TIP_REACH = 0.10, PLANT_FADE_END = 0.14, PLANT_RATE = 8.0, PLANT_RELEASE_BELOW = 0.02;
 const double PELVIS_REACH_MARGIN = 0.012, PELVIS_PLANTED_TOLERANCE = 0.05;
 const int SOLE_SINK_SAMPLES = 40, SOLE_SINK_ATTEMPTS = 2, RISER_MAX_RETREATS = 4, CLEAR_ATTEMPTS = 8;
 
@@ -50,6 +56,9 @@ void FootIKV2CoreNative::_bind_methods() {
 }
 
 void FootIKV2CoreNative::reset() {
+	walk_anchor.clear();
+	walk_offset.clear();
+	walk_frame.clear();
 	dicts_ready = false;
 	body_bone_indices.clear();
 	body_bones_skeleton = nullptr;
@@ -100,6 +109,10 @@ void FootIKV2CoreNative::read_settings() {
 	GETD("reach_when_still", reach_when_still);
 	GETD("reach_when_moving", reach_when_moving);
 	GETD("stretch_when_moving", stretch_when_moving);
+	GETD("ramp_recent", ramp_recent);
+	GETD("input_held", input_held);
+	GETD("turning", turning);
+	GETD("sink_on_stretch", sink_on_stretch);
 	GETD("plant_fade", plant_fade);
 	GETD("reach_clamp_plant_min", reach_clamp_plant_min);
 	GETD("ground_filter", ground_filter);
@@ -194,6 +207,7 @@ void FootIKV2CoreNative::process(Skeleton3D *p_skeleton, Node *p_owner, double p
 		for (size_t i = 0; i < legs.size(); i++) {
 			place_foot((int)i);
 		}
+		limit_correction_turn();
 	}
 	publish_final_poses();
 	owner->set("_is_moving", is_moving);
@@ -240,6 +254,8 @@ void FootIKV2CoreNative::take_snapshot() {
 		base[i].hip = skel->get_bone_global_pose(leg.hip);
 		base[i].knee = skel->get_bone_global_pose(leg.knee);
 		base[i].foot = skel->get_bone_global_pose(leg.foot);
+		anim_local.resize(legs.size());
+		anim_local[i] = { skel->get_bone_pose_rotation(leg.hip), skel->get_bone_pose_rotation(leg.knee), skel->get_bone_pose_rotation(leg.foot) };
 	}
 	update_pelvis_drop();
 	for (size_t i = 0; i < legs.size(); i++) {
@@ -256,6 +272,7 @@ void FootIKV2CoreNative::update_pelvis_drop() {
 	const double delta = delta_physics;
 	bool moving = host != nullptr && Vector2(host->get_velocity().x, host->get_velocity().z).length() > P.still_speed;
 	moving_hold = moving ? MOVING_HOLD_SECONDS : std::max(moving_hold - delta, 0.0);
+	still_for = (moving || P.input_held) ? 0.0 : still_for + delta;
 	const bool ledge_stepping = ledge != nullptr ? (bool)ledge->get("stepping") : false;
 	moving = moving || moving_hold > 0.0 || ledge_stepping; // a stair step stalls the capsule
 	bool jumpish = false;
@@ -288,7 +305,7 @@ void FootIKV2CoreNative::update_pelvis_drop() {
 		const bool stepping_leg = (bool)debug_stepping.get(leg.side, false);
 		// a planted leg that cannot reach its ground while walking (a ramp's trailing foot) lowers the pelvis by the shortfall, as when standing; the
 		// open-loop estimate of the drop alone let it come back up under a foot that was still 13 cm short
-		if (moving && P.stretch_when_moving && (double)plant_weight.get(leg.side, 1.0) >= 0.9 && String(debug_state.get(leg.side, "")) == "stretched") {
+		if (moving && (P.stretch_when_moving || P.sink_on_stretch) && (double)plant_weight.get(leg.side, 1.0) >= 0.9 && String(debug_state.get(leg.side, "")) == "stretched") {
 			stretch_hold = std::max(stretch_hold, pelvis_drop + (double)solved.get("residual", 0.0));
 		}
 		if (!moving && String(debug_state.get(leg.side, "")) == "stretched") {
@@ -312,6 +329,10 @@ void FootIKV2CoreNative::update_pelvis_drop() {
 	// going down at a share of that speed and stops at the pelvis acceleration: the knees take the landing. The dip then fades out over LANDING_SECONDS.
 	if (host != nullptr) {
 		const bool on_floor = host->is_on_floor();
+		airborne_for = on_floor ? (was_floor ? 0.0 : airborne_for) : airborne_for + delta;
+		if (on_floor && !was_floor && airborne_for >= LANDING_MIN_AIRTIME) {
+			landing_fast_left = LANDING_FAST_SECONDS; // any touchdown (a jump onto a stair): the pelvis re-adjusts at the standing speeds, not the 0.25 m/s of walking
+		}
 		if (on_floor && !was_floor && last_vy < -LANDING_MIN_SPEED) {
 			const double v = std::min(-last_vy * LANDING_ABSORB, LANDING_MAX_SPEED);
 			landing_kick = v; // applied from the NEXT frame: the capsule's own last fall step is already in this one
@@ -329,8 +350,10 @@ void FootIKV2CoreNative::update_pelvis_drop() {
 		needed = std::min(std::max(needed, landing_dip * landing_left / LANDING_SECONDS), P.max_pelvis_drop);
 		landing_left = std::max(landing_left - delta, 0.0);
 	}
-	const double attack = moving ? P.moving_pelvis_rate : P.pelvis_attack_speed;
-	const double release = (moving && !jumpish) ? P.moving_pelvis_rate : P.pelvis_release_speed;
+	const bool landing_fast = landing_fast_left > 0.0;
+	landing_fast_left = std::max(landing_fast_left - delta, 0.0);
+	const double attack = (moving && !landing_fast) ? P.moving_pelvis_rate : P.pelvis_attack_speed;
+	const double release = (moving && !jumpish && !landing_fast) ? P.moving_pelvis_rate : P.pelvis_release_speed;
 	// The speed limits above still hold, but the speed now builds up and dies away at PELVIS_ACCEL instead of starting at once at the full rate
 	// (a 20 cm dip on a 30 degree ramp began at 1.5 m/s on one frame: a lurch, AGENT_TASKS/098); the speed is also kept low enough to stop at `needed`.
 	const double error = needed - pelvis_drop;
@@ -419,6 +442,10 @@ double FootIKV2CoreNative::plan_stance(bool p_moving, double p_delta) {
 				shift += STANCE_SHIFT_STEP;
 			}
 			drop = best_drop;
+		}
+		// (a foot that has to step in at a stop on the top of a ramp walks there: the whole 0.22 m in one frame flung the knee sideways)
+		if (P.ramp_recent) {
+			chosen = std::min(chosen, current + 1.2 * p_delta);
 		}
 		const double held = std::max(chosen, current - STANCE_RELEASE_SPEED * p_delta);
 		stance_shift[side] = held;
@@ -510,6 +537,63 @@ bool FootIKV2CoreNative::ease_release(int p_leg, const Vector3 &p_animated_local
 	return true;
 }
 
+// A foot the animation holds planted while the body walks a ramp stays where it was put down (x, z): the clip's stance travel never matches the ground speed exactly,
+// so the planted foot rode the body forward by 20-50% of its travel and was dragged back at its lift (measured in the lab, AGENT_TASKS/098). It lets go when the
+// animation lifts it, when it falls too far from the animation or when the leg would be stretched; the distance to the animation then closes over WALK_RELEASE_SECONDS.
+Vector3 FootIKV2CoreNative::walk_held(const StringName &p_side, const Vector3 &p_animated, const Vector3 &p_hip, double p_reach) {
+	const double MAX_APART = 0.30, REACH_FRACTION = 0.97, WALK_RELEASE_SECONDS = 0.12;
+	CharacterBody3D *host = host_node != nullptr ? Object::cast_to<CharacterBody3D>(host_node) : nullptr;
+	const bool on_ramp = host != nullptr && host->is_on_floor() && host->get_floor_normal().y < 0.99f; // (the lead-in on the flat, with the ramp clip already playing, keeps the plain animation)
+	if (!(P.stretch_when_moving && is_moving && on_ramp)) {
+		walk_anchor.erase(p_side);
+		walk_offset.erase(p_side);
+		return p_animated;
+	}
+	const bool planted = (double)plant_state.get(p_side, 0.0) >= (walk_anchor.has(p_side) ? 0.9 : 0.2); // (holds from mid-landing, the foot already comes down where it will stay)
+	Vector3 offset = walk_offset.get(p_side, Vector3());
+	const int frame_now = frames();
+	const bool fresh = (int)walk_frame.get(p_side, -1) != frame_now; // (place_foot may run more than once a frame)
+	walk_frame[p_side] = frame_now;
+	if (planted) {
+		if (!walk_anchor.has(p_side)) {
+			walk_anchor[p_side] = p_animated + Vector3(offset.x, 0, offset.z); // keeps the foot where it is now
+			offset = Vector3();
+			walk_offset.erase(p_side);
+		}
+		const Vector3 a = walk_anchor[p_side];
+		const double apart = Vector2(a.x - p_animated.x, a.z - p_animated.z).length();
+		const double stretch = p_hip.distance_to(Vector3(a.x, p_animated.y, a.z));
+		if (apart <= MAX_APART && stretch <= p_reach * REACH_FRACTION) {
+			return Vector3(a.x, p_animated.y, a.z);
+		}
+		offset = Vector3(a.x - p_animated.x, 0, a.z - p_animated.z);
+		walk_anchor.erase(p_side);
+	} else if (walk_anchor.has(p_side)) {
+		const Vector3 a = walk_anchor[p_side];
+		offset = Vector3(a.x - p_animated.x, 0, a.z - p_animated.z);
+		walk_anchor.erase(p_side);
+	}
+	if (fresh) {
+		offset *= (real_t)std::exp(-delta_physics / WALK_RELEASE_SECONDS);
+	}
+	if (offset.length_squared() < 1e-8f) {
+		walk_offset.erase(p_side);
+		return p_animated;
+	}
+	walk_offset[p_side] = offset;
+	return p_animated + offset;
+}
+
+// Where the ankle goes for a ground point and its normal. Along a normal (ground + normal * ankle height) the ankle of a foot on a ramp is also pushed DOWN the slope (7 cm at 45 degrees),
+// and the resample pass then pushed it again: the foot landed 14 cm behind the animation, a step back in the 9 frames of each landing (AGENT_TASKS/098, measured per frame).
+// While a ramp is walked the ankle keeps the animation's x and z and takes the height that puts its sole on the slope.
+Vector3 FootIKV2CoreNative::ankle_target(const Vector3 &p_ground, const Vector3 &p_normal, const Vector3 &p_animated) const {
+	if (P.stretch_when_moving && is_moving && p_normal.y < 0.99f && p_normal.y > 0.3f) {
+		return Vector3(p_animated.x, p_ground.y + (real_t)(P.ankle_height / p_normal.y), p_animated.z);
+	}
+	return p_ground + p_normal * (real_t)P.ankle_height;
+}
+
 void FootIKV2CoreNative::place_foot(int p_leg) {
 	const Leg &leg = legs[p_leg];
 	const StringName side = leg.side;
@@ -518,11 +602,46 @@ void FootIKV2CoreNative::place_foot(int p_leg) {
 	const Transform3D to_local = to_world.affine_inverse();
 	Vector3 animated_ankle = to_world.xform(b.foot.origin);
 	const Vector3 hip_world = to_world.xform(b.hip.origin);
-	const bool rests = P.foot_lock && !is_moving && (animated_ankle.y - to_world.origin.y - P.ankle_height < PLANT_FADE_START);
+	bool rests = P.foot_lock && !is_moving && !P.input_held && (still_for >= LOCK_AFTER_SECONDS || P.turning) && (animated_ankle.y - to_world.origin.y - P.ankle_height < PLANT_FADE_START);
+	const Vector3 raw_animated = animated_ankle; // (a foot being released eases to the animation itself: the walk hold below is only for a foot that is down)
+	if (rests && !ground_flat_around(animated_ankle, hip_world)) {
+		rests = false; // a riser or an edge within a foot's turn: the pin would swing the toe off the tread, so the foot follows the body as before
+	}
+	const Vector3 unlocked = animated_ankle;
+	lock->frame_scale = delta_physics * 60.0;
 	animated_ankle = lock->held(side, animated_ankle, hip_world, rests);
-	debug_animated_ankle[side] = animated_ankle;
+	const Vector3 lock_offset(animated_ankle.x - unlocked.x, 0.0f, animated_ankle.z - unlocked.z); // (what the pin moved it: the published reference leaves it out, so a re-pin is not a pop in the checks)
+	animated_ankle = walk_held(side, animated_ankle, hip_world, leg.upper + leg.lower);
+	debug_animated_ankle[side] = animated_ankle - lock_offset;
 	const double shift = stance_shift.get(side, 0.0);
-	const Vector3 sample = animated_ankle + inward(animated_ankle, hip_world) * (real_t)shift;
+	// a pinned foot keeps the direction the stance shift pushed it when it was pinned: the body turning under it must not swing the ground sample (and the foot with it) round the pin
+	Vector3 shift_dir = inward(animated_ankle, hip_world);
+	Vector3 pinned_offset = shift_dir * (real_t)shift;
+	const int pin = lock->pin_serial(side);
+	pin_now[side] = rests && pin >= 0;
+	if (rests && pin >= 0) {
+		if (!held_inward.has(side) || (int)held_serial.get(side, -2) != pin) {
+			held_inward[side] = shift_dir * (real_t)shift; // (the whole offset: its size follows the pelvis plan, which must not move a pinned foot either)
+			held_serial[side] = pin;
+		}
+		pinned_offset = held_inward[side];
+	} else {
+		held_inward.erase(side);
+	}
+	Vector3 sample = animated_ankle + pinned_offset;
+	// a pinned foot never lands closer than PIN_MIN_FEET to where the other foot stands (the stance shifts of the ramp drew both feet together: 4-5 cm apart on the 30 and 45 degree ramps)
+	if (rests && pin >= 0 && legs.size() == 2) {
+		const StringName other_side = legs[1 - p_leg].side;
+		if (debug_ground.has(other_side)) {
+			const Vector3 other_ground = debug_ground[other_side];
+			Vector2 apart(sample.x - other_ground.x, sample.z - other_ground.z);
+			if (apart.length() < PIN_MIN_FEET) {
+				apart = apart.length() > 0.0001 ? apart.normalized() : Vector2(1.0, 0.0);
+				sample.x = other_ground.x + apart.x * (real_t)PIN_MIN_FEET;
+				sample.z = other_ground.z + apart.y * (real_t)PIN_MIN_FEET;
+			}
+		}
+	}
 	const Dictionary hit = ground_hit(sample, hip_world);
 	if (hit.is_empty()) {
 		debug_skip_reason[side] = "no_ground";
@@ -530,7 +649,7 @@ void FootIKV2CoreNative::place_foot(int p_leg) {
 		debug_state[side] = "released";
 		// a foot that was lifted off the ground by a correction (a swing foot over a ramp) eases back to the animation like an out-of-reach one, not in one frame
 		// (found by the per-frame foot step: 0.228 m at the step onto the 45 degree ramp with the stair clip)
-		const bool eased = ease_release(p_leg, to_local.xform(animated_ankle));
+		const bool eased = ease_release(p_leg, to_local.xform(raw_animated));
 		if (!eased) {
 			note_released(side);
 		}
@@ -566,6 +685,7 @@ void FootIKV2CoreNative::place_foot(int p_leg) {
 		return;
 	}
 	Vector3 target = ground_pos + normal * (real_t)P.ankle_height;
+	target = ankle_target(ground_pos, normal, animated_ankle);
 	const bool keeps = is_moving && normal.y >= 0.999 && std::abs(ground_pos.y - to_world.origin.y) < 0.03 && toe_on_flat(p_leg);
 	keep_pitch[side] = keeps;
 	keep_rotation[side] = keeps || (!is_moving && normal.y >= 0.999 && std::abs(ground_pos.y - to_world.origin.y) < 0.03 && toe_on_flat(p_leg));
@@ -591,7 +711,7 @@ void FootIKV2CoreNative::place_foot(int p_leg) {
 		debug_skip_reason[side] = "mid_swing";
 		debug_target.erase(side);
 		debug_state[side] = "released";
-		if (ease_release(p_leg, to_local.xform(animated_ankle))) {
+		if (ease_release(p_leg, to_local.xform(raw_animated))) {
 			return;
 		}
 		note_released(side);
@@ -626,7 +746,7 @@ void FootIKV2CoreNative::place_foot(int p_leg) {
 	}
 	debug_target[side] = target;
 	debug_skip_reason[side] = clamped ? "reach_clamped" : "";
-	debug_animated_ankle[side] = animated_ankle;
+	debug_animated_ankle[side] = animated_ankle - lock_offset;
 	debug_ground[side] = ground_pos;
 	solve(p_leg, blended);
 	const Vector3 tilt = smooth_tilt(side, normal);
@@ -680,6 +800,7 @@ void FootIKV2CoreNative::limit_step(int p_leg) {
 	const Leg &leg = legs[p_leg];
 	const Vector3 here = skel->get_bone_global_pose(leg.foot).origin;
 	const bool planted = !is_moving && (double)plant_weight.get(leg.side, 1.0) >= SUPPORT_MIN_PLANT;
+	stepper->frame_scale = delta_physics * 60.0;
 	const Vector3 moved = stepper->limit(leg.side, frames(), here, planted);
 	debug_stepping[leg.side] = stepper->get_stepping().get(leg.side, false);
 	if (!moved.is_equal_approx(here)) {
@@ -714,7 +835,14 @@ void FootIKV2CoreNative::align_foot(int p_leg, const Vector3 &p_normal) {
 	if (keep_pose) {
 		record["reason"] = "animated";
 	}
-	const Quaternion blended = Quaternion().slerp(Quaternion(sole, want), (real_t)(keep_pose ? 0.0 : P.weight * (double)plant_weight.get(side, 1.0)));
+	// On a slope a foot that is only part-planted (a heel strike or a toe-off on the ramp) must still lie on it: the animation's flat foot leaves the toe floating
+	// ~0.2 m * tan(slope) above a downhill surface (found by the video review: 6.6-9.5 cm on the 15 degree ramp with the walk the player sees, limit 8 cm). The planted
+	// share is raised towards 1 with the slope's steepness (none on flat ground), but never for a foot whose own pitch is kept (the clip's heel strike / toe-off).
+	const double slope_deg = Math::rad_to_deg(Math::acos(CLAMP((double)p_normal.dot(up()), -1.0, 1.0)));
+	const double slope_boost = CLAMP((slope_deg - 4.0) / 8.0, 0.0, 1.0) * SLOPE_ALIGN_BOOST;
+	const double plant_share = (double)plant_weight.get(side, 1.0);
+	const double align_share = plant_share + (1.0 - plant_share) * slope_boost;
+	const Quaternion blended = Quaternion().slerp(Quaternion(sole, want), (real_t)(keep_pose ? 0.0 : P.weight * align_share));
 	if (blended.get_angle() >= 0.0001) {
 		pose.basis = Basis(blended) * pose.basis;
 		skel->set_bone_global_pose(leg.foot, pose);
@@ -724,7 +852,7 @@ void FootIKV2CoreNative::align_foot(int p_leg, const Vector3 &p_normal) {
 	debug_align[side] = record;
 }
 
-void FootIKV2CoreNative::clear_toe(int p_leg, const Transform3D &p_to_world, const Vector3 &p_hip_world) {
+void FootIKV2CoreNative::clear_toe(int p_leg, const Transform3D &p_to_world, const Vector3 &p_hip_world, bool p_from_foot) {
 	const Leg &leg = legs[p_leg];
 	const StringName side = leg.side;
 	int retreats = 0;
@@ -755,7 +883,7 @@ void FootIKV2CoreNative::clear_toe(int p_leg, const Transform3D &p_to_world, con
 			return;
 		}
 		Vector3 target = debug_target.get(side, toe_point);
-		if (attempt == 0 && (double)plant_weight.get(side, 1.0) < 0.999) {
+		if (attempt == 0 && (p_from_foot || (double)plant_weight.get(side, 1.0) < 0.999)) {
 			// a foot still fading onto the ground is only part way to its ground target: lift from where it stands, not from the full ground target
 			// (the lift of 17 cm at a heel strike landed on top of the full target while the plant weight was 0.4: floor-walk IK jerk 0.209)
 			target = foot_world.origin;
@@ -816,16 +944,29 @@ void FootIKV2CoreNative::flatten_support(int p_leg, const Transform3D &p_to_worl
 		support_last[side] = shift;
 		support_frame[side] = frames();
 	}
-	if (std::abs(shift) > 0.0005) {
+	// a pinned foot keeps the support shift it had when it was pinned, as a vector in the world: the shift is along the foot's forward, and the body turning
+	// under the pin swung that forward (and the foot along its arc) a millimetre or two a frame
+	Vector3 shift_vec = forward * (real_t)shift;
+	const int pin = lock->pin_serial(side);
+	if (pin_now.get(side, false) && pin >= 0) {
+		if (!held_support.has(side) || (int)held_support_serial.get(side, -2) != pin) {
+			held_support[side] = shift_vec;
+			held_support_serial[side] = pin;
+		}
+		shift_vec = held_support[side];
+	} else {
+		held_support.erase(side);
+	}
+	if (shift_vec.length() > 0.0005) {
 		Vector3 target = debug_target.get(side, foot_world.origin);
-		target += forward * (real_t)shift;
+		target += shift_vec;
 		debug_target[side] = target;
-		debug_support_shift[side] = shift;
+		debug_support_shift[side] = shift_vec.dot(forward);
 		solve(p_leg, p_to_world.affine_inverse().xform(target));
 		align_foot(p_leg, normal);
 		resample_and_correct(p_leg, p_hip_world);
 		for (int index = 0; index < points.size(); index++) {
-			points.set(index, points[index] + forward * (real_t)shift);
+			points.set(index, points[index] + shift_vec);
 		}
 	}
 	if (!is_moving) {
@@ -928,7 +1069,7 @@ void FootIKV2CoreNative::resample_and_correct(int p_leg, const Vector3 &p_hip_wo
 	debug_ground[side] = again_position;
 	const Vector3 tilt = smooth_tilt(side, normal);
 	debug_ground_normal[side] = tilt;
-	const Vector3 target = again_position + normal * (real_t)P.ankle_height;
+	const Vector3 target = ankle_target(again_position, normal, debug_animated_ankle.get(side, landed_world));
 	debug_target[side] = target;
 	// (blended from the animated ankle, as place_foot does: from the landed foot the plant fade would be applied twice, and only on the frames the
 	// ground under the foot moved 5 mm, which pulled a toeing-off foot 6 cm down and let it go in one frame: found by the planet soak, task 093)
@@ -1024,9 +1165,79 @@ void FootIKV2CoreNative::solve(int p_leg, const Vector3 &p_target) {
 	for (const Leg &other : legs) {
 		level = level && std::abs((double)((Vector3)debug_ground.get(other.side, Vector3())).y - (double)skel_global.origin.y) < LEVEL_TOLERANCE;
 	}
-	const Vector3 knee_hint_point = (level ? steady : rest_hint).lerp(animated_knee, (real_t)walk);
-	const PackedVector3Array solved = FootIKV2Native::solve(hip_pos, knee_hint_point, p_target, leg.upper, leg.lower, leg.rest_pole, P.max_knee_flexion_deg,
+	// The animated knee as the pole turns the knee's plane with every cm the foot is held away from the animated one (a leg of 0.8 m turns 0.2 m of foot offset into
+	// 10-20 cm of sideways knee at a nearly straight leg: the knee flicking out on the held foot of a ramp walk). On a ramp walk the pole keeps the animated knee's
+	// bend DIRECTION, taken perpendicular to the new hip-to-target line, at the animated knee's place along it.
+	Vector3 animated_pole = animated_knee;
+	if (P.stretch_when_moving && is_moving) {
+		const Vector3 old_line = b.foot.origin - hip_pos;
+		const Vector3 new_line = p_target - hip_pos;
+		if (old_line.length_squared() > 1e-6f && new_line.length_squared() > 1e-6f) {
+			const Vector3 old_dir = old_line.normalized();
+			const Vector3 new_dir = new_line.normalized();
+			const Vector3 knee_arm = animated_knee - hip_pos;
+			const Vector3 bend = knee_arm - old_dir * knee_arm.dot(old_dir); // perpendicular to the animated leg line
+			const Vector3 bend_new = bend - new_dir * bend.dot(new_dir);
+			animated_pole = hip_pos + new_dir * (real_t)knee_arm.dot(old_dir) + bend_new;
+		}
+	}
+	Vector3 knee_hint_point = (level ? steady : rest_hint).lerp(animated_pole, (real_t)walk);
+	// A leg folded far more than the animation's (a foot stepping up onto the next climb, or pulled under the hip at a stop) takes its knee direction from an animated leg
+	// that was nearly straight: the part of the hint across the leg is a few cm and mostly lateral, and the knee swung 20-30 cm out. The more the leg is shortened against
+	// the animation's, the more the bend direction goes to the resting one (forward).
+	{
+		const Vector3 line = p_target - hip_pos;
+		const double animated_length = (b.foot.origin - hip_pos).length();
+		const double fold = animated_length > 1e-4 ? 1.0 - line.length() / animated_length : 0.0;
+		const double turn = std::clamp((fold - FOLD_START) / (FOLD_FULL - FOLD_START), 0.0, 1.0);
+		if ((P.stretch_when_moving || P.ramp_recent) && turn > 0.0 && line.length_squared() > 1e-6f) {
+			const Vector3 line_dir = line.normalized();
+			const Vector3 hint_arm = knee_hint_point - hip_pos;
+			const Vector3 hint_across = hint_arm - line_dir * hint_arm.dot(line_dir);
+			const Vector3 rest_arm = rest_hint - hip_pos;
+			const Vector3 rest_across = rest_arm - line_dir * rest_arm.dot(line_dir);
+			if (hint_across.length_squared() > 1e-8f && rest_across.length_squared() > 1e-8f) {
+				const Vector3 want = rest_across.normalized();
+				const Vector3 have = hint_across.normalized();
+				const Vector3 turned = have.slerp(want, (real_t)turn);
+				knee_hint_point = hip_pos + line_dir * hint_arm.dot(line_dir) + turned * hint_across.length();
+			}
+		}
+	}
+	PackedVector3Array solved = FootIKV2Native::solve(hip_pos, knee_hint_point, p_target, leg.upper, leg.lower, leg.rest_pole, P.max_knee_flexion_deg,
 			P.max_hip_swing_deg, skel_down, walk);
+	// The knee's bend direction (the knee's side of the hip-to-ankle line) turns at most POLE_TURN_DEG a frame: a hint that points almost along the leg line has a tiny, unstable
+	// part across it, and the knee swung sideways for one frame at the crouch walk's start (pole x -0.2 -> 0.82 -> 0.37, thigh 52 / calf 44 / foot 72 degrees, transition_snap_lab).
+	// Turning the knee about the hip-to-ankle line keeps both bone lengths.
+	{
+		const Vector3 ankle_point = solved[1];
+		const Vector3 leg_line = ankle_point - hip_pos;
+		if (leg_line.length_squared() > 1e-6f) {
+			const Vector3 line_dir = leg_line.normalized();
+			const Vector3 knee_arm = (Vector3)solved[0] - hip_pos;
+			const Vector3 across = knee_arm - line_dir * knee_arm.dot(line_dir);
+			if (across.length_squared() > 1e-8f) {
+				Vector3 across_dir = across.normalized();
+				if ((int)pole_frame.get(side, -1) != frames()) {
+					pole_start[side] = pole_prev.get(side, across_dir);
+					pole_start_frame[side] = pole_frame.get(side, -100);
+					pole_frame[side] = frames();
+				}
+				Vector3 before = pole_start.get(side, across_dir);
+				before -= line_dir * before.dot(line_dir);
+				if (frames() - (int)pole_start_frame.get(side, -100) <= (int)std::ceil(3.0 / (delta_physics * 60.0) - 0.001) && before.length_squared() > 1e-8f) {
+					before = before.normalized();
+					const double angle = (double)before.angle_to(across_dir);
+					const double limit = Math::deg_to_rad(POLE_TURN_DEG) * delta_physics * 60.0; // (per frame at 60 Hz, per second otherwise)
+					if (angle > limit) {
+						across_dir = before.slerp(across_dir, (real_t)(limit / angle)).normalized();
+						solved[0] = hip_pos + line_dir * knee_arm.dot(line_dir) + across_dir * across.length();
+					}
+				}
+				pole_prev[side] = across_dir;
+			}
+		}
+	}
 	aim(leg.hip, leg.knee, solved[0], b.hip.basis);
 	aim(leg.knee, leg.foot, solved[1], b.knee.basis);
 	if ((bool)keep_rotation.get(side, false)) {
@@ -1141,10 +1352,13 @@ void FootIKV2CoreNative::ease_correction(int p_leg) {
 		solve(p_leg, animated + eased);
 		align_foot(p_leg, get_vec(debug_ground_normal, side, up()));
 		const Transform3D to_world = skel->get_global_transform();
-		clear_toe(p_leg, to_world, to_world.xform(b.hip.origin));
+		clear_toe(p_leg, to_world, to_world.xform(b.hip.origin), false);
 		Vector3 extra = skel->get_bone_global_pose(leg.foot).origin - animated - eased;
-		if (extra.length() > step) {
-			eased += extra.normalized() * (real_t)step;
+		// the lift that clears a toe out of a riser may be larger than the easing step (a 0.20 m step-up left the toe 18 cm inside the riser for 12 frames at 3 cm a frame)
+		// Only a toe deeper than TOE_CLEAR_DEPTH inside the riser is let through fast (TOE_CLEAR_STEP a frame): a toe a few cm inside keeps the 3 cm easing (no hop).
+		const double extra_step = (double)extra.length() > TOE_CLEAR_DEPTH ? std::max(step, TOE_CLEAR_STEP * delta_physics * 60.0) : step;
+		if (extra.length() > extra_step) {
+			eased += extra.normalized() * (real_t)extra_step;
 			solve(p_leg, animated + eased);
 			align_foot(p_leg, get_vec(debug_ground_normal, side, up()));
 			extra = Vector3();
@@ -1152,5 +1366,69 @@ void FootIKV2CoreNative::ease_correction(int p_leg) {
 		record["end"] = eased + extra;
 		Dictionary solved = debug_solve[side];
 		solved["eased"] = true;
+	}
+}
+
+// One flat (or evenly sloped) surface within PIN_DISC of the ankle, probed on the four world axes: a turn under a pinned foot sweeps its toe and heel round that disc.
+bool FootIKV2CoreNative::ground_flat_around(const Vector3 &p_ankle, const Vector3 &p_hip) {
+	const double PIN_DISC = 0.22, PIN_FLAT = 0.03;
+	const Dictionary center = ray(p_ankle, p_hip);
+	if (center.is_empty()) {
+		return false;
+	}
+	const Vector3 c = center["position"];
+	const Vector3 n = center["normal"];
+	if (n.y < 0.2f) {
+		return false;
+	}
+	const Vector3 offsets[4] = { Vector3(PIN_DISC, 0, 0), Vector3(-PIN_DISC, 0, 0), Vector3(0, 0, PIN_DISC), Vector3(0, 0, -PIN_DISC) };
+	for (const Vector3 &offset : offsets) {
+		const Dictionary hit = ray(p_ankle + offset, p_hip);
+		if (hit.is_empty()) {
+			return false;
+		}
+		const double expected = (double)c.y - ((double)n.x * offset.x + (double)n.z * offset.z) / (double)n.y;
+		if (std::abs((double)((Vector3)hit["position"]).y - expected) > PIN_FLAT) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// The foot IK's CORRECTION of a leg bone (the rotation it adds to the animation's own local rotation) may change by at most CORRECTION_TURN_DEG a frame: the animation's own
+// motion passes untouched. A leg that is released and re-engaged by the IK within a few frames (the ground ray under a swinging foot missing, a foot out of reach for a frame, the
+// pin letting go) used to pop: a calf turned 64 degrees in one frame, sprinting up a 30 degree slope while turning (transition_snap_lab).
+void FootIKV2CoreNative::limit_correction_turn() {
+	if ((double)owner->get("influence") < 0.999) { // (the skeleton is blending the modifier in or out, a roll: its own blend is the smoothing; the memory starts again afterwards)
+		corr_turn_prev.clear();
+		return;
+	}
+	const double max_turn = Math::deg_to_rad(CORRECTION_TURN_DEG) * delta_physics * 60.0; // (per frame at 60 Hz, per second otherwise)
+	for (size_t i = 0; i < legs.size() && i < anim_local.size(); i++) {
+		const Leg &leg = legs[i];
+		const int bones[3] = { leg.hip, leg.knee, leg.foot };
+		if (String(debug_state.get(leg.side, "")) == "released") {
+			released_at[leg.side] = frames();
+		}
+		const bool near_release = frames() - (int)released_at.get(leg.side, -100) <= (int)std::ceil(RELEASE_WINDOW_FRAMES / (delta_physics * 60.0) - 0.001); // only a leg the IK just let go of or took back is slowed: a steadily engaged one (the 45 degree strafe) lagged and hung
+		for (int k = 0; k < 3; k++) {
+			const int bone = bones[k];
+			const Quaternion final_local = skel->get_bone_pose_rotation(bone);
+			Quaternion correction = (anim_local[i][k].inverse() * final_local).normalized();
+			if (correction.w < 0.0f) {
+				correction = -correction;
+			}
+			if (near_release && corr_turn_prev.has(bone) && frames() - (int)corr_turn_frame.get(bone, -100) <= (int)std::ceil(2.0 / (delta_physics * 60.0) - 0.001)) {
+				const Quaternion before = corr_turn_prev[bone];
+				const Quaternion between = (before.inverse() * correction).normalized();
+				const double angle = 2.0 * std::acos(std::min(std::abs((double)between.w), 1.0));
+				if (angle > max_turn) {
+					correction = before.slerp(correction, (real_t)(max_turn / angle)).normalized();
+					skel->set_bone_pose_rotation(bone, (anim_local[i][k] * correction).normalized());
+				}
+			}
+			corr_turn_prev[bone] = correction;
+			corr_turn_frame[bone] = frames();
+		}
 	}
 }

@@ -1,0 +1,14 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/weapon_spom.gdshader" id="1_shader"]
+
+[resource]
+resource_name = "Pistol_Brass"
+shader = ExtResource("1_shader")
+shader_parameter/kind = 4
+shader_parameter/albedo_color = Color(0.65, 0.5, 0.2, 1)
+shader_parameter/deep_color = Color(0.3, 0.2, 0.07, 1)
+shader_parameter/metallic_amount = 0.9
+shader_parameter/roughness_base = 0.3
+shader_parameter/detail_scale = 500.0
+shader_parameter/relief_depth = 0.0005
