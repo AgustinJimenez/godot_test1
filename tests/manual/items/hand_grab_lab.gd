@@ -2097,6 +2097,15 @@ func _measure() -> void:
 	for finger in modifier.debug_segments:
 		var gaps: Array = modifier.debug_segments[finger]
 		line += " seg_%s=%.0f/%.0f/%.0fmm" % [finger, (gaps[0] as float) * 1000.0, (gaps[1] as float) * 1000.0, (gaps[2] as float) * 1000.0]
+	modifier.contact_view_touch = TOUCH_GAP # (the skin report is made from now on; the next check of this item reads it)
+	var skin_gaps := {}
+	for entry in (modifier.debug_contacts.get("nearest", []) as Array):
+		var list: Array = skin_gaps.get(entry["finger"], [INF, INF, INF])
+		list[entry["bone"] as int] = entry["gap"]
+		skin_gaps[entry["finger"]] = list
+	for finger in skin_gaps:
+		var list: Array = skin_gaps[finger]
+		line += " skin_%s=%.1f/%.1f/%.1fmm" % [finger, (list[0] as float) * 1000.0, (list[1] as float) * 1000.0, (list[2] as float) * 1000.0]
 	for finger in modifier.debug_tip_up:
 		line += " up_%s=%.0fmm" % [finger, (modifier.debug_tip_up[finger] as float) * 1000.0]
 	for finger in modifier.debug_grip:
