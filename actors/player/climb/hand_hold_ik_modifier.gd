@@ -189,7 +189,8 @@ var _hand_skin_retry_at := 0
 var _palm_skin: Array = [] ## the hand's own skin (the vertices of the hand bone): [vertex, normal, influences]; the palm check reads it
 var _fist_relief: Dictionary = {}
 var _spread_extra: Dictionary = {} ## finger -> rad: how much more it fans out at its knuckle round the item held, found so that it does not go into its neighbour (`_spread_apart`)
-var _spread_checks := 0 ## finger -> [rad x3]: how much less each joint of a finger closes in a fist, found so that its skin stays out of the palm
+var _spread_checks := 0
+var _fist_spread: Dictionary = {} ## finger -> rad: the same for the empty hand's fist ## finger -> [rad x3]: how much less each joint of a finger closes in a fist, found so that its skin stays out of the palm
 var palm_check_on := false ## the labs: every few frames `debug_palm_clip` is measured, how far the fingers' skin has gone into the palm
 var debug_palm_clip: Dictionary = {}
 var skin_clip_on := false ## the labs' clip sweep: every few frames `debug_skin_clip` is measured, the hand's skin against itself (`skin_clipping`)
@@ -910,7 +911,14 @@ func _relieve_fist(skel: Skeleton3D) -> void:
 	var clip := palm_clipping(skel)
 	if clip.is_empty():
 		return
-	var thumb_clip := skin_clipping(skel, 0.012, [["Thumb", "Index"], ["Thumb", "Middle"], ["Thumb", "Ring"]]) # (the thumb lies over the curled fingers: a finger stops on it too)
+	var thumb_clip := skin_clipping(skel, 0.012, [["Thumb", "Index"], ["Thumb", "Middle"], ["Thumb", "Ring"], ["Index", "Middle"], ["Middle", "Ring"], ["Ring", "Pinky"]]) # (the thumb lies over the curled fingers: a finger stops on it too; and neighbours fan apart)
+	for pair in [["Index", "Middle", "Middle"], ["Middle", "Ring", "Ring"], ["Ring", "Pinky", "Pinky"]]: # (in a fist the index has the thumb over it: the middle finger moves off it, toward the little finger)
+		var depth := maxf(thumb_clip.get("%s>%s" % [pair[0], pair[1]], 0.0) as float, thumb_clip.get("%s>%s" % [pair[1], pair[0]], 0.0) as float) * 0.001
+		var mover: String = pair[2]
+		if depth > SPREAD_PRESS:
+			_fist_spread[mover] = minf((_fist_spread.get(mover, 0.0) as float) + SPREAD_STEP * minf(depth / SPREAD_PRESS, 3.0), SPREAD_MAX)
+		elif depth <= 0.0:
+			_fist_spread[mover] = maxf((_fist_spread.get(mover, 0.0) as float) - SPREAD_STEP * 0.1, 0.0) # (back while they do not touch)
 	for finger in ["Index", "Middle", "Ring", "Pinky"]:
 		var relief: Array = _fist_relief.get(finger, [0.0, 0.0, 0.0])
 		var per_bone: Array = clip.get(finger + "_bones", [0.0, 0.0, 0.0])
@@ -1547,6 +1555,8 @@ func _relax_hand(skel: Skeleton3D, side: StringName, amount: float, held_closure
 			var target := skel.get_bone_rest(chain[joint]).basis.get_rotation_quaternion() * Quaternion(hinge_local, joint_angle)
 			if joint == 0 and RELAX_SPREAD.has(finger): # (the knuckle also fans the finger out, about the palm's normal, away from the middle finger)
 				var spread := (RELAX_SPREAD[finger] as float) * ((1.0 - close_amount) if closing else maxf(relax_scale, reach_open))
+				if closing:
+					spread -= _fist_spread.get(finger, 0.0) as float # (a fist's finger fanned off its neighbour where their skin met (`_relieve_fist`); taken off, as round an item)
 				if holding_here:
 					spread = lerpf(spread, (RELAX_SPREAD[finger] as float) * (1.0 - held_closure) - (_spread_extra.get(finger, 0.0) as float), clampf(_grip_amount, 0.0, 1.0)) # (the extra is taken off: on a curled finger that is the turn that takes it away from its neighbour, as the clip sweep shows)
 				var toward_little := signf(rest_normal.cross(along).dot(across))
