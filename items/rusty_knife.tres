@@ -1,7 +1,15 @@
-[gd_resource type="Resource" script_class="Item" load_steps=3 format=3]
+[gd_resource type="Resource" script_class="Item" load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://items/item.gd" id="1_item"]
 [ext_resource type="PackedScene" path="res://assets/models/rusty_knife/rusty_knife.glb" id="2_model"]
+[ext_resource type="Script" path="res://items/grip_area.gd" id="3_grip"]
+
+[sub_resource type="Resource" id="GripArea_1"]
+script = ExtResource("3_grip")
+kind = 2
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0.32, 0, -0.033)
+size = Vector3(0.075, 0.36, 0.107)
+fingers_close = false
 
 [resource]
 script = ExtResource("1_item")
@@ -18,3 +26,4 @@ held_position = Vector3(0, -0.05, 0)
 held_rotation_degrees = Vector3(180, 0, 0)
 melee_damage = 30.0
 melee_range = 1.2
+grip_area = SubResource("GripArea_1")

@@ -1,0 +1,15 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://tools/grip_area_editor.gd" id="1_editor"]
+[ext_resource type="Resource" path="res://items/metal_bar.tres" id="2_item"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_grip"]
+radius = 0.012
+height = 0.624
+
+[node name="GripAreaEditor" type="Node3D"]
+script = ExtResource("1_editor")
+item = ExtResource("2_item")
+
+[node name="GripArea" type="CollisionShape3D" parent="."]
+shape = SubResource("CapsuleShape3D_grip")

@@ -1,7 +1,14 @@
-[gd_resource type="Resource" script_class="Item" load_steps=3 format=3]
+[gd_resource type="Resource" script_class="Item" load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://items/item.gd" id="1_item"]
 [ext_resource type="PackedScene" path="res://assets/models/items/apple.glb" id="2_model"]
+[ext_resource type="Script" path="res://items/grip_area.gd" id="3_grip"]
+
+[sub_resource type="Resource" id="GripArea_1"]
+script = ExtResource("3_grip")
+kind = 0
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.009, 0)
+radius = 0.045
 
 [resource]
 script = ExtResource("1_item")
@@ -16,6 +23,6 @@ world_offset = Vector3(0, 0.04, 0)
 held_bone = &"RightHand"
 held_position = Vector3(-0.048, 0.088, 0.030)
 held_rotation_degrees = Vector3(0, 0, 0)
+grip_area = SubResource("GripArea_1")
 grip_closure = 0.25
-grip_radius = 0.042
 

@@ -274,18 +274,18 @@ func _update_grip() -> void:
 		return
 	var item := carried
 	var target := 0.0
-	if item != null and item.grip_radius > 0.0 and mode != Mode.REACH:
+	if item != null and item.has_finger_grip() and mode != Mode.REACH:
 		var model: Node3D = player.body._equipped_model
 		if model != null and is_instance_valid(model):
-			modifier.grip_radius = item.grip_radius
+			modifier.grip_radius = item.grip_thickness()
 			modifier.item_closure = item.grip_closure
 			modifier.set_item_shape(item.id, model, item.grip_hull_inside) # (the item's real surface for the fingers to close on)
-			modifier.grip_local = model.transform * item.held_grip_point
-			modifier.grip_axis_local = model.basis.orthonormalized() * item.grip_axis.normalized() if item.grip_axis != Vector3.ZERO else Vector3.ZERO
-			modifier.grip_half_length = item.grip_half_length
+			modifier.grip_local = model.transform * item.grip_point()
+			modifier.grip_axis_local = model.basis.orthonormalized() * item.grip_axis_dir() if item.grip_axis_dir() != Vector3.ZERO else Vector3.ZERO
+			modifier.grip_half_length = item.grip_half_len()
 			target = (smoothstep(0.0, 1.0, _t / (GRIP_HOLD * _slow())) if _return_from_reach else smoothstep(0.0, 0.8, _t / (RETURN_TIME * _slow()))) if mode == Mode.RETURN else 1.0 # (the fingers close over the first part of the return: the grab is seen)
 	modifier.grip_weight = target
-	modifier.relax_weight = 1.0 if item == null or item.grip_radius > 0.0 else 0.0 # (nothing in the hand, or an item the fingers will close on: the hand hangs relaxed until the grip takes over)
+	modifier.relax_weight = 1.0 if item == null or item.has_finger_grip() else 0.0 # (nothing in the hand, or an item the fingers will close on: the hand hangs relaxed until the grip takes over)
 
 
 ## The way the palm faces during a pickup: down onto the item while the hand reaches, then it turns to the way the item is carried over the return (about the player's forward axis when it has to turn all the way).
@@ -402,18 +402,18 @@ func _start_pickup_clip() -> void:
 func _plan_stand() -> void:
 	_stand_wanted = false
 	var item := _pickup.item
-	if _first_person() or item == null or item.grip_radius <= 0.0 or item.grip_axis == Vector3.ZERO or not (item.held_fit == 0 or item.held_fit == 3):
+	if _first_person() or item == null or not item.has_finger_grip() or item.grip_axis_dir() == Vector3.ZERO or not (item.held_fit == 0 or item.held_fit == 3):
 		return
 	var model := pickup_model(_pickup)
 	if model == null:
 		return
-	var axis := model.global_basis * item.grip_axis
+	var axis := model.global_basis * item.grip_axis_dir()
 	axis.y = 0.0
 	if axis.length() < 0.2: # (a bar standing up: no side to take it from)
 		return
 	var along := axis.normalized()
 	var across := along.cross(Vector3.UP).normalized() # (horizontal, across the bar: the way the fingers point)
-	var at := model.global_transform * item.held_grip_point
+	var at := model.global_transform * item.grip_point()
 	var from_item := Vector3(player.global_position.x - at.x, 0.0, player.global_position.z - at.z)
 	if from_item.dot(across) > 0.0: # (the side the player is on: the fingers point from there to the bar)
 		across = -across
@@ -496,9 +496,9 @@ func _reach(delta: float) -> void:
 	_grasp = _grasp_pose()
 	if not _grasp.is_empty() and not _first_person(): # (the torso twist is for the first-person view; in third person the player walks round to the item instead)
 		_grasp["turn"] = 0.0
-	var hover := Vector3.UP * REACH_HOVER * (LOW_HOVER_SHARE if _low_pickup else 1.0) * smoothstep(0.0, REACH_HOVER_FROM - 0.2, amount) * (1.0 - smoothstep(REACH_HOVER_FROM, 1.0, amount)) if _pickup.item != null and _pickup.item.grip_radius > 0.0 else Vector3.ZERO # (the hand comes down onto the item from above: a straight line from the hip would cut through it, or through what it lies on)
+	var hover := Vector3.UP * REACH_HOVER * (LOW_HOVER_SHARE if _low_pickup else 1.0) * smoothstep(0.0, REACH_HOVER_FROM - 0.2, amount) * (1.0 - smoothstep(REACH_HOVER_FROM, 1.0, amount)) if _pickup.item != null and _pickup.item.has_finger_grip() else Vector3.ZERO # (the hand comes down onto the item from above: a straight line from the hip would cut through it, or through what it lies on)
 	if not _grasp.is_empty(): # (the wrist goes where the held item will lie exactly as it lies now, the hand turns to that, and the hover comes down onto it)
-		var residual := REACH_RESIDUAL if _pickup.item.grip_axis != Vector3.ZERO else ROUND_REACH_RESIDUAL
+		var residual := REACH_RESIDUAL if _pickup.item.grip_axis_dir() != Vector3.ZERO else ROUND_REACH_RESIDUAL
 		var wrist := _from_wrist.lerp(_grasp["wrist"] as Vector3, amount) + hover + Vector3.UP * residual * amount
 		_aim_hand(wrist + (_grasp["aim"] as Vector3) * WRIST_BACK, smoothstep(0.0, 0.25 * _slow(), _t), wrist, {"aim": _grasp["aim"], "palm": _grasp["palm"], "weight": smoothstep(0.1, 0.8, amount), "turn": (_grasp["turn"] as float) * smoothstep(0.0, 0.7, amount)})
 	else:
@@ -925,7 +925,7 @@ func _carry_point() -> Vector3:
 ## axis, the hand turned about the vertical to fit it. Empty for an item that is not held in the palm.
 func _grasp_pose() -> Dictionary:
 	var item := _pickup.item
-	if item == null or item.grip_radius <= 0.0 or not (item.held_fit == 0 or item.held_fit == 3):
+	if item == null or not item.has_finger_grip() or not (item.held_fit == 0 or item.held_fit == 3):
 		return {}
 	var model := pickup_model(_pickup)
 	if model == null:
@@ -938,17 +938,17 @@ func _grasp_pose() -> Dictionary:
 		return {}
 	var normal_hand := (frame["normal"] as Vector3).normalized()
 	var fingers_hand := ((frame["fingers"] as Vector3) - normal_hand * (frame["fingers"] as Vector3).dot(normal_hand)).normalized()
-	var center_world := model.global_transform * item.held_grip_point
+	var center_world := model.global_transform * item.grip_point()
 	var away := center_world - (_shoulder() + player.global_basis.x * ELBOW_SIDE) # (the fingers go on from the forearm, which runs from an elbow a hand's breadth out from the shoulder to the wrist: the wrist does not bend sideways to it)
 	away.y = 0.0
 	away = away.normalized() if away.length() > 0.01 else -player.global_basis.z
 	var world_basis: Basis
 	var hand_basis: Basis
-	if item.grip_axis != Vector3.ZERO:
-		var axis_world := (model.global_basis * item.grip_axis).normalized()
+	if item.grip_axis_dir() != Vector3.ZERO:
+		var axis_world := (model.global_basis * item.grip_axis_dir()).normalized()
 		axis_world.y = 0.0
 		axis_world = axis_world.normalized()
-		var axis_hand := (held.basis * item.grip_axis).normalized()
+		var axis_hand := (held.basis * item.grip_axis_dir()).normalized()
 		axis_hand = (axis_hand - normal_hand * axis_hand.dot(normal_hand)).normalized()
 		hand_basis = Basis(axis_hand, normal_hand, axis_hand.cross(normal_hand))
 		world_basis = Basis(axis_world, Vector3.DOWN, axis_world.cross(Vector3.DOWN))
@@ -961,7 +961,7 @@ func _grasp_pose() -> Dictionary:
 		hand_basis = Basis(fingers_hand, normal_hand, fingers_hand.cross(normal_hand))
 		world_basis = Basis(away, Vector3.DOWN, away.cross(Vector3.DOWN))
 	var rotation_final := world_basis * hand_basis.inverse()
-	var wrist := center_world - rotation_final * (held * item.held_grip_point)
+	var wrist := center_world - rotation_final * (held * item.grip_point())
 	var aim := (rotation_final * fingers_hand).normalized()
 	var aim_flat := Vector3(aim.x, 0.0, aim.z).normalized()
 	var deviation := away.signed_angle_to(aim_flat, Vector3.UP) if aim_flat.length() > 0.5 else 0.0 # (how far the fingers must point off the forearm's line: the body turns by what the wrist should not)
@@ -977,9 +977,9 @@ func _pickup_point() -> Vector3:
 	var anchor := _pickup.get_node_or_null(^"VisualAnchor") as Node3D
 	var base := anchor.global_position if anchor != null else _pickup.global_position
 	var model := pickup_model(_pickup)
-	if _pickup.item != null and _pickup.item.grip_radius > 0.0 and model != null:
+	if _pickup.item != null and _pickup.item.has_finger_grip() and model != null:
 		# the middle of the palm goes above the item's grip (its middle, or the handle), palm down: the item's radius + the palm's thickness + a few mm above it, so the hand lies on the item and never goes through it
-		return model.global_transform * _pickup.item.held_grip_point + Vector3.UP * (_pickup.item.grip_radius + PlayerHandHoldIKModifier.PALM_SKIN + (LOW_PICKUP_CLEARANCE if _low_pickup else PICKUP_CLEARANCE))
+		return model.global_transform * _pickup.item.grip_point() + Vector3.UP * (_pickup.item.grip_thickness() + PlayerHandHoldIKModifier.PALM_SKIN + (LOW_PICKUP_CLEARANCE if _low_pickup else PICKUP_CLEARANCE))
 	return base + Vector3.UP * 0.04
 
 

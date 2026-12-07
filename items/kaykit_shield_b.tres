@@ -1,7 +1,16 @@
-[gd_resource type="Resource" script_class="Item" load_steps=3 format=3]
+[gd_resource type="Resource" script_class="Item" load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://items/item.gd" id="1_item"]
 [ext_resource type="PackedScene" path="res://assets/models/kaykit_fantasy_weapons/shield_B.gltf" id="2_model"]
+[ext_resource type="Script" path="res://items/grip_area.gd" id="3_grip"]
+
+[sub_resource type="Resource" id="GripArea_1"]
+script = ExtResource("3_grip")
+kind = 1
+transform = Transform3D(0, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, -0.135)
+radius = 0.02
+height = 0.09
+fingers_close = false
 
 [resource]
 script = ExtResource("1_item")
@@ -17,3 +26,4 @@ world_offset = Vector3(0, 0.1, 0)
 held_scale = 0.58
 melee_damage = 20.0
 melee_range = 1.15
+grip_area = SubResource("GripArea_1")

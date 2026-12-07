@@ -1132,11 +1132,11 @@ func set_equipped_item(item: Item) -> void:
 
 ## Places a held model from the skeleton's pose as it is when called (Item.held_fit 1 firearm, 2 staff; refitted when the character stands idle): the model's grip point goes to the centre of the knuckles, and its axes follow the character's
 ## (a firearm: the muzzle forward, up up; a staff: its axis up, leaning a little forward). Computed from the skeleton, it fits any rig whatever its bone axes.
-## Item.held_fit 3 (palm): a handle or shaft the fingers close round. The item's grip line (`held_grip_point` along `grip_axis`) lies across the palm on its surface (the axis along the bend of the fingers, so the
+## Item.held_fit 3 (palm): a handle or shaft the fingers close round. The item's grip line (the middle of `Item.grip_area` along its axis) lies across the palm on its surface (the axis along the bend of the fingers, so the
 ## fingers wrap it), `grip_down` along the fingers; all from the rest pose's palm frame, so it fits any rig with finger bones.
 func _fit_palm_held_model(item: Item) -> void:
 	var frame := PlayerHandHoldIKModifier.palm_frame_rest(skeleton, self)
-	if frame.is_empty() or item.grip_axis == Vector3.ZERO:
+	if frame.is_empty() or item.grip_axis_dir() == Vector3.ZERO:
 		return
 	var normal: Vector3 = frame["normal"]
 	var fingers: Vector3 = frame["fingers"]
@@ -1145,13 +1145,13 @@ func _fit_palm_held_model(item: Item) -> void:
 		var tilt := Basis(normal, deg_to_rad(item.grip_tilt_degrees))
 		bend = tilt * bend
 		fingers = tilt * fingers
-	var model_axis := item.grip_axis.normalized()
-	var model_down := item.grip_down.normalized()
+	var model_axis := item.grip_axis_dir()
+	var model_down := item.grip_down_dir()
 	var model_basis := Basis(model_axis, model_down, model_axis.cross(model_down))
 	var local_basis := Basis(bend, fingers, bend.cross(fingers)) * model_basis.inverse()
-	var center: Vector3 = (frame["surface"] as Vector3) + normal * (item.grip_radius + PlayerHandHoldIKModifier.PALM_GAP) + fingers * PlayerHandHoldIKModifier.PALM_SHIFT
+	var center: Vector3 = (frame["surface"] as Vector3) + normal * (item.grip_thickness() + PlayerHandHoldIKModifier.PALM_GAP) + fingers * PlayerHandHoldIKModifier.PALM_SHIFT
 	_equipped_model.basis = local_basis * item.held_scale
-	_equipped_model.position = center - local_basis * (item.held_grip_point * item.held_scale)
+	_equipped_model.position = center - local_basis * (item.grip_point() * item.held_scale)
 
 
 ## Where the held model of `item` sits in the hand bone's frame (scale included), worked out from the item's data alone, without the model being on the hand: what the hands aim a reach at, so that the item is
@@ -1159,7 +1159,7 @@ func _fit_palm_held_model(item: Item) -> void:
 func held_model_in_hand(item: Item) -> Transform3D:
 	if item.held_fit == 0:
 		return Transform3D(Basis.from_euler(item.held_rotation_degrees * (PI / 180.0)).scaled(Vector3.ONE * item.held_scale), item.held_position)
-	if item.held_fit != 3 or item.grip_axis == Vector3.ZERO:
+	if item.held_fit != 3 or item.grip_axis_dir() == Vector3.ZERO:
 		return Transform3D.IDENTITY
 	var frame := PlayerHandHoldIKModifier.palm_frame_rest(skeleton, self)
 	if frame.is_empty():
@@ -1171,12 +1171,12 @@ func held_model_in_hand(item: Item) -> Transform3D:
 		var tilt := Basis(normal, deg_to_rad(item.grip_tilt_degrees))
 		bend = tilt * bend
 		fingers = tilt * fingers
-	var model_axis := item.grip_axis.normalized()
-	var model_down := item.grip_down.normalized()
+	var model_axis := item.grip_axis_dir()
+	var model_down := item.grip_down_dir()
 	var model_basis := Basis(model_axis, model_down, model_axis.cross(model_down))
 	var local_basis := Basis(bend, fingers, bend.cross(fingers)) * model_basis.inverse()
-	var center: Vector3 = (frame["surface"] as Vector3) + normal * (item.grip_radius + PlayerHandHoldIKModifier.PALM_GAP) + fingers * PlayerHandHoldIKModifier.PALM_SHIFT
-	return Transform3D(local_basis * item.held_scale, center - local_basis * (item.held_grip_point * item.held_scale))
+	var center: Vector3 = (frame["surface"] as Vector3) + normal * (item.grip_thickness() + PlayerHandHoldIKModifier.PALM_GAP) + fingers * PlayerHandHoldIKModifier.PALM_SHIFT
+	return Transform3D(local_basis * item.held_scale, center - local_basis * (item.grip_point() * item.held_scale))
 
 
 func _fit_held_model(item: Item) -> void:
@@ -1213,7 +1213,7 @@ func _fit_held_model(item: Item) -> void:
 		wanted = Basis(x_axis, z_axis.cross(x_axis).normalized(), z_axis)
 	var local_basis := rest_hand.basis.inverse() * wanted
 	_equipped_model.basis = local_basis * item.held_scale
-	_equipped_model.position = rest_hand.affine_inverse() * knuckles - local_basis * (item.held_grip_point * item.held_scale)
+	_equipped_model.position = rest_hand.affine_inverse() * knuckles - local_basis * (item.grip_point() * item.held_scale)
 func play_action_animation(animation_name: StringName, speed: float = 1.0,
 		blend_time: float = 0.12, contact_ratio: float = -1.0) -> bool:
 	if _action_animation != &"" or not _lib.has_animation(animation_name):

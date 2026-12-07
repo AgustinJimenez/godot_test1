@@ -414,7 +414,8 @@ func _physics_process(_delta: float) -> void:
 		hands.modifier.grip_scale = 0.02
 	if _no_grip and not empty_hand:
 		hands.modifier.grip_weight = 0.0
-		hands.carried.grip_radius = 0.0 if hands.carried != null else 0.0
+		if hands.carried != null and hands.carried.grip_area != null:
+			hands.carried.grip_area.fingers_close = false
 	if _phase_frame == SETTLE:
 		if "--inspect" in OS.get_cmdline_user_args() and _item_index == 0:
 			_inspect_meshes()
@@ -1999,6 +2000,67 @@ func _on_skeleton_updated() -> void:
 
 ## The distance from every skinned vertex of the hand to the item's shape (a ball or a cylinder), minus its radius: the minimum (negative = skin inside the item), how many vertices are inside, how many are
 ## within 2 mm, and the minimum per finger. Positions are the skeleton's final pose, skinned on the CPU (the bind pose of each bone x its final pose, weighted).
+const GRIP_AREA_MARGIN := 0.006 ## m: a touch of the item this far outside its grip area still counts as in it (the hand's skin lies on the area's surface)
+const GRIP_AREA_SHARE := 0.8 ## the share of the hand's touches of an item that must be in its grip area
+
+
+## Where the hand touches the item in its hand, against the item's grip area: the hand's skin points (skeleton space) within `GRIP_TOUCH` of the item's mesh, by the exact distance to its triangles (not the
+## physics collider, whose distances outside the item are short), and how many of those are in the grip area (within `GRIP_AREA_MARGIN`). [in the area, touches]; empty without a grip area or a model.
+func _grip_area_share(points: PackedVector3Array) -> Array:
+	var item: Item = player.item_hands.carried
+	var model: Node3D = player.body._equipped_model
+	if item == null or item.grip_area == null or model == null or not is_instance_valid(model):
+		return []
+	var faces := PackedVector3Array()
+	var bounds := AABB()
+	for node in [model] + model.find_children("*", "MeshInstance3D", true, false):
+		var mesh_node := node as MeshInstance3D
+		if mesh_node == null or mesh_node.mesh == null:
+			continue
+		for vertex in mesh_node.mesh.get_faces():
+			var world := mesh_node.global_transform * vertex
+			bounds = AABB(world, Vector3.ZERO) if faces.is_empty() else bounds.expand(world)
+			faces.append(world)
+	bounds = bounds.grow(GRIP_TOUCH)
+	var to_model := model.global_transform.affine_inverse()
+	var model_scale := model.global_transform.basis.get_scale().x
+	var touches := 0
+	var in_area := 0
+	var closest := INF
+	var checked := 0
+	for point in points:
+		var world := player.skeleton.global_transform * point
+		if not bounds.has_point(world):
+			continue
+		var nearest := INF
+		checked += 1
+		for i in range(0, faces.size(), 3):
+			nearest = minf(nearest, _triangle_distance(world, faces[i], faces[i + 1], faces[i + 2]))
+			if nearest < GRIP_TOUCH:
+				break
+		closest = minf(closest, nearest)
+		if nearest >= GRIP_TOUCH:
+			continue
+		touches += 1
+		if item.grip_area.distance(to_model * world) * model_scale < GRIP_AREA_MARGIN:
+			in_area += 1
+	return [in_area, touches, closest, checked, points.size(), faces.size() / 3]
+
+
+## The exact distance from a point to a triangle.
+static func _triangle_distance(p: Vector3, a: Vector3, b: Vector3, c: Vector3) -> float:
+	var normal := (b - a).cross(c - a)
+	if normal.length_squared() > 1e-14:
+		normal = normal.normalized()
+		var q := p - normal * (p - a).dot(normal)
+		if (b - a).cross(q - a).dot(normal) >= 0.0 and (c - b).cross(q - b).dot(normal) >= 0.0 and (a - c).cross(q - c).dot(normal) >= 0.0:
+			return p.distance_to(q)
+	return minf(p.distance_to(Geometry3D.get_closest_point_to_segment(p, a, b)), minf(p.distance_to(Geometry3D.get_closest_point_to_segment(p, b, c)), p.distance_to(Geometry3D.get_closest_point_to_segment(p, c, a))))
+
+
+const GRIP_TOUCH := 0.002 ## m: a skin point this close to the item's mesh touches it
+
+
 func _skin_distances(modifier: PlayerHandHoldIKModifier) -> Dictionary:
 	if not _skin_ready or _final_poses.is_empty() or modifier.grip_radius <= 0.0:
 		return {}
@@ -2008,6 +2070,7 @@ func _skin_distances(modifier: PlayerHandHoldIKModifier) -> Dictionary:
 	var center := hand_pose * modifier.grip_local
 	var half_axis := (hand_pose.basis.orthonormalized() * modifier.grip_axis_local) * modifier.grip_half_length if modifier.grip_axis_local != Vector3.ZERO else Vector3.ZERO
 	var result := {"min": INF, "inside": 0, "near": 0, "total": _hand_vertices.size(), "per_finger": {}, "nears": {}}
+	var skin_points := PackedVector3Array() # (the skinned points, for the grip area's check)
 	for entry in _hand_vertices:
 		var skinned := Vector3.ZERO
 		var weight_sum := 0.0
@@ -2020,6 +2083,7 @@ func _skin_distances(modifier: PlayerHandHoldIKModifier) -> Dictionary:
 		if weight_sum < 0.5:
 			continue
 		var point := skinned / weight_sum # (skeleton space, like the item's centre above)
+		skin_points.append(point)
 		var distance := modifier._surface(point, center, half_axis) # (the item's real surface when the fingers closed on it, else the stand-in)
 		result["min"] = minf(result["min"] as float, distance)
 		if distance < 0.0:
@@ -2033,6 +2097,7 @@ func _skin_distances(modifier: PlayerHandHoldIKModifier) -> Dictionary:
 			(nears[entry[2]] as Array).append(distance)
 		var per_finger: Dictionary = result["per_finger"]
 		per_finger[entry[2]] = minf(per_finger.get(entry[2], INF) as float, distance)
+	result["points"] = skin_points
 	return result
 
 
@@ -2128,6 +2193,11 @@ func _measure() -> void:
 				var gap: float = (skin_result["per_finger"] as Dictionary).get(finger, 1.0)
 				if gap > SKIN_TOUCH:
 					_failures.append("%s %s skin is %.1f mm from the item (not touching)" % [_items[_item_index], finger, gap * 1000.0])
+			var share := _grip_area_share(skin_result["points"] as PackedVector3Array)
+			skin_result["area_text"] = "" if share.is_empty() else " grip_area=%d/%d touches (nearest skin %.1f mm, %d of %d skin points near the model, %d triangles)" % [share[0], share[1], (share[2] as float) * 1000.0, share[3], share[4], share[5]]
+			if not share.is_empty() and (share[1] as int) > 0 and float(share[0] as int) / float(share[1] as int) < GRIP_AREA_SHARE:
+				skin_result["area_text"] += " (OUTSIDE ITS GRIP AREA)"
+				_failures.append("%s only %d of the hand's %d touches are in its grip area" % [_items[_item_index], share[0], share[1]])
 		var spread_text := ""
 		for part in (skin_result["nears"] as Dictionary):
 			var values: Array = (skin_result["nears"] as Dictionary)[part]
@@ -2135,6 +2205,7 @@ func _measure() -> void:
 			spread_text += " %s:%d/median %.1f/p90 %.1f" % [part, values.size(), (values[values.size() / 2] as float) * 1000.0, (values[int(values.size() * 0.9)] as float) * 1000.0]
 		line += " HOVER(parts within 2 cm of the item: count/median mm/p90 mm;%s)" % spread_text
 		line += " SKIN(min=%.1fmm inside=%d near=%d of %d;%s)" % [(skin_result["min"] as float) * 1000.0, skin_result["inside"], skin_result["near"], skin_result["total"], per_finger]
+		line += skin_result.get("area_text", "") as String
 		var seg_text := ""
 		for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
 			var near: Array = modifier.debug_seg_skin.get(finger, [])

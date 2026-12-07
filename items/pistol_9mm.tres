@@ -1,7 +1,15 @@
-[gd_resource type="Resource" script_class="Item" load_steps=3 format=3]
+[gd_resource type="Resource" script_class="Item" load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://items/item.gd" id="1"]
 [ext_resource type="PackedScene" path="res://assets/models/weapons/pistol.glb" id="2_model"]
+[ext_resource type="Script" path="res://items/grip_area.gd" id="3_grip"]
+
+[sub_resource type="Resource" id="GripArea_1"]
+script = ExtResource("3_grip")
+kind = 2
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.024, 0.044)
+size = Vector3(0.026, 0.07, 0.04)
+fingers_close = false
 
 [resource]
 script = ExtResource("1")
@@ -18,4 +26,4 @@ held_scale = 1.0
 held_position = Vector3(0.09, 0.07, -0.1)
 held_rotation_degrees = Vector3(0, 180, 180)
 held_fit = 1
-held_grip_point = Vector3(0, -0.024, 0.044)
+grip_area = SubResource("GripArea_1")
