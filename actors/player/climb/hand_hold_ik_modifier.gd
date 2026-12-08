@@ -35,7 +35,7 @@ const RELAX_SPREAD := {"Index": 0.04, "Middle": 0.0, "Ring": 0.04, "Pinky": 0.1}
 const PALM_SKIN := 0.018 ## m from the bone plane (wrist and finger bases) to the palm's surface
 const COVERAGE_SLICE := 0.008 ## m: the slices of a handle the grip's coverage is looked at in
 const PALM_GAP := 0.0045 ## m: the handle's surface is this far above the palm's surface in the palm fit (0: lying on it)
-const PALM_CUP := {"Ring": 0.2, "Pinky": 0.35} ## rad: the most the ring and little fingers' bases turn palmwards at their metacarpals on an item held in the hand (`_cup_knuckle`); how far is searched per item with the finger's bones (`_refine_joints`): until the first bone's skin meets the item
+const PALM_CUP := {"Ring": 0.3, "Pinky": 0.5} ## rad: the most the ring and little fingers' bases turn palmwards at their metacarpals on an item held in the hand (`_cup_knuckle`); how far is searched per item with the finger's bones (`_refine_joints`): until the first bone's skin meets the item
 const CUP_FROM_KNUCKLE := 70.0 ## degrees: the knuckle closes on the item by itself up to this bend, then the palm's cup comes first (round a thin rod a cup at once brings the knuckle down beside it and the finger hooks over it)
 const METACARPAL_BASE := 0.35 ## where the ring and little fingers' metacarpals turn: this share of the way from the wrist (level with it, on the finger's side) to the knuckle (a real metacarpal's base joint; PALM_CUP's ranges, 11 and 20 degrees, are real ones about it)
 const METACARPAL_SKIN := 1.0 ## the share of the hand bone's hold on the palm's skin over the ring and little fingers' metacarpals that moves to those bones (`_add_metacarpals`)
@@ -836,6 +836,10 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 	var blocked: Array = _joint_blocked.get(finger, [false, false, false])
 	var last_closed: int = _joint_last_closed.get(finger, -1)
 	var changed := false
+	if (_cup.get(finger, 0.0) as float) > 0.0 and _under_neighbour(skel, finger): # (the cup has brought this finger in under its neighbour: it gives way at once, whatever else the finger is doing, and does not close again)
+		_cup[finger] = maxf((_cup[finger] as float) - 0.05, 0.0)
+		_cup_blocked[finger] = true
+		changed = true
 	for k in 3: # (a bone whose skin is in the item opens a joint, whatever the budget: nothing may stay inside)
 		if near[k] != INF and near[k] < -REFINE_PRESS_MAX:
 			if k == 0 and _cup_last.get(finger, false) and (_cup.get(finger, 0.0) as float) > 0.0: # (the cup brought the first bone in: it opens, and does not close again)
@@ -1887,6 +1891,15 @@ func _add_metacarpals() -> void:
 	_palm_skin = []
 	_hand_skin_retry_at = 0
 	hand_mesh_version += 1
+
+
+## A cupped finger's skin in its neighbour's toward the middle finger (the little finger in the ring finger, the ring finger in the middle one), more than `SPREAD_PRESS`.
+func _under_neighbour(skel: Skeleton3D, finger: String) -> bool:
+	var neighbour: String = {"Pinky": "Ring", "Ring": "Middle"}.get(finger, "")
+	if neighbour == "":
+		return false
+	var clip := skin_clipping(skel, 0.012, [[finger, neighbour]])
+	return maxf(clip.get("%s>%s" % [finger, neighbour], 0.0) as float, clip.get("%s>%s" % [neighbour, finger], 0.0) as float) * 0.001 > SPREAD_PRESS
 
 
 func _is_metacarpal(bone: int) -> bool:
