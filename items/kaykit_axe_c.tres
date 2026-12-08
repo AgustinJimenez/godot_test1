@@ -6,11 +6,12 @@
 
 [sub_resource type="Resource" id="GripArea_1"]
 script = ExtResource("3_grip")
+palm_room = 0.009
+touch_reach = 0.012
 kind = 1
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.01, -0.13, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.01, -0.22, 0)
 radius = 0.055
-height = 0.3
-fingers_close = false
+height = 0.34
 
 [resource]
 script = ExtResource("1_item")
@@ -23,7 +24,12 @@ world_scene = ExtResource("2_model")
 world_scale = 0.72
 world_rotation_degrees = Vector3(90, 0, 18)
 world_offset = Vector3(0, 0.12, 0)
-held_scale = 0.72
+held_scale = 0.38
 melee_damage = 50.0
 melee_range = 1.35
 grip_area = SubResource("GripArea_1")
+held_fit = 3
+carry_pose = 2
+grip_closure = 0.5
+grip_hull_inside = false
+grip_tilt_degrees = 15

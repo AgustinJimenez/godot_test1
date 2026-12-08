@@ -9,7 +9,6 @@ script = ExtResource("3_grip")
 kind = 2
 transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0.32, 0, -0.033)
 size = Vector3(0.075, 0.36, 0.107)
-fingers_close = false
 
 [resource]
 script = ExtResource("1_item")
@@ -27,3 +26,8 @@ held_rotation_degrees = Vector3(180, 0, 0)
 melee_damage = 30.0
 melee_range = 1.2
 grip_area = SubResource("GripArea_1")
+held_fit = 3
+carry_pose = 2
+grip_closure = 0.5
+grip_hull_inside = false
+grip_tilt_degrees = 15

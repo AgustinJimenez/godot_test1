@@ -2040,6 +2040,8 @@ func _grip_area_share(points: PackedVector3Array) -> Array:
 	var model_scale := model.global_transform.basis.get_scale().x
 	var touches := 0
 	var in_area := 0
+	var outside_lo := Vector3.INF
+	var outside_hi := -Vector3.INF
 	var closest := INF
 	var checked := 0
 	for point in points:
@@ -2058,6 +2060,12 @@ func _grip_area_share(points: PackedVector3Array) -> Array:
 		touches += 1
 		if item.grip_area.distance(to_model * world) * model_scale < maxf(GRIP_AREA_MARGIN, item.grip_area.touch_reach):
 			in_area += 1
+		else:
+			var local := item.grip_area.transform.affine_inverse() * (to_model * world) # (in the area's own frame: y along the handle)
+			outside_lo = outside_lo.min(local)
+			outside_hi = outside_hi.max(local)
+	if in_area < touches:
+		print("GRIP_AREA_OUTSIDE %s: touches outside the area lie in the area's frame (model units, y along the handle) from %s to %s; the area: radius %.3f, half length %.3f" % [item.id, str(outside_lo.snapped(Vector3.ONE * 0.001)), str(outside_hi.snapped(Vector3.ONE * 0.001)), item.grip_area.thickness(), item.grip_area.half_length()])
 	return [in_area, touches, closest, checked, points.size(), faces.size() / 3]
 
 

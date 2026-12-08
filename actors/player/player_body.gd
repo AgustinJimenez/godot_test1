@@ -1149,7 +1149,7 @@ func _fit_palm_held_model(item: Item) -> void:
 	var model_down := item.grip_down_dir()
 	var model_basis := Basis(model_axis, model_down, model_axis.cross(model_down))
 	var local_basis := Basis(bend, fingers, bend.cross(fingers)) * model_basis.inverse()
-	var center: Vector3 = (frame["surface"] as Vector3) + normal * (item.grip_thickness() + PlayerHandHoldIKModifier.PALM_GAP) + fingers * PlayerHandHoldIKModifier.PALM_SHIFT
+	var center: Vector3 = (frame["surface"] as Vector3) + normal * (item.grip_thickness() + PlayerHandHoldIKModifier.PALM_GAP + item.grip_palm_room()) + fingers * PlayerHandHoldIKModifier.PALM_SHIFT
 	_equipped_model.basis = local_basis * item.held_scale
 	_equipped_model.position = center - local_basis * (item.grip_point() * item.held_scale)
 
@@ -1175,7 +1175,7 @@ func held_model_in_hand(item: Item) -> Transform3D:
 	var model_down := item.grip_down_dir()
 	var model_basis := Basis(model_axis, model_down, model_axis.cross(model_down))
 	var local_basis := Basis(bend, fingers, bend.cross(fingers)) * model_basis.inverse()
-	var center: Vector3 = (frame["surface"] as Vector3) + normal * (item.grip_thickness() + PlayerHandHoldIKModifier.PALM_GAP) + fingers * PlayerHandHoldIKModifier.PALM_SHIFT
+	var center: Vector3 = (frame["surface"] as Vector3) + normal * (item.grip_thickness() + PlayerHandHoldIKModifier.PALM_GAP + item.grip_palm_room()) + fingers * PlayerHandHoldIKModifier.PALM_SHIFT
 	return Transform3D(local_basis * item.held_scale, center - local_basis * (item.grip_point() * item.held_scale))
 
 

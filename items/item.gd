@@ -73,6 +73,11 @@ func grip_half_len() -> float:
 	return grip_area.half_length() * held_scale if grip_area != null else 0.0
 
 
+## How much farther the palm sits from the grip than its thickness, m.
+func grip_palm_room() -> float:
+	return grip_area.palm_room if grip_area != null else 0.0
+
+
 ## True when the fingers close on the item round its grip area.
 func has_finger_grip() -> bool:
 	return grip_area != null and grip_area.fingers_close and grip_area.thickness() > 0.0
