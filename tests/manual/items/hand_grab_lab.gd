@@ -1465,6 +1465,9 @@ func _clip_sweep() -> void:
 		for frame in 240:
 			await get_tree().physics_frame
 			worst_of.call(seen)
+			if OS.get_environment("CLIPTRACE") != "" and frame % 6 == 1:
+				var c: Dictionary = modifier.debug_skin_clip
+				print("CLIPTRACE %s f%d grip=%.2f TI=%.1f%s IT=%.1f%s thumb_refining=%s shaft=%s thin=%s" % [id, frame, modifier._grip_amount, c.get("Thumb>Index", 0.0), str(c.get("Thumb>Index@", [])), c.get("Index>Thumb", 0.0), str(c.get("Index>Thumb@", [])), modifier._thumb_refining, modifier._thumb_on_shaft, str(modifier._shaft_thin)])
 		var settled := {} # (the hand as it holds the item once the grip has settled: what is seen while it is carried)
 		for frame in 60:
 			await get_tree().physics_frame

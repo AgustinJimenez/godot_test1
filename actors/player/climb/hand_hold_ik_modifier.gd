@@ -46,6 +46,7 @@ const THUMB_CLEAR_GAP := 0.002 ## m: the thumb's bones are this clear of the ite
 const THUMB_WRAP_ANGLE_MAX := 75.0 ## degrees: the farthest toward the thumb's side the wrap point is moved
 const THUMB_SHAFT_THICKNESS: Array[float] = [0.024,0.021,0.015] ## m: the thumb's flesh round each bone, where its centre line must stay outside a shaft (first, second, third)
 const SHAFT_THIN_STEP := 0.0008 ## m: how much nearer to a shaft the thumb's bone is brought each frame while its skin has not met it
+const SHAFT_THIN_START := 0.006 ## m: where the thumb's search round a shaft starts (about where a thumb lies; from 0 the thumb went through the index for a quarter second)
 const SHAFT_THIN_RESOLUTION := 0.0006 ## m: the finest the halving goes
 const SHAFT_THIN_MAX := 0.012 ## m: the most a thumb bone lies nearer to a shaft than `THUMB_SHAFT_THICKNESS`
 const SHAFT_THIN_MIN := 0.006 ## m: the most it lies farther
@@ -174,6 +175,7 @@ var _shaft_ok: Array[float] = [-0.006, -0.006, -0.006] ## m: the thinnest each b
 var _shaft_hi: Array[float] = [0.013, 0.013, 0.013] ## m: the thinnest it is known to be in it
 var _shaft_settled: Array[bool] = [false, false, false]
 var _shaft_wait := 0
+var _shaft_found: Dictionary = {} ## item shape id -> `_shaft_thin` as it was found for it: a second pickup starts from there
 var _thumb_on_shaft := false ## the thumb is laid round a shaft (not searched by its joints)
 var _thumb_flex: Array[float] = [0.0, 0.0] ## how far the thumb's two outer joints close (rad), found so that the skin of each of their bones touches the item
 var _thumb_blocked: Array[bool] = [false, false] ## a joint that was opened because it pushed a bone into the item does not close again
@@ -692,7 +694,7 @@ func _item_closures(_skel: Skeleton3D, _side: StringName) -> Dictionary:
 		_joint_blocked = {}
 		_joint_last_closed = {}
 		_thumb_flex = [0.0, 0.0]
-		_shaft_thin = [0.0, 0.0, 0.0]
+		_shaft_thin = [0.0, SHAFT_THIN_START, SHAFT_THIN_START]
 		_shaft_ok = [-0.006, -0.006, -0.006]
 		_shaft_hi = [0.013, 0.013, 0.013]
 		_shaft_settled = [false, false, false]
@@ -1176,10 +1178,13 @@ func _thumb_step(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> void:
 	if _thumb_item_for != _item_shape_id: # (a new item: the thumb starts again)
 		_thumb_item_for = _item_shape_id
 		_thumb_flex = [0.0, 0.0]
-		_shaft_thin = [0.0, 0.0, 0.0]
+		_shaft_thin = [0.0, SHAFT_THIN_START, SHAFT_THIN_START] # (where a thumb usually lies round a shaft: the search starts near it, not with the thumb through the index)
 		_shaft_ok = [-0.006, -0.006, -0.006]
 		_shaft_hi = [0.013, 0.013, 0.013]
 		_shaft_settled = [false, false, false]
+		if _shaft_found.has(_item_shape_id): # (this item was held before: the thumb lies as it was found then)
+			_shaft_thin = (_shaft_found[_item_shape_id] as Array[float]).duplicate()
+			_shaft_settled = [true, true, true]
 		_shaft_wait = 0
 		_thumb_blocked = [false, false]
 		_thumb_spent = 0
@@ -1282,6 +1287,7 @@ func _refine_thumb(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> boo
 			return true
 		_thumb_refining = false
 		_finger_done["Thumb"] = true
+		_shaft_found[_item_shape_id] = _shaft_thin.duplicate()
 		return false
 	if _thumb_open_sunk(near, 2.0) or _thumb_out_of_palm(skel):
 		changed = true
