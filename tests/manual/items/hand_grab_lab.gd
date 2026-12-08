@@ -1332,6 +1332,8 @@ func _palm_check() -> void:
 		for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
 			var entry: Array = clip.get(finger, [0.0, 0, 0])
 			text += "  %s %.1f/%d/%d" % [finger, entry[0], entry[1], entry[2]]
+			if finger == "Thumb":
+				text += " bones %s" % str(clip.get("Thumb_bones", []))
 			worst = maxf(worst, entry[0] as float)
 		var tf: Dictionary = clip.get("thumb_in_fingers", {})
 		text += "  | thumb into the %s finger %.1f mm (%d vertices > 1.5 mm)" % [tf.get("finger", "-"), tf.get("deepest", 0.0), tf.get("count", 0)]

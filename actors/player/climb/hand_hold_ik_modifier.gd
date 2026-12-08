@@ -51,7 +51,8 @@ const SHAFT_THIN_START: Array[float] = [0.0, 0.006, 0.006] ## m per thumb bone: 
 const SHAFT_TOUCH := 0.0005 ## m: a thumb bone this near a shaft lies on it (round a shaft a bone's skin often cannot press further in, the bones beside it hold it)
 const THUMB_ROUND_CLEAR := 0.012 ## m: how far out the thumb stays (beyond where it goes) while it is still on its way round a shaft, over the fingers there
 const THUMB_SEARCH_FROM := 0.85 ## the grip from which the thumb is searched onto the item (round a shaft the search takes one frame: early, it is never seen through the index)
-const SHAFT_STEPS_PER_FRAME := 12 ## search steps round a shaft within one frame (the thumb is laid again after each)
+const SHAFT_BASE_STEP := 0.002 ## m: how much wider the thumb's base bone lies round a shaft each time its first bone is found in the palm
+const SHAFT_STEPS_PER_FRAME := 24 ## search steps round a shaft within one frame (the thumb is laid again after each)
 const SHAFT_THIN_RESOLUTION := 0.0006 ## m: the finest the halving goes
 const SHAFT_THIN_MAX := 0.012 ## m: the most a thumb bone lies nearer to a shaft than `THUMB_SHAFT_THICKNESS`
 const SHAFT_THIN_MIN := 0.025 ## m: the most it lies farther
@@ -788,6 +789,12 @@ func _refine_closures(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> 
 ## True while it still changes something.
 func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis: Vector3) -> bool:
 	var near := _bone_gaps(skel, finger, center, half_axis)
+	var palm := palm_clipping(skel, [finger]) # (the palm is in the way too: a fingertip that wraps round a handle meets it, and stops there as on the item)
+	var in_palm: Array = palm.get(finger + "_bones", [0.0, 0.0, 0.0])
+	for k in range(1, 3):
+		var depth: float = (in_palm[k] as float) * 0.001
+		if depth > 0.0 and near[k] != INF:
+			near[k] = minf(near[k], -depth - (REFINE_PRESS_MAX - FIST_CLIP_END)) # (as deep in as the palm allows, `FIST_CLIP_END`, counts as pressed in as far as the item allows)
 	var spent: int = _joint_stage.get(finger, 0) # (frames this finger's bones have been closed for)
 	var step := JOINT_EXTRA_STEP * (1.0 - minf(float(spent) / JOINT_REFINE_FRAMES, 1.0)) + 0.002
 	var extra: Array = _joint_extra.get(finger, [0.0, 0.0, 0.0])
@@ -1310,17 +1317,25 @@ func _shaft_search_step(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -
 	var near := _bone_gaps(skel, "Thumb", center, half_axis)
 	var in_index: Array[float] = [0.0, 0.0, 0.0] # (m per thumb bone: its skin and the index's in each other. The index lies on the shaft beside the thumb: a thumb bone in it is too near the shaft, it goes out over the index)
 	var index_clip := skin_clipping(skel, 0.012, [["Thumb", "Index"]])
+	var thumb_palm: Array = palm_clipping(skel, ["Thumb"]).get("Thumb_bones", [0.0, 0.0, 0.0]) # (mm per thumb bone in the palm: in the palm is in, as in the shaft)
 	for key in ["Thumb>Index", "Index>Thumb"]:
 		var where: Array = index_clip.get(key + "@", [])
 		if where.size() == 2:
 			var bone: int = where[0] if key.begins_with("Thumb") else where[1]
 			if bone >= 0:
 				in_index[bone] = maxf(in_index[bone], (index_clip.get(key, 0.0) as float) * 0.001)
+	if (thumb_palm[1] as float) * 0.001 > FIST_CLIP_THUMB and _shaft_thin[0] > -SHAFT_THIN_MIN: # (the first bone in the palm: the base bone, the wrap's first turn, lies wider round the shaft; the outer bones are searched again from there)
+		_shaft_thin[0] = maxf(_shaft_thin[0] - SHAFT_BASE_STEP, -SHAFT_THIN_MIN)
+		for later in [1, 2]:
+			_shaft_ok[later] = -SHAFT_THIN_MIN
+			_shaft_hi[later] = SHAFT_THIN_MAX + 0.001
+			_shaft_settled[later] = false
+		return 1
 	if true:
 		for k in range(1, 3): # (the base bone lies in the palm and stays where the wrap puts it)
 			if near[k] == INF or _shaft_settled[k]:
 				continue
-			if near[k] < -REFINE_PRESS_MAX or in_index[k] > SPREAD_PRESS:
+			if near[k] < -REFINE_PRESS_MAX or in_index[k] > SPREAD_PRESS or (thumb_palm[k] as float) * 0.001 > FIST_CLIP_THUMB:
 				_shaft_hi[k] = minf(_shaft_hi[k], _shaft_thin[k])
 			elif near[k] > SHAFT_TOUCH:
 				_shaft_ok[k] = maxf(_shaft_ok[k], _shaft_thin[k])
