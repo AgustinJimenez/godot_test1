@@ -139,7 +139,7 @@ const THUMB_FIST_FLESH: Array[float] = [0.013, 0.012, 0.010] ## m: the thumb's f
 const FIST_THUMB_META_AIM := Vector3(1.0, 0.6, 0.5) ## the way a fist's thumb metacarpal points: along the fingers, out of the palm, toward the thumb's side (mixed by these)
 const FIST_THUMB_META_SHARE := 0.5 ## how far from where the reach puts it the metacarpal turns that way (all the way, the tip no longer reaches across the fingers: the thumb runs up the index's side)
 const FIST_THUMB_ROOM := 1.1 ## the share of the thumb's flesh radius kept between its bones and the fingers' bones in a fist
-const FIST_THUMB_OVER := 0.5 ## 0..1: where over the index (0) and middle (1) fingers' middle bones the thumb's tip rests in a fist
+const FIST_THUMB_OVER := 1.0 ## 0..1: where over the index (0) and middle (1) fingers' middle bones the thumb's tip rests in a fist
 const CLOSE_LIMIT_KNUCKLE := 0.9 ## the knuckle may close further than the other joints when gripping: a finger lies along an item from its base only if the knuckle bends about 75 degrees (`hand_grab_lab --grab-check`, the `seg_` gaps); the middle and end joints are not limited by their cap
 const CLOSE_LIMIT := 1.0 ## the most the empty hand is closed by hand (the labs' slider at 1): measured with `hand_grab_lab --deform-check`, the skin stays in range up to about this much of a fist; past it the little finger and the middle fingers fold
 var item_closure := 0.0 ## the share of a fist the fingers close to on the item held (`Item.grip_closure`, 0: they search for its surface instead): the hand goes from the relaxed pose to that closure as the grip comes on
@@ -229,6 +229,7 @@ var palm_check_on := false ## the labs: every few frames `debug_palm_clip` is me
 var debug_fist_thumb: Dictionary = {} ## the labs: the fist's thumb solve (`_close_thumb`), in mm in the hand's frame from the knuckles' middle: x along the fingers, y out of the palm, z across toward the little finger
 var debug_bends: Dictionary = {} ## the labs: finger -> its three joints' bends (degrees) as the bone search last saw them
 var debug_meta: Dictionary = {} ## the labs: finger -> [its metacarpal's turn (rad), how far its knuckle moved in the hand (mm), the cup asked, the blend]
+var debug_fist_gap: Dictionary = {} ## the labs (FISTGAP): the fist's thumb skin's nearest to the index and middle fingers' skin, mm, per thumb bone
 var debug_palm_clip: Dictionary = {}
 var skin_clip_on := false ## the labs' clip sweep: every few frames `debug_skin_clip` is measured, the hand's skin against itself (`skin_clipping`)
 var debug_skin_clip: Dictionary = {}
@@ -2079,6 +2080,21 @@ func _close_thumb(skel: Skeleton3D, side: StringName, weight: float) -> void:
 		if from.length_squared() > 0.0000001 and to.length_squared() > 0.0000001 and axis.length_squared() > 0.000000001:
 			joint_pose.basis = Basis(axis.normalized(), from.angle_to(to)) * joint_pose.basis
 			skel.set_bone_global_pose(chain[k], joint_pose)
+	if OS.get_environment("FISTGAP") != "" and side == &"right" and weight > 0.99 and Engine.get_physics_frames() % 30 == 0: # (the labs: how far the thumb's outer bones' skin is from the index and middle fingers' skin, vertex to vertex)
+		_ensure_hand_skin(skel)
+		var thumb_skin := skinned_finger(skel, "Thumb")
+		var gaps := {}
+		for finger in ["Index", "Middle"]:
+			var other: PackedVector3Array = skinned_finger(skel, finger)[0]
+			for bone in [1, 2]:
+				var nearest := INF
+				for i in (thumb_skin[0] as PackedVector3Array).size():
+					if (thumb_skin[1] as PackedInt32Array)[i] != bone:
+						continue
+					for o in other:
+						nearest = minf(nearest, (thumb_skin[0] as PackedVector3Array)[i].distance_to(o))
+				gaps["%s_t%d" % [finger, bone]] = snappedf(nearest * 1000.0, 0.1)
+		debug_fist_gap = gaps
 
 
 ## The thumb's flesh round its bone line (m) at `along` (1 its first joint, 2 its second, 3 its tip; between them in between): thick at the base, thin at the tip (`THUMB_FIST_FLESH`; the push and the pull took the base's all along, which held the tip 16-20 mm out of the fist).

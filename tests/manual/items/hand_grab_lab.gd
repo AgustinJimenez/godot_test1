@@ -1464,7 +1464,7 @@ func _clip_sweep() -> void:
 			worst_of.call(seen)
 		report.call("empty hand %.2f (index relief %s deg)" % [amount, str((modifier._fist_relief.get("Index", []) as Array).map(func(r): return snappedf(rad_to_deg(r as float), 1.0)))], seen)
 		if amount > 0.95:
-			print("FIST_THUMB %s" % str(modifier.debug_fist_thumb))
+			print("FIST_THUMB %s gap %s" % [str(modifier.debug_fist_thumb), str(modifier.debug_fist_gap)])
 		amount += CLIP_SWEEP_STEP
 	_grip_slider.value = 0.0 # (the items are picked up by an open hand, as in the game)
 	for frame in 60:
