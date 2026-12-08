@@ -36,6 +36,7 @@ const PALM_SKIN := 0.018 ## m from the bone plane (wrist and finger bases) to th
 const COVERAGE_SLICE := 0.008 ## m: the slices of a handle the grip's coverage is looked at in
 const PALM_GAP := 0.0045 ## m: the handle's surface is this far above the palm's surface in the palm fit (0: lying on it)
 const PALM_CUP := {"Ring": 0.3, "Pinky": 0.5} ## rad: the most the ring and little fingers' bases turn palmwards at their metacarpals on an item held in the hand (`_cup_knuckle`); how far is searched per item with the finger's bones (`_refine_joints`): until the first bone's skin meets the item
+const CUP_FROM_KNUCKLE := 70.0 ## degrees: the knuckle closes on the item by itself up to this bend, then the palm's cup comes first (round a thin rod a cup at once brings the knuckle down beside it and the finger hooks over it)
 const PALM_SHIFT := 0.02 ## m the item's centre sits towards the fingers from the middle of the palm
 const FINGER_RADIUS := {"Index": 0.0115, "Middle": 0.0115, "Ring": 0.011, "Pinky": 0.0095, "Thumb": 0.015} ## m: the flesh round each finger's bones (the hand mesh's skin is this far from the bone line: median 8-14 mm, p90 11-20; `hand_grab_lab --skin-radii`)
 const CLOSE_LIKE_A_FIST := true ## the fingers close together like a fist until they meet the item (false: one joint after the other, the knuckle first, laying each bone on the item)
@@ -63,7 +64,7 @@ const THUMB_WRAP_MIN_HALF := 0.15 ## m: half length from which an item is a shaf
 const THUMB_REACH_OPEN := 0.5 ## rad the thumb swings out at its base while the hand reaches for an item
 const JOINT_EXTRA_STEP := 0.02 ## share of a fist: how much more a bone's joint closes each frame while its skin has not met the item
 const JOINT_REFINE_FRAMES := 400 ## frames a finger's bones may be adjusted for
-const JOINT_COUPLING := 0.5 ## the least share of the bend of the joint before it a finger joint keeps when it opens for a bone nearer the hand (a real finger's middle joint bends with its knuckle, its end joint with its middle one)
+const JOINT_COUPLING := 0.4 ## the least share of the bend of the joint before it a finger joint keeps when it opens for a bone nearer the hand (a real finger's middle joint bends with its knuckle, its end joint with its middle one)
 const JOINT_COUPLING_END := 0.3 ## the same for the end joint against the middle one: a fingertip pressed on a handle flattens its end joint further than a free finger (its pad gives)
 const JOINT_UNBLOCK_GAP := 0.003 ## m: a finger whose every bone is this far off the item has its stopped joints close again
 const JOINT_REOPENS := 2 ## the most times a finger's finished bone search is taken up again because the whole finger is off the item
@@ -862,18 +863,19 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 		_joint_reopens[finger] = (_joint_reopens.get(finger, 0) as int) + 1
 	if not changed and spent < JOINT_REFINE_FRAMES:
 		for k in 3:
-			if k == 0 and near[0] != INF and near[0] > -REFINE_PRESS_MIN and PALM_CUP.has(finger) and not _no_cup and (_cup.get(finger, 0.0) as float) < (PALM_CUP[finger] as float) and not _cup_blocked.get(finger, false): # (the first bone is brought onto the item by the palm's cup first: a real hand's little-finger side wraps a handle at the metacarpals before the knuckle takes over)
-				_cup[finger] = minf((_cup.get(finger, 0.0) as float) + step, PALM_CUP[finger] as float)
-				_cup_last[finger] = true
-				_joint_last_closed[finger] = 0
-				changed = true
-				spent += 1
-				break
 			var bend_after := _joint_bend(skel, finger, k) + ((FIST_FLEXION[finger] as Array)[k] as float) * step # (the joint's bend as the bones make it, once closed by this step)
-			if near[k] != INF and near[k] > -REFINE_PRESS_MIN and (extra[k] as float) < JOINT_EXTRA_MAX and not (blocked[k] as bool) and bend_after <= (MAX_FLEXION[k] as float) - JOINT_LIMIT_ROOM:
+			var cup_now := k == 0 and PALM_CUP.has(finger) and not _no_cup and bend_after > deg_to_rad(CUP_FROM_KNUCKLE) # (past this the knuckle waits for the cup: a little finger bent all the way at its knuckle turns in under the ring finger)
+			if near[k] != INF and near[k] > -REFINE_PRESS_MIN and (extra[k] as float) < JOINT_EXTRA_MAX and not (blocked[k] as bool) and bend_after <= (MAX_FLEXION[k] as float) - JOINT_LIMIT_ROOM and not (cup_now and (_cup.get(finger, 0.0) as float) < (PALM_CUP[finger] as float) and not _cup_blocked.get(finger, false)):
 				extra[k] = (extra[k] as float) + step
 				_joint_last_closed[finger] = k
 				_cup_last[finger] = false
+				changed = true
+				spent += 1
+				break
+			if k == 0 and near[0] != INF and near[0] > -REFINE_PRESS_MIN and PALM_CUP.has(finger) and not _no_cup and (_cup.get(finger, 0.0) as float) < (PALM_CUP[finger] as float) and not _cup_blocked.get(finger, false): # (the knuckle can close no further and the first bone is still off: the palm's cup brings it on, as a real hand's little-finger side wraps a handle at the metacarpals; the knuckle first: cupped first, round a thin rod the knuckle came down beside it and the finger hooked over it)
+				_cup[finger] = minf((_cup.get(finger, 0.0) as float) + step, PALM_CUP[finger] as float)
+				_cup_last[finger] = true
+				_joint_last_closed[finger] = 0
 				changed = true
 				spent += 1
 				break
