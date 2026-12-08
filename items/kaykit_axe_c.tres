@@ -6,7 +6,7 @@
 
 [sub_resource type="Resource" id="GripArea_1"]
 script = ExtResource("3_grip")
-palm_room = 0.009
+palm_room = 0.004
 touch_reach = 0.016
 kind = 1
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.01, -0.22, 0)
