@@ -67,6 +67,7 @@ const THUMB_REACH_OPEN := 0.5 ## rad the thumb swings out at its base while the 
 const JOINT_EXTRA_STEP := 0.02 ## share of a fist: how much more a bone's joint closes each frame while its skin has not met the item
 const JOINT_REFINE_FRAMES := 400 ## frames a finger's bones may be adjusted for
 const JOINT_COUPLING := 0.4 ## the least share of the bend of the joint before it a finger joint keeps when it opens for a bone nearer the hand (a real finger's middle joint bends with its knuckle, its end joint with its middle one)
+const JOINT_COUPLING_MIDDLE_FINGER := 0.3 ## the middle finger's middle joint against its knuckle: the longest finger, its outer bones meet a thick handle first; its middle joint gives more so its first bone comes onto the handle
 const JOINT_COUPLING_END := 0.3 ## the same for the end joint against the middle one: a fingertip pressed on a handle flattens its end joint further than a free finger (its pad gives)
 const JOINT_UNBLOCK_GAP := 0.003 ## m: a finger whose every bone is this far off the item has its stopped joints close again
 const JOINT_REOPENS := 2 ## the most times a finger's finished bone search is taken up again because the whole finger is off the item
@@ -852,7 +853,7 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 				var giver := -1
 				for j in range(k, last_closed, -1):
 					var bend_after := _joint_bend(skel, finger, j) - ((FIST_FLEXION[finger] as Array)[j] as float) * maxf(step, 0.01)
-					if (extra[j] as float) > -JOINT_EXTRA_MAX and bend_after >= (JOINT_COUPLING_END if j == 2 else JOINT_COUPLING) * _joint_bend(skel, finger, j - 1): # (a finger curls at all its joints together: a joint does not open below a share of the one before it, or the finger lies flat on the item like a plank)
+					if (extra[j] as float) > -JOINT_EXTRA_MAX and bend_after >= (JOINT_COUPLING_END if j == 2 else (JOINT_COUPLING_MIDDLE_FINGER if finger == "Middle" else JOINT_COUPLING)) * _joint_bend(skel, finger, j - 1): # (a finger curls at all its joints together: a joint does not open below a share of the one before it, or the finger lies flat on the item like a plank)
 						giver = j
 						break
 				if giver >= 0:
