@@ -1462,12 +1462,15 @@ func _clip_sweep() -> void:
 			await get_tree().physics_frame
 			worst_of.call(seen)
 			waited += 1
+			if OS.get_environment("CLIPTRACE") != "" and waited % 6 == 1:
+				var c: Dictionary = modifier.debug_skin_clip
+				print("CLIPTRACE %s pick w%d grip=%.2f TI=%.1f IT=%.1f idx_extra=%s spread_looks=%d mode=%d" % [id, waited, modifier._grip_amount, c.get("Thumb>Index", 0.0), c.get("Index>Thumb", 0.0), str(modifier._joint_extra.get("Index", [])), modifier._spread_checks, player.item_hands.mode])
 		for frame in 240:
 			await get_tree().physics_frame
 			worst_of.call(seen)
 			if OS.get_environment("CLIPTRACE") != "" and frame % 6 == 1:
 				var c: Dictionary = modifier.debug_skin_clip
-				print("CLIPTRACE %s f%d grip=%.2f TI=%.1f%s IT=%.1f%s thumb_refining=%s shaft=%s thin=%s" % [id, frame, modifier._grip_amount, c.get("Thumb>Index", 0.0), str(c.get("Thumb>Index@", [])), c.get("Index>Thumb", 0.0), str(c.get("Index>Thumb@", [])), modifier._thumb_refining, modifier._thumb_on_shaft, str(modifier._shaft_thin)])
+				print("CLIPTRACE %s f%d grip=%.2f TI=%.1f%s IT=%.1f%s idx_extra=%s spread_looks=%d mode=%d thumb_refining=%s shaft=%s thin=%s" % [id, frame, modifier._grip_amount, c.get("Thumb>Index", 0.0), str(c.get("Thumb>Index@", [])), c.get("Index>Thumb", 0.0), str(c.get("Index>Thumb@", [])), str(modifier._joint_extra.get("Index", [])), modifier._spread_checks, player.item_hands.mode, modifier._thumb_refining, modifier._thumb_on_shaft, str(modifier._shaft_thin)])
 		var settled := {} # (the hand as it holds the item once the grip has settled: what is seen while it is carried)
 		for frame in 60:
 			await get_tree().physics_frame
@@ -2245,6 +2248,7 @@ func _measure() -> void:
 			if angle > (limits[k] as float):
 				_failures.append("%s %s joint %d bends %.0f degrees (a hand's limit %.0f)" % [_items[_item_index], finger, k, angle, limits[k]])
 		line += " flex_%s=%s" % [finger, text]
+		line += " near_%s=%s" % [finger, str((modifier.debug_seg_skin.get(finger, []) as Array).map(func(v): return snappedf((v as float) * 1000.0, 0.1)))]
 		line += " extra_%s=%s%s/%d" % [finger, str((modifier._joint_extra.get(finger, []) as Array).map(func(v): return snappedf(v as float, 0.01))), str((modifier._joint_blocked.get(finger, []) as Array).map(func(v): return 1 if v else 0)), modifier._joint_stage.get(finger, -1)]
 	for finger in modifier.debug_clip:
 		var clip: float = modifier.debug_clip[finger]

@@ -9,6 +9,8 @@ const LAYER_BIT := 128 ## physics layer 8: the grip surfaces of the item in the 
 const WORLD_LAYER_BIT := 512 ## physics layer 10: the grip surfaces of items lying in the world (a separate layer: the hand's own item must not be the one a reach measures against)
 const MARGIN := 0.08 ## m: the farthest the distance is measured; beyond it `distance()` returns this
 const HULL_LAYER_BIT := 256 ## physics layer 9: the convex hulls the inside / outside test uses (of the item in the hand)
+const RAY_CROSSINGS := 16 ## the most surfaces `is_inside_mesh` counts
+const RAY_LENGTH := 1.0 ## m: past the largest item
 const WORLD_HULL_LAYER_BIT := 1024 ## physics layer 11: the same for items in the world
 
 static var _probe: SphereShape3D
@@ -69,6 +71,29 @@ func is_inside(world_point: Vector3) -> bool:
 	query.position = world_point
 	query.collision_mask = hull_layer_bit
 	return not get_world_3d().direct_space_state.intersect_point(query, 1).is_empty()
+
+
+## True when `world_point` is inside the item's own triangles (not just its hull: a hollow or a dimple, the apple's round its stalk, is outside): a ray from the point is cast on through the mesh and the
+## surfaces it crosses are counted, an odd count is inside. For a closed mesh; up to `RAY_CROSSINGS` crossings.
+func is_inside_mesh(world_point: Vector3) -> bool:
+	if not is_inside_tree():
+		return false
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.new()
+	query.collision_mask = layer_bit
+	query.hit_back_faces = true
+	var from := world_point
+	var direction := Vector3(0.3, 1.0, 0.2).normalized() # (not along an axis: a ray along a mesh's edge or seam counts it twice)
+	var crossings := 0
+	for i in RAY_CROSSINGS:
+		query.from = from
+		query.to = from + direction * RAY_LENGTH
+		var hit := space.intersect_ray(query)
+		if hit.is_empty():
+			break
+		crossings += 1
+		from = (hit["position"] as Vector3) + direction * 0.0002
+	return crossings % 2 == 1
 
 
 ## `distance()` with a sign when there is a hull to tell inside from outside: negative inside the item.
