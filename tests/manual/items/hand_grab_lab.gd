@@ -406,6 +406,9 @@ func _physics_process(_delta: float) -> void:
 		if OS.get_environment("GRIPROLL") != "" and item.grip_area != null and not item.has_meta("rolled"): # (GRIPROLL=8: the grip area turned this many degrees about the way the fingers point: one end of a handle lies higher off the palm)
 			item.grip_area.transform.basis = item.grip_area.transform.basis * Basis(Vector3.BACK, deg_to_rad(float(OS.get_environment("GRIPROLL"))))
 			item.set_meta("rolled", true)
+		if OS.get_environment("GRIPSHIFT") != "" and item.grip_area != null and not item.has_meta("shifted"): # (GRIPSHIFT=0.005: the grip area moved this far (model units) the way the fingers point: the handle sits nearer the finger bases or the palm)
+			item.grip_area.transform.origin += item.grip_area.down() * float(OS.get_environment("GRIPSHIFT"))
+			item.set_meta("shifted", true)
 		if OS.get_environment("PALMROOM") != "" and item.grip_area != null: # (PALMROOM=0.006: the item's grip area keeps this much room above the palm)
 			item.grip_area.palm_room = float(OS.get_environment("PALMROOM"))
 		if _held_shift != Vector3.ZERO and not _held_shifted.has(item):
