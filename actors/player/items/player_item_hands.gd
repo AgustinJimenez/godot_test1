@@ -202,14 +202,14 @@ func throw_carried() -> bool:
 
 ## Whether a blow with what is carried (a stone, a hand-held item that does damage; the staff-like weapons have the sword swing) can start.
 func can_swing() -> bool:
-	return not is_busy() and carried != null and (carried.held_fit == 0 or _first_person()) and carried.melee_damage > 0.0 and _ready_skeleton()
+	return not is_busy() and carried != null and (carried.held_fit == 0 or carried.held_fit == 3 or _first_person()) and carried.melee_damage > 0.0 and _ready_skeleton() # (an item in the hand's palm fit, a bar, a sword, swings with the clip as one held by hand)
 
 
 ## A blow with the carried item: the hand goes up and back, whips down and forward, the hit lands at the end of the whip.
 func swing_carried() -> bool:
 	if not can_swing():
 		return false
-	if carried.held_fit == 0 and _play_clip(SWING_CLIP, 1.3, 0.45, Mode.CLIP_SWING):
+	if (carried.held_fit == 0 or (carried.held_fit == 3 and not _first_person())) and _play_clip(SWING_CLIP, 1.3, 0.45, Mode.CLIP_SWING):
 		return true
 	_begin(Mode.STRIKE) # (no clip, or a staff-like item in first person: the IK swing)
 	return true
