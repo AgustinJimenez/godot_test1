@@ -64,6 +64,7 @@ const THUMB_REACH_OPEN := 0.5 ## rad the thumb swings out at its base while the 
 const JOINT_EXTRA_STEP := 0.02 ## share of a fist: how much more a bone's joint closes each frame while its skin has not met the item
 const JOINT_REFINE_FRAMES := 400 ## frames a finger's bones may be adjusted for
 const JOINT_COUPLING := 0.5 ## the least share of the bend of the joint before it a finger joint keeps when it opens for a bone nearer the hand (a real finger's middle joint bends with its knuckle, its end joint with its middle one)
+const JOINT_COUPLING_END := 0.3 ## the same for the end joint against the middle one: a fingertip pressed on a handle flattens its end joint further than a free finger (its pad gives)
 const JOINT_UNBLOCK_GAP := 0.003 ## m: a finger whose every bone is this far off the item has its stopped joints close again
 const JOINT_REOPENS := 2 ## the most times a finger's finished bone search is taken up again because the whole finger is off the item
 const JOINT_LIMIT_ROOM := 0.06 ## rad: a joint the bone search closes stops this short of what a hand can do (`MAX_FLEXION`)
@@ -216,6 +217,7 @@ var _joint_reopens: Dictionary = {} ## finger -> how many times its finished bon
 var _fist_spread: Dictionary = {} ## finger -> rad: the same for the empty hand's fist ## finger -> [rad x3]: how much less each joint of a finger closes in a fist, found so that its skin stays out of the palm
 var palm_check_on := false ## the labs: every few frames `debug_palm_clip` is measured, how far the fingers' skin has gone into the palm
 var debug_fist_thumb: Dictionary = {} ## the labs: the fist's thumb solve (`_close_thumb`), in mm in the hand's frame from the knuckles' middle: x along the fingers, y out of the palm, z across toward the little finger
+var debug_bends: Dictionary = {} ## the labs: finger -> its three joints' bends (degrees) as the bone search last saw them
 var debug_palm_clip: Dictionary = {}
 var skin_clip_on := false ## the labs' clip sweep: every few frames `debug_skin_clip` is measured, the hand's skin against itself (`skin_clipping`)
 var debug_skin_clip: Dictionary = {}
@@ -827,7 +829,7 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 				var giver := -1
 				for j in range(k, last_closed, -1):
 					var bend_after := _joint_bend(skel, finger, j) - ((FIST_FLEXION[finger] as Array)[j] as float) * maxf(step, 0.01)
-					if (extra[j] as float) > -JOINT_EXTRA_MAX and bend_after >= JOINT_COUPLING * _joint_bend(skel, finger, j - 1): # (a finger curls at all its joints together: a joint does not open below a share of the one before it, or the finger lies flat on the item like a plank)
+					if (extra[j] as float) > -JOINT_EXTRA_MAX and bend_after >= (JOINT_COUPLING_END if j == 2 else JOINT_COUPLING) * _joint_bend(skel, finger, j - 1): # (a finger curls at all its joints together: a joint does not open below a share of the one before it, or the finger lies flat on the item like a plank)
 						giver = j
 						break
 				if giver >= 0:
@@ -854,6 +856,10 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 		_cup_blocked[finger] = false
 		spent = mini(spent, JOINT_REFINE_FRAMES - 60)
 		_joint_reopens[finger] = (_joint_reopens.get(finger, 0) as int) + 1
+	elif not changed and near[0] != INF and (near[0] as float) > JOINT_UNBLOCK_GAP and blocked[0] and (_joint_reopens.get(finger, 0) as int) < JOINT_REOPENS and spent >= JOINT_REFINE_FRAMES: # (the first bone clearly off the item while the others lie on it: the knuckle closes again (it was stopped when another bone went in), the outer joints give for it as it does)
+		blocked[0] = false
+		spent = JOINT_REFINE_FRAMES - 60
+		_joint_reopens[finger] = (_joint_reopens.get(finger, 0) as int) + 1
 	if not changed and spent < JOINT_REFINE_FRAMES:
 		for k in 3:
 			if k == 0 and near[0] != INF and near[0] > -REFINE_PRESS_MIN and PALM_CUP.has(finger) and not _no_cup and (_cup.get(finger, 0.0) as float) < (PALM_CUP[finger] as float) and not _cup_blocked.get(finger, false): # (the first bone is brought onto the item by the palm's cup first: a real hand's little-finger side wraps a handle at the metacarpals before the knuckle takes over)
@@ -876,6 +882,7 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 	_joint_extra[finger] = extra
 	_joint_blocked[finger] = blocked
 	_joint_stage[finger] = spent
+	debug_bends[finger] = [rad_to_deg(_joint_bend(skel, finger, 0)), rad_to_deg(_joint_bend(skel, finger, 1)), rad_to_deg(_joint_bend(skel, finger, 2))]
 	return changed
 
 
