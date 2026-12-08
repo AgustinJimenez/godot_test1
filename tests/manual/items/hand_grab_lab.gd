@@ -1480,6 +1480,12 @@ func _clip_sweep() -> void:
 		print("CLIP_SWEEP %s: fingers fanned out for their neighbours %s rad (grip %.2f, looks %d)" % [id, str(modifier._spread_extra), modifier._grip_amount, modifier._spread_checks])
 		report.call("picking up " + id, seen)
 		report.call("holding " + id, settled)
+		if player.item_hands.can_swing() and player.item_hands.swing_carried(): # (a blow with it: the grip must hold through the swing)
+			var swinging := {}
+			for frame in 120:
+				await get_tree().physics_frame
+				worst_of.call(swinging)
+			report.call("swinging " + id, swinging)
 	print("CLIP_SWEEP %s%s" % ["PASS" if failures.is_empty() else "FAIL ", "; ".join(failures)])
 	get_tree().quit()
 
