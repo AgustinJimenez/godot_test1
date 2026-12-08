@@ -135,6 +135,8 @@ const FIST_CLIP_END := 0.0015 ## m: how far a fingertip may go into the palm in 
 const FIST_RELIEF_STEP := 0.1 ## rad per look: how much a finger opens at a joint when its skin is in the palm
 const FIST_RELIEF_MAX: Array[float] = [0.6, 0.9, 0.9] ## rad: the most each joint (knuckle, middle, end) opens for it
 const THUMB_FIST_FLESH: Array[float] = [0.013, 0.012, 0.010] ## m: the thumb's flesh round its bone line at its first joint, its second joint and its tip, as it lies on the fist's fingers (the base is thicker, `FINGER_RADIUS`)
+const FIST_THUMB_META_AIM := Vector3(1.0, 0.6, 0.5) ## the way a fist's thumb metacarpal points: along the fingers, out of the palm, toward the thumb's side (mixed by these)
+const FIST_THUMB_META_SHARE := 0.5 ## how far from where the reach puts it the metacarpal turns that way (all the way, the tip no longer reaches across the fingers: the thumb runs up the index's side)
 const FIST_THUMB_ROOM := 1.1 ## the share of the thumb's flesh radius kept between its bones and the fingers' bones in a fist
 const FIST_THUMB_OVER := 0.5 ## 0..1: where over the index (0) and middle (1) fingers' middle bones the thumb's tip rests in a fist
 const CLOSE_LIMIT_KNUCKLE := 0.9 ## the knuckle may close further than the other joints when gripping: a finger lies along an item from its base only if the knuckle bends about 75 degrees (`hand_grab_lab --grab-check`, the `seg_` gaps); the middle and end joints are not limited by their cap
@@ -1992,6 +1994,12 @@ func _close_thumb(skel: Skeleton3D, side: StringName, weight: float) -> void:
 			if sideways.length_squared() > 0.000001:
 				knuckle = original[0] + u * x + sideways.normalized() * h
 				first = (knuckle - original[0]).normalized()
+	if base_points.size() == 4: # (the metacarpal turned part way toward where a real one lies in a fist: forward along the fingers, out of the palm, toward the thumb's own side; from the reach alone it stood up behind its base)
+		var along_hand := _fingers_direction(skel, side)
+		var thumb_side := -(base_points[3] - base_points[0]).normalized()
+		var aim := (along_hand * FIST_THUMB_META_AIM.x + normal * FIST_THUMB_META_AIM.y + thumb_side * FIST_THUMB_META_AIM.z).normalized()
+		knuckle = original[0] + (knuckle - original[0]).normalized().slerp(aim, FIST_THUMB_META_SHARE).normalized() * (lengths[0] as float)
+		first = (knuckle - original[0]).normalized()
 	if _fist_thumb_off > 0.0 and side == &"right": # (the thumb's first joint comes out of the fist with it, its base bone keeping its length)
 		knuckle = original[0] + (knuckle + outward * _fist_thumb_off - original[0]).normalized() * (lengths[0] as float)
 	var to_target := target_point - knuckle
