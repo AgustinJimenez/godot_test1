@@ -49,6 +49,13 @@ enum Kind { CONSUMABLE, KEY, AMMO, WEAPON, MISC }
 
 
 ## The middle of the grip in the model's space (zero without a grip area).
+## Where the hand holds the item, model space: the grip area's middle moved by its `hand_shift` along the fingers (what the palm is placed on).
+func grip_hand_point() -> Vector3:
+	if grip_area == null:
+		return grip_point()
+	return grip_point() + grip_area.down() * grip_area.hand_shift
+
+
 func grip_point() -> Vector3:
 	return grip_area.center() if grip_area != null else Vector3.ZERO
 
