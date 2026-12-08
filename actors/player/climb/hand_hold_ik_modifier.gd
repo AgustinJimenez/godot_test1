@@ -903,6 +903,8 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 				break
 		if not changed:
 			spent = JOINT_REFINE_FRAMES
+	if OS.get_environment("JOINTTRACE") == finger and changed:
+		print("JT %d near=%s extra=%s blocked=%s cup=%s last=%d spent=%d" % [Engine.get_physics_frames(), str(near.map(func(v): return snappedf((v as float) * 1000.0, 0.1) if v != INF else 99.0)), str(extra.map(func(v): return snappedf(v as float, 0.01))), str(blocked), str(_cup.get(finger, 0.0)), _joint_last_closed.get(finger, -1), spent])
 	_joint_extra[finger] = extra
 	_joint_blocked[finger] = blocked
 	_joint_stage[finger] = spent
