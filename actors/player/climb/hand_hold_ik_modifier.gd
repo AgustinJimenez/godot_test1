@@ -120,7 +120,7 @@ const SPREAD_STEP := 0.02 ## rad per look
 const SPREAD_MAX := 0.3 ## rad: the most a finger fans out for it
 const SPREAD_CHECKS := 120 ## looks (a frame each) before the fingers' spread is left as it is
 const FIST_THUMB_OFF_MAX := 0.02 ## m: the most the fist's thumb comes out of the fist for it
-const FIST_THUMB_OUT := 0.8 ## the thumb's radius share (on the index's) its tip's aim stands off the fingers' middle bones in a fist
+const FIST_THUMB_OUT := 0.5 ## the thumb's radius share (on the index's) its tip's aim stands off the fingers' middle bones in a fist, straight out of the fist (its radius is the thick base's: the tip is thinner)
 const FIST_THUMB_BOW := 0.015 ## m: how far short of fully stretched the fist's thumb base and first bone stay (so its first joint bows)
 const FIST_THUMB_BOW_OUT := 3.0 ## how much the bow leans out of the fist (the palm's normal) against the way the animation has the thumb
 const MESH_INSIDE_CHECK := 0.002 ## m: a point called inside the item this far from its surface is checked against the mesh itself (a ray's crossings), not only its hull
@@ -991,7 +991,7 @@ func _relieve_fist(skel: Skeleton3D) -> void:
 	for finger in ["Index", "Middle", "Ring"]:
 		for key in [finger + ">Thumb", "Thumb>" + finger]:
 			var where: Array = thumb_clip.get(key + "@", [])
-			if where.size() == 2 and (where[1] if key.begins_with(finger) else where[0]) >= 1:
+			if where.size() == 2 and (where[1] if key.begins_with(finger) else where[0]) >= 1 and not _tip_under_thumb(key, where, finger):
 				thumb_outer = maxf(thumb_outer, (thumb_clip.get(key, 0.0) as float) * 0.001)
 	if thumb_outer > FIST_THUMB_PRESS:
 		_fist_thumb_off = minf(_fist_thumb_off + minf(thumb_outer, 0.004) * 0.5, FIST_THUMB_OFF_MAX)
@@ -1001,16 +1001,21 @@ func _relieve_fist(skel: Skeleton3D) -> void:
 		var relief: Array = _fist_relief.get(finger, [0.0, 0.0, 0.0])
 		var per_bone: Array = clip.get(finger + "_bones", [0.0, 0.0, 0.0])
 		var over := maxf((per_bone[1] as float) * 0.001 / FIST_CLIP_MIDDLE, (per_bone[2] as float) * 0.001 / FIST_CLIP_END) # (1: the most the middle bone and the fingertip may go into the palm)
-		var in_thumb := 0.0 # (m: the finger's end bone and the thumb's skin in each other, either way)
+		var in_ball := 0.0 # (m: the finger's skin and the ball of the thumb (its base bone) in each other, either way)
+		var under_thumb := 0.0 # (m: the fingertip and the thumb's outer bones lying over it)
 		for key in [finger + ">Thumb", "Thumb>" + finger]:
 			var where: Array = thumb_clip.get(key + "@", [])
-			if where.size() == 2 and (where[1] if key.begins_with(finger) else where[0]) == 0: # (the ball of the thumb, its base bone; its outer bones lie on the fingers and stop there)
-				in_thumb = maxf(in_thumb, (thumb_clip.get(key, 0.0) as float) * 0.001)
-		var thumb_over := in_thumb / FIST_THUMB_PRESS
-		over = maxf(over, thumb_over) # (the ball of the thumb is the palm's: a fingertip gives on it as on the palm)
+			if where.size() == 2 and (where[1] if key.begins_with(finger) else where[0]) == 0:
+				in_ball = maxf(in_ball, (thumb_clip.get(key, 0.0) as float) * 0.001)
+			elif where.size() == 2 and _tip_under_thumb(key, where, finger):
+				under_thumb = maxf(under_thumb, (thumb_clip.get(key, 0.0) as float) * 0.001)
+		over = maxf(over, in_ball / FIST_THUMB_PRESS) # (the ball of the thumb is the palm's: a fingertip gives on it as on the palm)
+		var thumb_over := maxf(in_ball, under_thumb) / FIST_THUMB_PRESS
+		var tip_only := under_thumb / FIST_THUMB_PRESS > maxf(over, 1.0) # (only under the thumb's outer bones: the end joint alone gives, the finger keeps its curl under the thumb)
+		over = maxf(over, under_thumb / FIST_THUMB_PRESS)
 		if over > 1.0: # (in the palm: the end joint gives first, then the middle one, the knuckle last: a fist keeps its knuckles bent)
 			var step := FIST_RELIEF_STEP * minf(over, 3.0)
-			for joint in [2, 1, 0]:
+			for joint in ([2] if tip_only else [2, 1, 0]):
 				var room: float = (FIST_RELIEF_MAX[joint] as float) - (relief[joint] as float)
 				if room > 0.0:
 					relief[joint] = (relief[joint] as float) + minf(step, room)
@@ -1021,6 +1026,14 @@ func _relieve_fist(skel: Skeleton3D) -> void:
 					relief[joint] = maxf((relief[joint] as float) - FIST_RELIEF_STEP * 0.25, 0.0)
 					break
 		_fist_relief[finger] = relief
+
+
+## In a `skin_clipping` contact between `finger` and the thumb (`key` and its bones `where`, the first part's first): the finger's end bone against the thumb's outer bones. In a fist the thumb lies over the curled
+## fingertip, which gives under it as on the palm (the thumb does not lift for it).
+func _tip_under_thumb(key: String, where: Array, finger: String) -> bool:
+	var finger_bone: int = where[0] if key.begins_with(finger) else where[1]
+	var thumb_bone: int = where[1] if key.begins_with(finger) else where[0]
+	return finger_bone == 2 and thumb_bone >= 1
 
 
 ## How far the fingers' skin has gone into the palm (the labs' palm check): for every skin vertex of the middle and end bones of the four fingers and the thumb, the nearest vertex of the hand's own skin on the palm side
@@ -1774,6 +1787,9 @@ func _close_thumb(skel: Skeleton3D, side: StringName, weight: float) -> void:
 	var along_bones := bone_dirs.normalized()
 	var out_of_fist := over - palm_centre
 	out_of_fist -= along_bones * out_of_fist.dot(along_bones)
+	if base_points.size() == 4: # (straight out of the fist: not toward the thumb's side, which the knuckles' middle, across the hand from the index and middle fingers, would lean it to)
+		var across_fist := (base_points[3] - base_points[0]).normalized()
+		out_of_fist -= across_fist * out_of_fist.dot(across_fist)
 	if out_of_fist.length() > 0.005:
 		outward = out_of_fist.normalized()
 	var target_point := over + outward * ((FINGER_RADIUS["Index"] as float) + (FINGER_RADIUS["Thumb"] as float) * FIST_THUMB_OUT + _fist_thumb_off)
@@ -1817,27 +1833,18 @@ func _close_thumb(skel: Skeleton3D, side: StringName, weight: float) -> void:
 	var finger_lines: Array = [] # (the four fingers' bones as lines with the room the thumb's flesh needs round them: it lies on them, not in them)
 	for finger in ["Index", "Middle", "Ring", "Pinky"]:
 		var joints: Array[Vector3] = []
+		var finger_chain: Array[int] = []
 		for joint in 4:
 			var bone := skel.find_bone(player_body.resolve_bone_name(StringName(prefix + finger + str(joint + 1))))
 			if bone >= 0:
 				joints.append(skel.get_bone_global_pose(bone).origin)
+				finger_chain.append(bone)
+		if finger_chain.size() == 3: # (no leaf bone: the end bone runs to the tip a little past its joint, as everywhere else; without it the thumb never saw the fingertips, and the pull's lines below were the wrong bones)
+			joints.append(_virtual_tip(skel, finger_chain))
 		for k in joints.size() - 1:
 			finger_lines.append([joints[k], joints[k + 1], (FINGER_RADIUS[finger] as float) + (FINGER_RADIUS["Thumb"] as float) * FIST_THUMB_ROOM])
 	for pass_index in 4:
-		var samples: Array = [[p[2], [2]], [(p[1] + p[2]) * 0.5, [1, 2]], [(p[2] + p[3]) * 0.5, [2, 3]], [p[3], [3]]]
-		for sample in samples:
-			var at: Vector3 = sample[0]
-			for line in finger_lines:
-				var nearest := Geometry3D.get_closest_point_to_segment(at, line[0] as Vector3, line[1] as Vector3)
-				var gap := at.distance_to(nearest)
-				var room: float = line[2]
-				if gap < room and gap > 0.0001:
-					var push := (at - nearest) / gap * (room - gap)
-					for index in sample[1] as Array:
-						p[index as int] += push
-					at += push
-		p[2] = p[1] + (p[2] - p[1]).normalized() * (lengths[1] as float) # (the bones keep their lengths)
-		p[3] = p[2] + (p[3] - p[2]).normalized() * (lengths[2] as float)
+		_push_thumb_off_fingers(p, lengths, finger_lines)
 	for pass_index in FIST_THUMB_PULL_PASSES: # (the thumb lies on the fingers: its end joint and tip are drawn down onto the nearest finger bone until they touch it, no gap is left between the flesh)
 		for joint in [2, 3]:
 			var best_gap := 1.0 # (the signed gap to the nearest finger: a joint already touching a finger is not drawn to another one, that would make the thumb jump between two)
@@ -1861,6 +1868,8 @@ func _close_thumb(skel: Skeleton3D, side: StringName, weight: float) -> void:
 			var d := point - palm_centre
 			return (Vector3(d.dot(along_fingers), d.dot(normal), d.dot(across_hand)) * 1000.0).snapped(Vector3.ONE)
 		debug_fist_thumb = {"target": in_hand.call(target_point), "over": in_hand.call(over), "index_mid": in_hand.call(middle_points[0]), "middle_mid": in_hand.call(middle_points[1]), "base": in_hand.call(p[0]), "j1": in_hand.call(p[1]), "j2": in_hand.call(p[2]), "tip": in_hand.call(p[3]), "off": snappedf(_fist_thumb_off * 1000.0, 0.1)}
+	for pass_index in 2: # (the pull may draw the first bone down onto a curled fingertip under it: it is pushed off again, the thumb lies on it)
+		_push_thumb_off_fingers(p, lengths, finger_lines)
 	for k in range(1, 4):
 		p[k] = original[k].lerp(p[k], clampf(weight, 0.0, 1.0))
 	for k in 3:
@@ -1871,6 +1880,27 @@ func _close_thumb(skel: Skeleton3D, side: StringName, weight: float) -> void:
 		if from.length_squared() > 0.0000001 and to.length_squared() > 0.0000001 and axis.length_squared() > 0.000000001:
 			joint_pose.basis = Basis(axis.normalized(), from.angle_to(to)) * joint_pose.basis
 			skel.set_bone_global_pose(chain[k], joint_pose)
+
+
+## One pass of pushing the fist's thumb (joints `p`, base first) off the fingers' bones (`finger_lines`: from, to, the room the thumb's flesh needs round it): points along its bones are moved out to that room, the
+## bones keep their `lengths`.
+func _push_thumb_off_fingers(p: PackedVector3Array, lengths: Array, finger_lines: Array) -> void:
+	var samples: Array = [[p[2], [2]], [(p[1] + p[2]) * 0.5, [1, 2]], [(p[2] + p[3]) * 0.5, [2, 3]], [p[3], [3]]]
+	samples.append([p[1].lerp(p[2], 0.25), [1, 2]]) # (the first bone along its length: it lies over a curled fingertip)
+	samples.append([p[1].lerp(p[2], 0.75), [2]])
+	for sample in samples:
+		var at: Vector3 = sample[0]
+		for line in finger_lines:
+			var nearest := Geometry3D.get_closest_point_to_segment(at, line[0] as Vector3, line[1] as Vector3)
+			var gap := at.distance_to(nearest)
+			var room: float = line[2]
+			if gap < room and gap > 0.0001:
+				var push := (at - nearest) / gap * (room - gap)
+				for index in sample[1] as Array:
+					p[index as int] += push
+				at += push
+	p[2] = p[1] + (p[2] - p[1]).normalized() * (lengths[1] as float) # (the bones keep their lengths)
+	p[3] = p[2] + (p[3] - p[2]).normalized() * (lengths[2] as float)
 
 
 ## The angle from `from` to `to` about `axis` seen in the plane the axis is the normal of: the part of a bone's direction that lies along the hinge does not count.
