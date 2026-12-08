@@ -41,6 +41,7 @@ var _hand_body_what := {}
 var _table_what := {}
 var _side_camera: Camera3D
 var _apple_only := false ## `--apple-only`: take the apple from the table, hold it for 5 s, finish (one animation, one item)
+var _bar_id := "metal_bar" ## the item taken for the bar's steps
 var _hand_cam := false ## `--hand-cam`: the side camera is close and follows the right hand
 var _hand_focus := Vector3(0.0, 1.0, 0.0)
 
@@ -56,6 +57,8 @@ func _ready() -> void:
 	for arg in args:
 		if arg.begins_with("--shot-dir="):
 			_shot_dir = arg.substr(11)
+		if arg.begins_with("--bar-item="): # (`--bar-item=kaykit_sword_c`: the bar's steps, take, walk, strike, put away, with this item instead)
+			_bar_id = arg.substr(11)
 	DirAccess.make_dir_recursive_absolute(_shot_dir)
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
@@ -83,7 +86,7 @@ func _ready() -> void:
 			_side_camera.fov = 32.0
 		_side_camera.look_at_from_position(Vector3(2.4, 1.25, -0.2) if "--upper" in args else Vector3(3.2, 1.2, -0.5) if "--side-floor" not in args else Vector3(1.6, 1.0, 2.8), Vector3(0.0, 1.05, -0.55) if "--upper" in args else Vector3(0.0, 0.85, -0.5) if "--side-floor" not in args else Vector3(1.6, 0.6, 0.65))
 	var x := -0.75
-	for id: String in ITEMS:
+	for id: String in ITEMS.map(func(i): return _bar_id if i == "metal_bar" else i):
 		var pickup := PICKUP_SCENE.instantiate() as ItemPickup
 		pickup.item = load("res://items/%s.tres" % id) as Item
 		add_child(pickup)
@@ -193,9 +196,9 @@ func _physics_process(_delta: float) -> void:
 		7:
 			_expect(_throw_speed > 5.0, "stone thrown at %.1f m/s" % _throw_speed)
 			_expect((_dummy.get_node("Health") as Health).current < _dummy_health_before, "the thrown stone hurt the dummy (%.1f -> %.1f)" % [_dummy_health_before, (_dummy.get_node("Health") as Health).current])
-			_pick("metal_bar")
+			_pick(_bar_id)
 		8:
-			_expect(hands.carried != null and hands.carried.id == &"metal_bar", "bar in hand")
+			_expect(hands.carried != null and hands.carried.id == StringName(_bar_id), "bar in hand")
 			_walk_start = _frame
 			_step += 1
 		9: # walk with the bar in the hand for 2 s
@@ -214,7 +217,7 @@ func _physics_process(_delta: float) -> void:
 			_expect(hands.stow_carried(), "putting the bar away starts")
 			_step += 1
 		12:
-			_expect(hands.carried == null and player.inventory.count_of(load("res://items/metal_bar.tres")) == 1, "the bar is put away and still in the inventory")
+			_expect(hands.carried == null and player.inventory.count_of(load("res://items/%s.tres" % _bar_id)) == 1, "the bar is put away and still in the inventory")
 			_step += 1
 		13: # a stone on the floor: the crouch reach
 			player.global_position = FLOOR_ITEM_AT + Vector3(0.0, 0.05, 1.8) # 1.8 m away: the player walks up to it first (the E ray reaches further than an arm)
