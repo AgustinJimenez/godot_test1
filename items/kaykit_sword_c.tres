@@ -8,7 +8,7 @@
 script = ExtResource("3_grip")
 palm_room = 0.0015
 kind = 1
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.005, -0.08, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.005, -0.08, -0.015)
 radius = 0.05
 height = 0.6
 touch_reach = 0.008
