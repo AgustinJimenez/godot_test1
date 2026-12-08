@@ -215,6 +215,7 @@ var _cup_last: Dictionary = {} ## finger -> the cup was what the bone search clo
 var _joint_reopens: Dictionary = {} ## finger -> how many times its finished bone search was taken up again (`_refine_joints`)
 var _fist_spread: Dictionary = {} ## finger -> rad: the same for the empty hand's fist ## finger -> [rad x3]: how much less each joint of a finger closes in a fist, found so that its skin stays out of the palm
 var palm_check_on := false ## the labs: every few frames `debug_palm_clip` is measured, how far the fingers' skin has gone into the palm
+var debug_fist_thumb: Dictionary = {} ## the labs: the fist's thumb solve (`_close_thumb`), in mm in the hand's frame from the knuckles' middle: x along the fingers, y out of the palm, z across toward the little finger
 var debug_palm_clip: Dictionary = {}
 var skin_clip_on := false ## the labs' clip sweep: every few frames `debug_skin_clip` is measured, the hand's skin against itself (`skin_clipping`)
 var debug_skin_clip: Dictionary = {}
@@ -1852,6 +1853,14 @@ func _close_thumb(skel: Skeleton3D, side: StringName, weight: float) -> void:
 				p[joint] += best_push
 			p[2] = p[1] + (p[2] - p[1]).normalized() * (lengths[1] as float)
 			p[3] = p[2] + (p[3] - p[2]).normalized() * (lengths[2] as float)
+	if base_points.size() == 4:
+		var along_fingers := _fingers_direction(skel, side)
+		var across_hand := normal.cross(along_fingers).normalized()
+		across_hand *= signf(across_hand.dot(base_points[3] - base_points[0]))
+		var in_hand := func(point: Vector3) -> Vector3:
+			var d := point - palm_centre
+			return (Vector3(d.dot(along_fingers), d.dot(normal), d.dot(across_hand)) * 1000.0).snapped(Vector3.ONE)
+		debug_fist_thumb = {"target": in_hand.call(target_point), "over": in_hand.call(over), "index_mid": in_hand.call(middle_points[0]), "middle_mid": in_hand.call(middle_points[1]), "base": in_hand.call(p[0]), "j1": in_hand.call(p[1]), "j2": in_hand.call(p[2]), "tip": in_hand.call(p[3]), "off": snappedf(_fist_thumb_off * 1000.0, 0.1)}
 	for k in range(1, 4):
 		p[k] = original[k].lerp(p[k], clampf(weight, 0.0, 1.0))
 	for k in 3:
