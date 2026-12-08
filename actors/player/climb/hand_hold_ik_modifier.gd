@@ -35,8 +35,10 @@ const RELAX_SPREAD := {"Index": 0.04, "Middle": 0.0, "Ring": 0.04, "Pinky": 0.1}
 const PALM_SKIN := 0.018 ## m from the bone plane (wrist and finger bases) to the palm's surface
 const COVERAGE_SLICE := 0.008 ## m: the slices of a handle the grip's coverage is looked at in
 const PALM_GAP := 0.0045 ## m: the handle's surface is this far above the palm's surface in the palm fit (0: lying on it)
-const PALM_CUP := {"Ring": 0.3, "Pinky": 0.5} ## rad: the most the ring and little fingers' bases turn palmwards at their metacarpals on an item held in the hand (`_cup_knuckle`); how far is searched per item with the finger's bones (`_refine_joints`): until the first bone's skin meets the item
+const PALM_CUP := {"Ring": 0.2, "Pinky": 0.35} ## rad: the most the ring and little fingers' bases turn palmwards at their metacarpals on an item held in the hand (`_cup_knuckle`); how far is searched per item with the finger's bones (`_refine_joints`): until the first bone's skin meets the item
 const CUP_FROM_KNUCKLE := 70.0 ## degrees: the knuckle closes on the item by itself up to this bend, then the palm's cup comes first (round a thin rod a cup at once brings the knuckle down beside it and the finger hooks over it)
+const METACARPAL_BASE := 0.35 ## where the ring and little fingers' metacarpals turn: this share of the way from the wrist (level with it, on the finger's side) to the knuckle (a real metacarpal's base joint; PALM_CUP's ranges, 11 and 20 degrees, are real ones about it)
+const METACARPAL_SKIN := 1.0 ## the share of the hand bone's hold on the palm's skin over the ring and little fingers' metacarpals that moves to those bones (`_add_metacarpals`)
 const PALM_SHIFT := 0.02 ## m the item's centre sits towards the fingers from the middle of the palm
 const FINGER_RADIUS := {"Index": 0.0115, "Middle": 0.0115, "Ring": 0.011, "Pinky": 0.0095, "Thumb": 0.015} ## m: the flesh round each finger's bones (the hand mesh's skin is this far from the bone line: median 8-14 mm, p90 11-20; `hand_grab_lab --skin-radii`)
 const CLOSE_LIKE_A_FIST := true ## the fingers close together like a fist until they meet the item (false: one joint after the other, the knuckle first, laying each bone on the item)
@@ -212,6 +214,9 @@ var _fist_thumb_off := 0.0 ## m: how far out of the fist the thumb lies beyond i
 var _spread_extra: Dictionary = {} ## finger -> rad: how much more it fans out at its knuckle round the item held, found so that it does not go into its neighbour (`_spread_apart`)
 var _spread_checks := 0
 var _no_cup := OS.get_environment("NOCUP") != "" ## the labs: no palm cup, to tell what it does
+var _metacarpals: Dictionary = {} ## finger -> {"bone", "knuckle", "hinge"}: the ring and little fingers' metacarpal bones added to the rig (`_add_metacarpals`)
+var _metacarpals_tried := false
+var hand_mesh_version := 0 ## goes up when the hand's skinned meshes were rebuilt with the metacarpals' weights (the labs read their copies again)
 var _cup: Dictionary = {} ## finger -> rad its base is turned palmwards at the metacarpal (`PALM_CUP`), found by its bone search
 var _cup_blocked: Dictionary = {} ## finger -> the cup pushed the first bone into the item and was opened: it does not close again
 var _cup_last: Dictionary = {} ## finger -> the cup was what the bone search closed last
@@ -220,6 +225,7 @@ var _fist_spread: Dictionary = {} ## finger -> rad: the same for the empty hand'
 var palm_check_on := false ## the labs: every few frames `debug_palm_clip` is measured, how far the fingers' skin has gone into the palm
 var debug_fist_thumb: Dictionary = {} ## the labs: the fist's thumb solve (`_close_thumb`), in mm in the hand's frame from the knuckles' middle: x along the fingers, y out of the palm, z across toward the little finger
 var debug_bends: Dictionary = {} ## the labs: finger -> its three joints' bends (degrees) as the bone search last saw them
+var debug_meta: Dictionary = {} ## the labs: finger -> [its metacarpal's turn (rad), how far its knuckle moved in the hand (mm), the cup asked, the blend]
 var debug_palm_clip: Dictionary = {}
 var skin_clip_on := false ## the labs' clip sweep: every few frames `debug_skin_clip` is measured, the hand's skin against itself (`skin_clipping`)
 var debug_skin_clip: Dictionary = {}
@@ -292,6 +298,12 @@ func _process_modification_with_delta(delta: float) -> void:
 		if head_bone >= 0:
 			skel.set_bone_pose_scale(head_bone, Vector3.ONE * 0.0001)
 	_find_bones()
+	if not _metacarpals_tried and _bones.has(&"right") and OS.get_environment("NOMETA") == "":
+		_metacarpals_tried = true
+		_add_metacarpals.call_deferred() # (the rig is changed outside the modification pass)
+	for finger in _metacarpals: # (the knuckle stays where it is on its metacarpal, whatever the animation keys for it in the hand's space)
+		var knuckle: int = (_metacarpals[finger] as Dictionary)["knuckle"]
+		skel.set_bone_pose_position(knuckle, skel.get_bone_rest(knuckle).origin)
 	_relax_amount = lerpf(_relax_amount, relax_weight, 1.0 - exp(-4.0 * delta)) # (slower than the grip: the hand settles)
 	if _relax_amount < 0.003:
 		_relax_amount = 0.0
@@ -712,6 +724,9 @@ func _spread_apart(skel: Skeleton3D) -> void:
 		if depth > SPREAD_PRESS:
 			var mover: String = pair[2]
 			_spread_extra[mover] = minf((_spread_extra.get(mover, 0.0) as float) + SPREAD_STEP * minf(depth / SPREAD_PRESS, 3.0), SPREAD_MAX)
+			if (_cup.get(mover, 0.0) as float) > 0.0: # (a cupped finger lies lower than its neighbour, its tip curls in under it: the cup gives way too, and does not close again)
+				_cup[mover] = maxf((_cup[mover] as float) - SPREAD_STEP * minf(depth / SPREAD_PRESS, 3.0), 0.0)
+				_cup_blocked[mover] = true
 
 
 func _item_closures(_skel: Skeleton3D, _side: StringName) -> Dictionary:
@@ -1653,7 +1668,7 @@ func _ensure_hand_skin(skel: Skeleton3D) -> void:
 					if weight > strongest:
 						strongest = weight
 						strongest_bone = bind_bone[bind]
-				if strongest_bone >= 0 and strongest_bone == hand_bone and normals != null:
+				if strongest_bone >= 0 and (strongest_bone == hand_bone or _is_metacarpal(strongest_bone)) and normals != null: # (the metacarpals' skin is the palm's)
 					_palm_skin.append([vertices[v], (normals as PackedVector3Array)[v], influences])
 				if strongest_bone < 0 or not bone_of.has(strongest_bone):
 					continue
@@ -1725,8 +1740,158 @@ func _relax_hand(skel: Skeleton3D, side: StringName, amount: float, held_closure
 				target = Quaternion(normal_parent, spread * toward_little * away) * target
 			if joint == 0 and PALM_CUP.has(finger):
 				var cup := (_cup.get(finger, 0.0) as float) * clampf(_grip_amount, 0.0, 1.0) if holding_here else 0.0
-				target = _cup_knuckle(skel, chain[0], rest_hand.origin, rest_normal, across, cup, amount) * target
+				if side == &"right" and _metacarpals.has(finger): # (the metacarpal turns, and the palm's skin on it with it; the right hand's only)
+					var meta: Dictionary = _metacarpals[finger]
+					skel.set_bone_pose_rotation(meta["bone"] as int, skel.get_bone_pose_rotation(meta["bone"] as int).slerp(Quaternion(meta["hinge"] as Vector3, cup), amount))
+					var hand_now := skel.get_bone_global_pose(hand)
+					debug_meta[finger] = [snappedf(skel.get_bone_pose_rotation(meta["bone"] as int).get_angle(), 0.001), snappedf((hand_now.affine_inverse() * skel.get_bone_global_pose(chain[0]).origin - rest_hand.affine_inverse() * skel.get_bone_global_rest(chain[0]).origin).length() * 1000.0, 0.1), snappedf(cup, 0.001), snappedf(amount, 0.01)]
+				else:
+					target = _cup_knuckle(skel, chain[0], rest_hand.origin, rest_normal, across, cup, amount) * target
 			skel.set_bone_pose_rotation(chain[joint], skel.get_bone_pose_rotation(chain[joint]).slerp(target, amount))
+
+
+## The ring and little fingers' metacarpals, which the rig lacks: a bone for each between the hand bone and the finger's knuckle bone, from the wrist's end of the metacarpal (on the finger's side, level with the
+## wrist), and the hand's skin on that side of the palm partly moved onto them (a vertex's share of the hand bone goes to the metacarpal under it: none at the wrist, all of it from half way to the knuckle, split
+## between the ring and little fingers by where across the hand it lies). The palm's cup then turns these bones: the palm's little-finger side folds round a handle as a real one does. The skinned meshes under the
+## skeleton are rebuilt with the new weights (`hand_mesh_version`).
+func _add_metacarpals() -> void:
+	var skel := get_skeleton()
+	if skel == null or not _bones.has(&"right"):
+		return
+	var hand: int = _bones[&"right"][2]
+	var hand_rest := skel.get_bone_global_rest(hand)
+	var bases: Array[Vector3] = []
+	var knuckles: Array[int] = []
+	for finger in ["Index", "Middle", "Ring", "Pinky"]:
+		var bone := skel.find_bone(player_body.resolve_bone_name(StringName("RightHand" + finger + "1")))
+		if bone < 0:
+			return
+		knuckles.append(bone)
+		bases.append(skel.get_bone_global_rest(bone).origin)
+	var rest_normal := (bases[0] - hand_rest.origin).cross(bases[3] - hand_rest.origin).normalized()
+	if rest_normal.dot(Vector3.DOWN) < 0.0:
+		rest_normal = -rest_normal
+	var across := (bases[3] - bases[0]).normalized()
+	var line_at: Array[float] = [] # (where across the hand each finger's metacarpal lies, from the wrist)
+	for base in bases:
+		line_at.append((base - hand_rest.origin).dot(across))
+	var lines := {}
+	for index in [2, 3]:
+		var finger: String = ["Index", "Middle", "Ring", "Pinky"][index]
+		var knuckle := knuckles[index]
+		if skel.get_bone_parent(knuckle) != hand:
+			continue
+		var pivot := (hand_rest.origin + across * line_at[index]).lerp(bases[index], METACARPAL_BASE) # (the metacarpal's base joint, a little up the hand from the wrist)
+		var meta_local := Transform3D(Basis.IDENTITY, hand_rest.affine_inverse() * pivot)
+		var meta := skel.add_bone("RightHand%sMetacarpal" % finger)
+		skel.set_bone_parent(meta, hand)
+		skel.set_bone_rest(meta, meta_local)
+		skel.set_bone_pose_position(meta, meta_local.origin)
+		skel.set_bone_pose_rotation(meta, Quaternion.IDENTITY)
+		skel.set_bone_pose_scale(meta, Vector3.ONE)
+		var knuckle_local := meta_local.affine_inverse() * skel.get_bone_rest(knuckle)
+		skel.set_bone_parent(knuckle, meta)
+		skel.set_bone_rest(knuckle, knuckle_local)
+		skel.set_bone_pose_position(knuckle, knuckle_local.origin)
+		var hinge := (bases[index] - pivot).normalized().cross(rest_normal).normalized() # (positive turns close, as the finger's joints)
+		_metacarpals[finger] = {"bone": meta, "knuckle": knuckle, "hinge": (hand_rest.basis.orthonormalized().inverse() * hinge).normalized()}
+		lines[finger] = [pivot, bases[index], meta]
+	if _metacarpals.is_empty():
+		return
+	var hand_name := skel.get_bone_name(hand)
+	for node in skel.get_children():
+		var mesh_node := node as MeshInstance3D
+		if mesh_node == null or mesh_node.skin == null or not (mesh_node.mesh is ArrayMesh):
+			continue
+		var skin := mesh_node.skin.duplicate() as Skin
+		var hand_bind := -1
+		for bind in skin.get_bind_count():
+			if skin.get_bind_bone(bind) == hand or skin.get_bind_name(bind) == StringName(hand_name):
+				hand_bind = bind
+		if hand_bind < 0:
+			continue
+		var bind_hand := skin.get_bind_pose(hand_bind)
+		var meta_bind := {}
+		for finger in _metacarpals:
+			var meta: int = (_metacarpals[finger] as Dictionary)["bone"]
+			meta_bind[finger] = skin.get_bind_count()
+			skin.add_named_bind(skel.get_bone_name(meta), skel.get_bone_global_rest(meta).affine_inverse() * hand_rest * bind_hand)
+		var mesh := mesh_node.mesh as ArrayMesh
+		var rebuilt := ArrayMesh.new()
+		for shape in mesh.get_blend_shape_count():
+			rebuilt.add_blend_shape(mesh.get_blend_shape_name(shape))
+		rebuilt.blend_shape_mode = mesh.blend_shape_mode
+		var moved_any := false
+		for surface in mesh.get_surface_count():
+			var arrays := mesh.surface_get_arrays(surface)
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			if arrays[Mesh.ARRAY_BONES] != null and arrays[Mesh.ARRAY_WEIGHTS] != null and not vertices.is_empty():
+				var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+				var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+				var per_vertex := bones.size() / vertices.size()
+				for v in vertices.size():
+					var slot := -1
+					for k in per_vertex:
+						if bones[v * per_vertex + k] == hand_bind and weights[v * per_vertex + k] > 0.0:
+							slot = v * per_vertex + k
+					if slot < 0:
+						continue
+					var at := hand_rest * bind_hand * vertices[v]
+					var shares := {}
+					var total := 0.0
+					for finger in lines:
+						var line: Array = lines[finger]
+						var axis: Vector3 = (line[1] as Vector3) - (line[0] as Vector3)
+						var along := (at - (line[0] as Vector3)).dot(axis) / axis.length_squared()
+						var lengthwise := smoothstep(0.0, 0.5, along) * (1.0 - smoothstep(1.1, 1.3, along))
+						var place := (at - hand_rest.origin).dot(across)
+						var crosswise := 0.0
+						if finger == "Pinky":
+							crosswise = smoothstep(line_at[2], line_at[3], place)
+						else:
+							crosswise = clampf(1.0 - absf(place - line_at[2]) / maxf(line_at[2] - line_at[1], 0.001), 0.0, 1.0) * (1.0 - smoothstep(line_at[2], line_at[3], place))
+						var share := lengthwise * crosswise * METACARPAL_SKIN
+						if share > 0.001:
+							shares[finger] = share
+							total += share
+					if shares.is_empty():
+						continue
+					var free: Array[int] = []
+					for k in per_vertex:
+						if weights[v * per_vertex + k] <= 0.0:
+							free.append(v * per_vertex + k)
+					if free.size() < shares.size():
+						continue
+					var hand_weight := weights[slot]
+					weights[slot] = hand_weight * (1.0 - minf(total, 1.0))
+					var n := 0
+					for finger in shares:
+						bones[free[n]] = meta_bind[finger]
+						weights[free[n]] = hand_weight * (shares[finger] as float) / maxf(total, 1.0)
+						n += 1
+					moved_any = true
+				arrays[Mesh.ARRAY_BONES] = bones
+				arrays[Mesh.ARRAY_WEIGHTS] = weights
+			var flags := mesh.surface_get_format(surface) & (Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS | Mesh.ARRAY_FLAG_USE_DYNAMIC_UPDATE)
+			rebuilt.add_surface_from_arrays(mesh.surface_get_primitive_type(surface), arrays, mesh.surface_get_blend_shape_arrays(surface), {}, flags)
+			rebuilt.surface_set_material(surface, mesh.surface_get_material(surface))
+			rebuilt.surface_set_name(surface, mesh.surface_get_name(surface))
+		if not moved_any:
+			continue
+		rebuilt.custom_aabb = mesh.custom_aabb
+		mesh_node.mesh = rebuilt
+		mesh_node.skin = skin
+	_hand_skin = {} # (read again from the new weights)
+	_palm_skin = []
+	_hand_skin_retry_at = 0
+	hand_mesh_version += 1
+
+
+func _is_metacarpal(bone: int) -> bool:
+	for finger in _metacarpals:
+		if ((_metacarpals[finger] as Dictionary)["bone"] as int) == bone:
+			return true
+	return false
 
 
 ## The palm's cup at a finger's base: the ring and little fingers' metacarpals flex at the wrist (a real hand's do, 10-20 degrees, so the palm's little-finger side wraps a handle), which this rig has no bones for. The finger's

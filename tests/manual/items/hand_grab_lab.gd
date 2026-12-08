@@ -84,6 +84,7 @@ var _held_shifted := {}
 var _finger_colors := true ## K: every finger of the hand painted a different colour (the real skin, so merged-looking fingers can be told apart)
 var _torso_hidden := true ## T: only the right forearm and hand are drawn (the sleeve, the clothes, the rest of the body are hidden) so the fingers can be seen from any side
 var _body_original: Mesh
+var _hand_mesh_seen := 0
 var _body_meshes := {}
 var _painted_material: StandardMaterial3D
 const FINGER_PAINT := {"Thumb": Color(1.0, 0.1, 0.1), "Index": Color(1.0, 0.9, 0.0), "Middle": Color(0.1, 0.9, 0.2), "Ring": Color(0.1, 0.8, 1.0), "Pinky": Color(0.9, 0.2, 1.0), "Palm": Color(0.95, 0.95, 0.95)}
@@ -376,6 +377,15 @@ func _physics_process(_delta: float) -> void:
 	_frame += 1
 	if player.item_hands != null and player.item_hands.modifier == null and _frame >= 20:
 		player.item_hands._ready_skeleton() # (the hand IK is made the first time the hands are used)
+	if player.item_hands != null and player.item_hands.modifier != null and player.item_hands.modifier.hand_mesh_version != _hand_mesh_seen: # (the modifier rebuilt the hand's meshes with its metacarpals: the copies here are read again)
+		_hand_mesh_seen = player.item_hands.modifier.hand_mesh_version
+		_body_original = null
+		_body_meshes = {}
+		_apply_visibility()
+		if _skin_ready:
+			_hand_vertices.clear()
+			_hand_bone_set.clear()
+			_prepare_skin()
 	if _frame == 30 and not _skin_ready and player.skeleton != null:
 		_prepare_skin() # (so that the skeleton's final poses are kept from now on)
 	if _frame < 40 or player.item_hands == null or player.item_hands.modifier == null:
@@ -2014,10 +2024,11 @@ func _prepare_skin() -> void:
 			var name := skeleton.get_bone_name(heaviest) if heaviest >= 0 else ""
 			var finger := "Palm"
 			for candidate in ["Thumb", "Index", "Middle", "Ring", "Pinky"]:
-				if name.contains(candidate):
+				if name.contains(candidate) and not name.contains("Metacarpal"): # (a metacarpal's skin is the palm's)
 					finger = candidate
 			_hand_vertices.append([vertices[v], influences, finger])
-	skeleton.skeleton_updated.connect(_on_skeleton_updated)
+	if not skeleton.skeleton_updated.is_connected(_on_skeleton_updated):
+		skeleton.skeleton_updated.connect(_on_skeleton_updated)
 	_skin_ready = true
 
 
@@ -2259,6 +2270,7 @@ func _measure() -> void:
 				seg_text += " %s=%s/%s/%s" % [finger, "-" if (near[0] as float) == INF else "%.1f" % ((near[0] as float) * 1000.0), "-" if (near[1] as float) == INF else "%.1f" % ((near[1] as float) * 1000.0), "-" if (near[2] as float) == INF else "%.1f" % ((near[2] as float) * 1000.0)]
 		line += " BONES(skin gap to the mesh per bone, mm:%s)" % seg_text
 		line += " EXTRA(%s thumb %s) CUP(%s)" % [str(modifier._joint_extra), str(modifier._thumb_flex), str(modifier._cup)]
+		line += " META(%s)" % str(modifier.debug_meta)
 	var leg_clearance := _item_body_clearance(modifier)
 	line += " body_clear=%.1fmm [%s]" % [leg_clearance * 1000.0, _leg_worst]
 	if leg_clearance < LEG_MIN:
