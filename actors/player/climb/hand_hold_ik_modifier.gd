@@ -132,6 +132,7 @@ const FIST_CLIP_MIDDLE := 0.0015 ## m: how far a finger's middle bone may go int
 const FIST_CLIP_END := 0.0015 ## m: how far a fingertip may go into the palm in a fist (the pad presses in)
 const FIST_RELIEF_STEP := 0.1 ## rad per look: how much a finger opens at a joint when its skin is in the palm
 const FIST_RELIEF_MAX: Array[float] = [0.6, 0.9, 0.9] ## rad: the most each joint (knuckle, middle, end) opens for it
+const THUMB_FIST_FLESH: Array[float] = [0.013, 0.012, 0.010] ## m: the thumb's flesh round its bone line at its first joint, its second joint and its tip, as it lies on the fist's fingers (the base is thicker, `FINGER_RADIUS`)
 const FIST_THUMB_ROOM := 1.1 ## the share of the thumb's flesh radius kept between its bones and the fingers' bones in a fist
 const FIST_THUMB_OVER := 0.5 ## 0..1: where over the index (0) and middle (1) fingers' middle bones the thumb's tip rests in a fist
 const CLOSE_LIMIT_KNUCKLE := 0.9 ## the knuckle may close further than the other joints when gripping: a finger lies along an item from its base only if the knuckle bends about 75 degrees (`hand_grab_lab --grab-check`, the `seg_` gaps); the middle and end joints are not limited by their cap
@@ -1020,7 +1021,7 @@ func _relieve_fist(skel: Skeleton3D) -> void:
 				under_thumb = maxf(under_thumb, (thumb_clip.get(key, 0.0) as float) * 0.001)
 		over = maxf(over, in_ball / FIST_THUMB_PRESS) # (the ball of the thumb is the palm's: a fingertip gives on it as on the palm)
 		var thumb_over := maxf(in_ball, under_thumb) / FIST_THUMB_PRESS
-		var tip_only := under_thumb / FIST_THUMB_PRESS > maxf(over, 1.0) # (only under the thumb's outer bones: the end joint alone gives, the finger keeps its curl under the thumb)
+		var tip_only := over <= 1.0 # (only under the thumb's outer bones, not in the palm: the end joint alone gives, the finger keeps its curl under the thumb; in the palm too, the middle joint and the knuckle give after it)
 		over = maxf(over, under_thumb / FIST_THUMB_PRESS)
 		if over > 1.0: # (in the palm: the end joint gives first, then the middle one, the knuckle last: a fist keeps its knuckles bent)
 			var step := FIST_RELIEF_STEP * minf(over, 3.0)
@@ -1861,7 +1862,7 @@ func _close_thumb(skel: Skeleton3D, side: StringName, weight: float) -> void:
 			for line_index in [1, 2, 4, 5]: # (the middle and end bones of the index and middle fingers: the ones the thumb lies on)
 				var line: Array = finger_lines[line_index]
 				var nearest := Geometry3D.get_closest_point_to_segment(p[joint], line[0] as Vector3, line[1] as Vector3)
-				var gap := p[joint].distance_to(nearest) - (line[2] as float) + (FINGER_RADIUS["Thumb"] as float) * (FIST_THUMB_ROOM - FIST_THUMB_LAY) - _fist_thumb_off
+				var gap := p[joint].distance_to(nearest) - (line[2] as float) + (FINGER_RADIUS["Thumb"] as float) * FIST_THUMB_ROOM - _thumb_flesh(joint) * FIST_THUMB_LAY - _fist_thumb_off
 				if gap < best_gap:
 					best_gap = gap
 					best_push = (nearest - p[joint]).normalized() * gap
@@ -1891,18 +1892,26 @@ func _close_thumb(skel: Skeleton3D, side: StringName, weight: float) -> void:
 			skel.set_bone_global_pose(chain[k], joint_pose)
 
 
+## The thumb's flesh round its bone line (m) at `along` (1 its first joint, 2 its second, 3 its tip; between them in between): thick at the base, thin at the tip (`THUMB_FIST_FLESH`; the push and the pull took the base's all along, which held the tip 16-20 mm out of the fist).
+func _thumb_flesh(along: float) -> float:
+	var at := clampf(along - 1.0, 0.0, 2.0)
+	var low := floori(minf(at, 1.999))
+	return lerpf(THUMB_FIST_FLESH[low] as float, THUMB_FIST_FLESH[low + 1] as float, at - low)
+
+
 ## One pass of pushing the fist's thumb (joints `p`, base first) off the fingers' bones (`finger_lines`: from, to, the room the thumb's flesh needs round it): points along its bones are moved out to that room, the
 ## bones keep their `lengths`.
 func _push_thumb_off_fingers(p: PackedVector3Array, lengths: Array, finger_lines: Array) -> void:
-	var samples: Array = [[p[2], [2]], [(p[1] + p[2]) * 0.5, [1, 2]], [(p[2] + p[3]) * 0.5, [2, 3]], [p[3], [3]]]
-	samples.append([p[1].lerp(p[2], 0.25), [1, 2]]) # (the first bone along its length: it lies over a curled fingertip)
-	samples.append([p[1].lerp(p[2], 0.75), [2]])
+	var first_moves: Array = [1, 2]
+	var samples: Array = [[p[2], [2], 2.0], [(p[1] + p[2]) * 0.5, first_moves, 1.5], [(p[2] + p[3]) * 0.5, [2, 3], 2.5], [p[3], [3], 3.0]] # (point, the joints it moves, where along the thumb: 1 its first joint .. 3 its tip)
+	samples.append([p[1].lerp(p[2], 0.25), first_moves, 1.25]) # (the first bone along its length: it lies over a curled fingertip)
+	samples.append([p[1].lerp(p[2], 0.75), [2], 1.75])
 	for sample in samples:
 		var at: Vector3 = sample[0]
 		for line in finger_lines:
 			var nearest := Geometry3D.get_closest_point_to_segment(at, line[0] as Vector3, line[1] as Vector3)
 			var gap := at.distance_to(nearest)
-			var room: float = line[2]
+			var room: float = (line[2] as float) - (FINGER_RADIUS["Thumb"] as float) * FIST_THUMB_ROOM + _thumb_flesh(sample[2] as float) * FIST_THUMB_ROOM
 			if gap < room and gap > 0.0001:
 				var push := (at - nearest) / gap * (room - gap)
 				for index in sample[1] as Array:
