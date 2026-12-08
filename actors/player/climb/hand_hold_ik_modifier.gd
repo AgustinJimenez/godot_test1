@@ -110,6 +110,8 @@ const SPREAD_PRESS := 0.0008 ## m: how far two neighbouring fingers' skin may go
 const SPREAD_STEP := 0.02 ## rad per look
 const SPREAD_MAX := 0.3 ## rad: the most a finger fans out for it
 const SPREAD_CHECKS := 120 ## looks (every 3 frames) before the fingers' spread is left as it is
+const FIST_THUMB_BOW := 0.015 ## m: how far short of fully stretched the fist's thumb base and first bone stay (so its first joint bows)
+const FIST_THUMB_BOW_OUT := 3.0 ## how much the bow leans out of the fist (the palm's normal) against the way the animation has the thumb
 const FIST_CHECK_EVERY := 3 ## frames between two looks at a closing hand's fingers against its palm
 const FIST_CLIP_THUMB := 0.001 ## m: how far the thumb's skin may go into the palm holding an item
 const FIST_CLIP_MIDDLE := 0.0015 ## m: how far a finger's middle bone may go into the palm in a fist (a palm is soft)
@@ -1576,6 +1578,8 @@ func _relax_hand(skel: Skeleton3D, side: StringName, amount: float, held_closure
 ## The thumb of a hand closed by hand (`close_amount`): its tip goes from where it is to the outside of the index and middle fingers (the middle of their middle bones, a thumb and a finger thick away), as a thumb
 ## opposes the fingers round a cylinder or over a fist. A three-bone FABRIK keeps the bone lengths, then each bone turns to point at the next joint.
 func _close_thumb(skel: Skeleton3D, side: StringName, weight: float) -> void:
+	if OS.get_environment("NOFISTTHUMB") != "": # (the labs: the fist without its thumb, to tell what the thumb does)
+		return
 	if weight <= 0.0 or player_body == null:
 		return
 	var prefix := "RightHand" if side == &"right" else "LeftHand"
@@ -1624,12 +1628,13 @@ func _close_thumb(skel: Skeleton3D, side: StringName, weight: float) -> void:
 		var l1 := lengths[1] as float
 		var l2 := lengths[2] as float
 		var wanted_reach := sqrt(l1 * l1 + l2 * l2 + 2.0 * l1 * l2 * cos(deg_to_rad(FIST_THUMB_IP_BEND)))
-		wanted_reach = clampf(wanted_reach, absf(c - l0) + 0.002, c + l0 - 0.002)
+		wanted_reach = clampf(wanted_reach, absf(c - l0) + 0.002, c + l0 - FIST_THUMB_BOW) # (never stretched straight: the first joint bows out over the index's tip, which lies under it in a fist)
 		if c > 0.001:
 			var u := to_goal / c
 			var x := (l0 * l0 + c * c - wanted_reach * wanted_reach) / (2.0 * c)
 			var h := sqrt(maxf(l0 * l0 - x * x, 0.0))
-			var sideways := first_was - u * first_was.dot(u)
+			var bend_way := (first_was + normal * FIST_THUMB_BOW_OUT).normalized() # (the bow goes out of the fist, away from the palm)
+			var sideways := bend_way - u * bend_way.dot(u)
 			if sideways.length_squared() > 0.000001:
 				knuckle = original[0] + u * x + sideways.normalized() * h
 				first = (knuckle - original[0]).normalized()
