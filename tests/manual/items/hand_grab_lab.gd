@@ -393,6 +393,9 @@ func _physics_process(_delta: float) -> void:
 		var item := load("res://items/%s.tres" % _items[_item_index]) as Item
 		if OS.get_environment("GRIPTILT") != "": # (GRIPTILT=15: the item lies at this angle across the palm, instead of its own `grip_tilt_degrees`)
 			item.grip_tilt_degrees = float(OS.get_environment("GRIPTILT"))
+		if OS.get_environment("GRIPROLL") != "" and item.grip_area != null and not item.has_meta("rolled"): # (GRIPROLL=8: the grip area turned this many degrees about the way the fingers point: one end of a handle lies higher off the palm)
+			item.grip_area.transform.basis = item.grip_area.transform.basis * Basis(Vector3.BACK, deg_to_rad(float(OS.get_environment("GRIPROLL"))))
+			item.set_meta("rolled", true)
 		if OS.get_environment("PALMROOM") != "" and item.grip_area != null: # (PALMROOM=0.006: the item's grip area keeps this much room above the palm)
 			item.grip_area.palm_room = float(OS.get_environment("PALMROOM"))
 		if _held_shift != Vector3.ZERO and not _held_shifted.has(item):
