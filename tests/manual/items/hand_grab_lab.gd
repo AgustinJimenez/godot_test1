@@ -391,6 +391,10 @@ func _physics_process(_delta: float) -> void:
 	var empty_hand: bool = _items[_item_index] == "none" # (`--items=none`: the hand with nothing in it)
 	if _phase_frame == 0 and not empty_hand: # a new item: it goes in the hand (the carry pose of the game takes over)
 		var item := load("res://items/%s.tres" % _items[_item_index]) as Item
+		if OS.get_environment("GRIPTILT") != "": # (GRIPTILT=15: the item lies at this angle across the palm, instead of its own `grip_tilt_degrees`)
+			item.grip_tilt_degrees = float(OS.get_environment("GRIPTILT"))
+		if OS.get_environment("PALMROOM") != "" and item.grip_area != null: # (PALMROOM=0.006: the item's grip area keeps this much room above the palm)
+			item.grip_area.palm_room = float(OS.get_environment("PALMROOM"))
 		if _held_shift != Vector3.ZERO and not _held_shifted.has(item):
 			item.held_position += _held_shift
 			_held_shifted[item] = true
@@ -2028,7 +2032,7 @@ const GRIP_AREA_SHARE := 0.8 ## the share of the hand's touches of an item that 
 
 ## Where the hand touches the item in its hand, against the item's grip area: the hand's skin points (skeleton space) within `GRIP_TOUCH` of the item's mesh, by the exact distance to its triangles (not the
 ## physics collider, whose distances outside the item are short), and how many of those are in the grip area (within `GRIP_AREA_MARGIN`). [in the area, touches]; empty without a grip area or a model.
-func _grip_area_share(points: PackedVector3Array) -> Array:
+func _grip_area_share(points: PackedVector3Array, parts: Array = []) -> Array:
 	var item: Item = player.item_hands.carried
 	var model: Node3D = player.body._equipped_model
 	if item == null or item.grip_area == null or model == null or not is_instance_valid(model):
@@ -2050,9 +2054,11 @@ func _grip_area_share(points: PackedVector3Array) -> Array:
 	var in_area := 0
 	var outside_lo := Vector3.INF
 	var outside_hi := -Vector3.INF
+	var outside_parts := {}
 	var closest := INF
 	var checked := 0
-	for point in points:
+	for point_index in points.size():
+		var point := points[point_index]
 		var world := player.skeleton.global_transform * point
 		if not bounds.has_point(world):
 			continue
@@ -2072,8 +2078,10 @@ func _grip_area_share(points: PackedVector3Array) -> Array:
 			var local := item.grip_area.transform.affine_inverse() * (to_model * world) # (in the area's own frame: y along the handle)
 			outside_lo = outside_lo.min(local)
 			outside_hi = outside_hi.max(local)
+			if point_index < parts.size():
+				outside_parts[parts[point_index]] = (outside_parts.get(parts[point_index], 0) as int) + 1
 	if in_area < touches:
-		print("GRIP_AREA_OUTSIDE %s: touches outside the area lie in the area's frame (model units, y along the handle) from %s to %s; the area: radius %.3f, half length %.3f" % [item.id, str(outside_lo.snapped(Vector3.ONE * 0.001)), str(outside_hi.snapped(Vector3.ONE * 0.001)), item.grip_area.thickness(), item.grip_area.half_length()])
+		print("GRIP_AREA_OUTSIDE %s: touches outside the area lie in the area's frame (model units, y along the handle) from %s to %s; the area: radius %.3f, half length %.3f; by part %s" % [item.id, str(outside_lo.snapped(Vector3.ONE * 0.001)), str(outside_hi.snapped(Vector3.ONE * 0.001)), item.grip_area.thickness(), item.grip_area.half_length(), str(outside_parts)])
 	return [in_area, touches, closest, checked, points.size(), faces.size() / 3]
 
 
@@ -2101,6 +2109,7 @@ func _skin_distances(modifier: PlayerHandHoldIKModifier) -> Dictionary:
 	var half_axis := (hand_pose.basis.orthonormalized() * modifier.grip_axis_local) * modifier.grip_half_length if modifier.grip_axis_local != Vector3.ZERO else Vector3.ZERO
 	var result := {"min": INF, "inside": 0, "near": 0, "total": _hand_vertices.size(), "per_finger": {}, "nears": {}}
 	var skin_points := PackedVector3Array() # (the skinned points, for the grip area's check)
+	var skin_parts: Array = [] # (the hand part each of them belongs to)
 	for entry in _hand_vertices:
 		var skinned := Vector3.ZERO
 		var weight_sum := 0.0
@@ -2114,6 +2123,7 @@ func _skin_distances(modifier: PlayerHandHoldIKModifier) -> Dictionary:
 			continue
 		var point := skinned / weight_sum # (skeleton space, like the item's centre above)
 		skin_points.append(point)
+		skin_parts.append(entry[2])
 		var distance := modifier._surface(point, center, half_axis) # (the item's real surface when the fingers closed on it, else the stand-in)
 		result["min"] = minf(result["min"] as float, distance)
 		if distance < 0.0:
@@ -2128,6 +2138,7 @@ func _skin_distances(modifier: PlayerHandHoldIKModifier) -> Dictionary:
 		var per_finger: Dictionary = result["per_finger"]
 		per_finger[entry[2]] = minf(per_finger.get(entry[2], INF) as float, distance)
 	result["points"] = skin_points
+	result["parts"] = skin_parts
 	return result
 
 
@@ -2223,7 +2234,7 @@ func _measure() -> void:
 				var gap: float = (skin_result["per_finger"] as Dictionary).get(finger, 1.0)
 				if gap > SKIN_TOUCH:
 					_failures.append("%s %s skin is %.1f mm from the item (not touching)" % [_items[_item_index], finger, gap * 1000.0])
-			var share := _grip_area_share(skin_result["points"] as PackedVector3Array)
+			var share := _grip_area_share(skin_result["points"] as PackedVector3Array, skin_result.get("parts", []) as Array)
 			skin_result["area_text"] = "" if share.is_empty() else " grip_area=%d/%d touches (nearest skin %.1f mm, %d of %d skin points near the model, %d triangles)" % [share[0], share[1], (share[2] as float) * 1000.0, share[3], share[4], share[5]]
 			if not share.is_empty() and (share[1] as int) > 0 and float(share[0] as int) / float(share[1] as int) < GRIP_AREA_SHARE:
 				skin_result["area_text"] += " (OUTSIDE ITS GRIP AREA)"
@@ -2242,7 +2253,7 @@ func _measure() -> void:
 			if near.size() == 3:
 				seg_text += " %s=%s/%s/%s" % [finger, "-" if (near[0] as float) == INF else "%.1f" % ((near[0] as float) * 1000.0), "-" if (near[1] as float) == INF else "%.1f" % ((near[1] as float) * 1000.0), "-" if (near[2] as float) == INF else "%.1f" % ((near[2] as float) * 1000.0)]
 		line += " BONES(skin gap to the mesh per bone, mm:%s)" % seg_text
-		line += " EXTRA(%s thumb %s)" % [str(modifier._joint_extra), str(modifier._thumb_flex)]
+		line += " EXTRA(%s thumb %s) CUP(%s)" % [str(modifier._joint_extra), str(modifier._thumb_flex), str(modifier._cup)]
 	var leg_clearance := _item_body_clearance(modifier)
 	line += " body_clear=%.1fmm [%s]" % [leg_clearance * 1000.0, _leg_worst]
 	if leg_clearance < LEG_MIN:

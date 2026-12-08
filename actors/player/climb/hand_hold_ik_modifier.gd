@@ -35,6 +35,7 @@ const RELAX_SPREAD := {"Index": 0.04, "Middle": 0.0, "Ring": 0.04, "Pinky": 0.1}
 const PALM_SKIN := 0.018 ## m from the bone plane (wrist and finger bases) to the palm's surface
 const COVERAGE_SLICE := 0.008 ## m: the slices of a handle the grip's coverage is looked at in
 const PALM_GAP := 0.0045 ## m: the handle's surface is this far above the palm's surface in the palm fit (0: lying on it)
+const PALM_CUP := {"Ring": 0.3, "Pinky": 0.5} ## rad: the most the ring and little fingers' bases turn palmwards at their metacarpals on an item held in the hand (`_cup_knuckle`); how far is searched per item with the finger's bones (`_refine_joints`): until the first bone's skin meets the item
 const PALM_SHIFT := 0.02 ## m the item's centre sits towards the fingers from the middle of the palm
 const FINGER_RADIUS := {"Index": 0.0115, "Middle": 0.0115, "Ring": 0.011, "Pinky": 0.0095, "Thumb": 0.015} ## m: the flesh round each finger's bones (the hand mesh's skin is this far from the bone line: median 8-14 mm, p90 11-20; `hand_grab_lab --skin-radii`)
 const CLOSE_LIKE_A_FIST := true ## the fingers close together like a fist until they meet the item (false: one joint after the other, the knuckle first, laying each bone on the item)
@@ -207,6 +208,10 @@ var _fist_relief: Dictionary = {}
 var _fist_thumb_off := 0.0 ## m: how far out of the fist the thumb lies beyond its aim, found so that its outer bones rest on the fingers and do not go into them (`_relieve_fist`)
 var _spread_extra: Dictionary = {} ## finger -> rad: how much more it fans out at its knuckle round the item held, found so that it does not go into its neighbour (`_spread_apart`)
 var _spread_checks := 0
+var _no_cup := OS.get_environment("NOCUP") != "" ## the labs: no palm cup, to tell what it does
+var _cup: Dictionary = {} ## finger -> rad its base is turned palmwards at the metacarpal (`PALM_CUP`), found by its bone search
+var _cup_blocked: Dictionary = {} ## finger -> the cup pushed the first bone into the item and was opened: it does not close again
+var _cup_last: Dictionary = {} ## finger -> the cup was what the bone search closed last
 var _joint_reopens: Dictionary = {} ## finger -> how many times its finished bone search was taken up again (`_refine_joints`)
 var _fist_spread: Dictionary = {} ## finger -> rad: the same for the empty hand's fist ## finger -> [rad x3]: how much less each joint of a finger closes in a fist, found so that its skin stays out of the palm
 var palm_check_on := false ## the labs: every few frames `debug_palm_clip` is measured, how far the fingers' skin has gone into the palm
@@ -492,8 +497,13 @@ func _fingers_direction(skel: Skeleton3D, side: StringName) -> Vector3:
 		var base_bone := skel.find_bone(player_body.resolve_bone_name(StringName(prefix + finger + "1")))
 		if base_bone < 0:
 			return Vector3.ZERO
-		sum += skel.get_bone_global_pose(base_bone).origin
+		sum += _knuckle_at(skel, base_bone, _bones[side][2])
 	return (sum * 0.25 - skel.get_bone_global_pose(_bones[side][2]).origin).normalized()
+
+
+## Where a finger's knuckle is as the hand bone carries it (skeleton space): its rest place in the hand's frame, so the palm's frame does not move with the palm's cup (`_cup_knuckle`), only with the hand.
+func _knuckle_at(skel: Skeleton3D, knuckle: int, hand: int) -> Vector3:
+	return skel.get_bone_global_pose(hand) * (skel.get_bone_global_rest(hand).affine_inverse() * skel.get_bone_global_rest(knuckle).origin)
 
 
 ## The palm of the right hand in the rest pose, in the hand bone's own frame (what an item held in the hand is placed by): `surface` (the middle of the palm's surface), `normal` (out of the palm),
@@ -537,7 +547,7 @@ func _palm_normal(skel: Skeleton3D, side: StringName) -> Vector3:
 	var rest_normal := (skel.get_bone_global_rest(index).origin - rest_origin).cross(skel.get_bone_global_rest(pinky).origin - rest_origin)
 	var palm_sign := 1.0 if rest_normal.dot(Vector3.DOWN) > 0.0 else -1.0
 	var origin := skel.get_bone_global_pose(hand).origin
-	return (skel.get_bone_global_pose(index).origin - origin).cross(skel.get_bone_global_pose(pinky).origin - origin).normalized() * palm_sign
+	return (_knuckle_at(skel, index, hand) - origin).cross(_knuckle_at(skel, pinky, hand) - origin).normalized() * palm_sign
 
 
 ## Closes the fingers round the item: each finger bends about its own axis (the finger's direction x the palm's normal: towards the palm) over its three joints, by the least that brings the knuckle joints or the
@@ -563,7 +573,7 @@ func _grip_fingers(skel: Skeleton3D, side: StringName) -> void:
 	for finger in ["Index", "Middle", "Ring", "Pinky"]:
 		var base_bone := skel.find_bone(player_body.resolve_bone_name(StringName(prefix + finger + "1")))
 		if base_bone >= 0:
-			bases.append(skel.get_bone_global_pose(base_bone).origin)
+			bases.append(_knuckle_at(skel, base_bone, hand))
 	if bases.size() == 4:
 		var wrist := hand_pose.origin
 		var knuckles := (bases[0] + bases[1] + bases[2] + bases[3]) * 0.25
@@ -716,6 +726,9 @@ func _item_closures(_skel: Skeleton3D, _side: StringName) -> Dictionary:
 		_joint_stage = {}
 		_joint_blocked = {}
 		_joint_last_closed = {}
+		_cup = {}
+		_cup_blocked = {}
+		_cup_last = {}
 		_thumb_flex = [0.0, 0.0]
 		_shaft_thin = SHAFT_THIN_START.duplicate()
 		_shaft_ok = [-SHAFT_THIN_MIN, -SHAFT_THIN_MIN, -SHAFT_THIN_MIN]
@@ -803,6 +816,11 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 	var changed := false
 	for k in 3: # (a bone whose skin is in the item opens a joint, whatever the budget: nothing may stay inside)
 		if near[k] != INF and near[k] < -REFINE_PRESS_MAX:
+			if k == 0 and _cup_last.get(finger, false) and (_cup.get(finger, 0.0) as float) > 0.0: # (the cup brought the first bone in: it opens, and does not close again)
+				_cup[finger] = maxf((_cup[finger] as float) - maxf(step, 0.01), 0.0)
+				_cup_blocked[finger] = true
+				changed = true
+				continue
 			var culprit := k # (the joint that was closed last, if it is at or before this bone: that is what pushed the bone in; else the one at or before it that is closed the most beyond the finger's closure)
 			if last_closed >= 0 and last_closed < k and near[last_closed] != INF and (near[last_closed] as float) > -REFINE_PRESS_MIN: # (a joint nearer the hand is still bringing its bone onto the item: this bone, already on it, opens its own joint (or, at its limit, the one behind it, down to the joint after the closing one) and keeps lying on it, so the finger wraps; the nearer joint is not stopped)
 				var giver := -1
@@ -832,14 +850,23 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 			all_clear = false
 	if all_clear and not changed and (_joint_reopens.get(finger, 0) as int) < JOINT_REOPENS and (spent >= JOINT_REFINE_FRAMES or (blocked[0] and blocked[1] and blocked[2])):
 		blocked = [false, false, false]
+		_cup_blocked[finger] = false
 		spent = mini(spent, JOINT_REFINE_FRAMES - 60)
 		_joint_reopens[finger] = (_joint_reopens.get(finger, 0) as int) + 1
 	if not changed and spent < JOINT_REFINE_FRAMES:
 		for k in 3:
+			if k == 0 and near[0] != INF and near[0] > -REFINE_PRESS_MIN and PALM_CUP.has(finger) and not _no_cup and (_cup.get(finger, 0.0) as float) < (PALM_CUP[finger] as float) and not _cup_blocked.get(finger, false): # (the first bone is brought onto the item by the palm's cup first: a real hand's little-finger side wraps a handle at the metacarpals before the knuckle takes over)
+				_cup[finger] = minf((_cup.get(finger, 0.0) as float) + step, PALM_CUP[finger] as float)
+				_cup_last[finger] = true
+				_joint_last_closed[finger] = 0
+				changed = true
+				spent += 1
+				break
 			var bend_after := _joint_bend(skel, finger, k) + ((FIST_FLEXION[finger] as Array)[k] as float) * step # (the joint's bend as the bones make it, once closed by this step)
 			if near[k] != INF and near[k] > -REFINE_PRESS_MIN and (extra[k] as float) < JOINT_EXTRA_MAX and not (blocked[k] as bool) and bend_after <= (MAX_FLEXION[k] as float) - JOINT_LIMIT_ROOM:
 				extra[k] = (extra[k] as float) + step
 				_joint_last_closed[finger] = k
+				_cup_last[finger] = false
 				changed = true
 				spent += 1
 				break
@@ -1249,7 +1276,7 @@ func _thumb_step(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> void:
 
 ## The thumb's skin against the palm's while it holds an item: when more than `FIST_CLIP_THUMB` of it is in the palm, its second joint opens, then its first (the joint that did it does not close again).
 ## True when it opened something.
-func _thumb_out_of_palm(skel: Skeleton3D) -> bool:
+func _thumb_out_of_palm(skel: Skeleton3D, near: Array[float]) -> bool:
 	var clip := palm_clipping(skel, ["Thumb"])
 	if clip.is_empty():
 		return false
@@ -1263,6 +1290,10 @@ func _thumb_out_of_palm(skel: Skeleton3D) -> bool:
 	elif _thumb_flex[0] > 0.0:
 		_thumb_flex[0] = maxf(_thumb_flex[0] - step, 0.0)
 		_thumb_blocked[0] = true
+	elif _thumb_swing_share > 0.0 and not _thumb_on_shaft and (near[1] == INF or near[1] > THUMB_CLEAR_GAP) and (near[2] == INF or near[2] > THUMB_CLEAR_GAP): # (both joints open and still in the palm: the base bone swings back toward where the animation has it, out of the palm, while the thumb is clear of the item (toward the animation's pose it may go into it); round a shaft the search lays the base wider instead)
+		_thumb_swing_share = maxf(_thumb_swing_share - 0.04 * minf(deepest / FIST_CLIP_THUMB, 4.0), 0.0)
+		if _thumb_found.size() == 4:
+			_thumb_found[1] = minf(_thumb_found[1] as float, _thumb_swing_share) # (the guard does not swing it back in)
 	else:
 		return false
 	return true
@@ -1387,7 +1418,7 @@ func _lay_thumb_on_shaft(skel: Skeleton3D, center: Vector3, half_axis: Vector3) 
 ## The thumb round an item that is not a shaft: its joints close in turn until each bone's skin touches (`_refine_thumb`). True while it still changes something.
 func _refine_thumb_hinge(skel: Skeleton3D, near: Array[float]) -> bool:
 	var changed := false
-	if _thumb_open_sunk(near, 2.0) or _thumb_out_of_palm(skel):
+	if _thumb_open_sunk(near, 2.0) or _thumb_out_of_palm(skel, near):
 		changed = true
 	elif _thumb_spent < THUMB_REFINE_FRAMES:
 		if near[1] != INF and near[1] > -REFINE_PRESS_MIN and _thumb_flex[0] < deg_to_rad(THUMB_BEND_MAX_MCP) and not _thumb_blocked[0]:
@@ -1409,7 +1440,7 @@ func _refine_thumb_hinge(skel: Skeleton3D, near: Array[float]) -> bool:
 func _guard_thumb(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> void:
 	_ensure_hand_skin(skel)
 	var near := _bone_gaps(skel, "Thumb", center, half_axis)
-	if _thumb_open_sunk(near, 1.0) or _thumb_out_of_palm(skel):
+	if _thumb_open_sunk(near, 1.0) or _thumb_out_of_palm(skel, near):
 		_thumb_refining = true
 	elif _thumb_found.size() == 4 and (near[1] == INF or near[1] > THUMB_CLEAR_GAP) and (near[2] == INF or near[2] > THUMB_CLEAR_GAP): # (clear of the item: back toward where the refinement left it)
 		_thumb_wrap_angle = maxf(_thumb_wrap_angle - 0.5, _thumb_found[0])
@@ -1668,7 +1699,32 @@ func _relax_hand(skel: Skeleton3D, side: StringName, amount: float, held_closure
 				var parent_rest := skel.get_bone_global_rest(skel.get_bone_parent(chain[0]))
 				var normal_parent := (parent_rest.basis.orthonormalized().inverse() * rest_normal).normalized()
 				target = Quaternion(normal_parent, spread * toward_little * away) * target
+			if joint == 0 and PALM_CUP.has(finger):
+				var cup := (_cup.get(finger, 0.0) as float) * clampf(_grip_amount, 0.0, 1.0) if holding_here else 0.0
+				target = _cup_knuckle(skel, chain[0], rest_hand.origin, rest_normal, across, cup, amount) * target
 			skel.set_bone_pose_rotation(chain[joint], skel.get_bone_pose_rotation(chain[joint]).slerp(target, amount))
+
+
+## The palm's cup at a finger's base: the ring and little fingers' metacarpals flex at the wrist (a real hand's do, 10-20 degrees, so the palm's little-finger side wraps a handle), which this rig has no bones for. The finger's
+## knuckle bone turns by `angle` (rad, palmwards) about an axis across the palm through the wrist's end of its metacarpal, moving with it: its position is set here (`amount` of the way from the rest), the turn
+## (in its parent's frame) is returned to go before the knuckle's own rotation.
+func _cup_knuckle(skel: Skeleton3D, knuckle: int, wrist_rest: Vector3, rest_normal: Vector3, across: Vector3, angle: float, amount: float) -> Quaternion:
+	var parent := skel.get_bone_parent(knuckle)
+	var rest_local := skel.get_bone_rest(knuckle).origin
+	if parent < 0 or is_zero_approx(angle):
+		skel.set_bone_pose_position(knuckle, skel.get_bone_pose_position(knuckle).lerp(rest_local, amount))
+		return Quaternion.IDENTITY
+	var knuckle_rest := skel.get_bone_global_rest(knuckle).origin
+	var metacarpal := knuckle_rest - wrist_rest
+	var pivot := wrist_rest + across * metacarpal.dot(across) # (the wrist's end of the metacarpal, on the finger's side)
+	var hinge := (knuckle_rest - pivot).normalized().cross(rest_normal).normalized() # (positive turns close, as the finger's own joints)
+	var parent_basis := skel.get_bone_global_rest(parent).basis.orthonormalized()
+	var turn := Quaternion((parent_basis.inverse() * hinge).normalized(), angle)
+	var parent_inverse := skel.get_bone_global_rest(parent).affine_inverse()
+	var pivot_local := parent_inverse * pivot
+	var moved := pivot_local + Basis(turn) * (rest_local - pivot_local)
+	skel.set_bone_pose_position(knuckle, skel.get_bone_pose_position(knuckle).lerp(moved, amount))
+	return turn
 
 
 ## The thumb of a hand closed by hand (`close_amount`): its tip goes from where it is to the outside of the index and middle fingers (the middle of their middle bones, a thumb and a finger thick away), as a thumb
