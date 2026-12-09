@@ -65,6 +65,10 @@ public:
 	// `PlayerHandHoldIKModifier.skin_clipping`'s search, the same line for line: p_parts maps a name ("Thumb", "Index", ..., "Palm") to [positions, normals, joints]; p_pairs is an Array of [a, b] names; for each pair and each
 	// direction, how far a's skin is under b's (the nearest b vertex within p_reach, the two surfaces facing each other, not off to the side of that vertex by more than p_sideways). Returns the same Dictionary:
 	// "a>b" the deepest in mm, "a>b@" [a's joint, b's joint], "a>b^" the way out, "worst" and "worst_pair".
+	// `PlayerHandHoldIKModifier.palm_clipping` for one digit: p_positions / p_bones as `skinned` / `bones` return them, the palm's surface points and normals (palm side only). For every skin point of the finger's
+	// middle and end bones, the nearest palm point within 2 cm, and how far below that point's surface (along its normal) the skin is. Returns {"deepest" (m), "over_one" (points deeper than 1 mm), "over_three",
+	// "per_bone" (mm, three), "points" (the deeper than 1 mm)}.
+	Dictionary palm_depths(const PackedVector3Array &p_positions, const PackedInt32Array &p_bones, const PackedVector3Array &p_surface_points, const PackedVector3Array &p_surface_normals) const;
 	Dictionary clip_pairs(const Dictionary &p_parts, const Array &p_pairs, double p_reach, double p_sideways) const;
 };
 

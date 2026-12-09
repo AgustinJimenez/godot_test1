@@ -1147,7 +1147,8 @@ func palm_clipping(skel: Skeleton3D, digits: Array = ["Index", "Middle", "Ring",
 		if normal.dot(palm_n) > 0.4: # (the palm side of the hand, not its back or its edge)
 			surface_points.append(position / weight_sum)
 			surface_normals.append(normal)
-	var result := {"points": PackedVector3Array(), "palm_vertices": surface_points.size()}
+	var result := {"palm_vertices": surface_points.size()}
+	var deep_points := PackedVector3Array()
 	for finger in digits:
 		var skin := skinned_finger(skel, finger, skinning_of)
 		var positions: PackedVector3Array = skin[0]
@@ -1156,6 +1157,15 @@ func palm_clipping(skel: Skeleton3D, digits: Array = ["Index", "Middle", "Ring",
 		var over_one := 0
 		var over_three := 0
 		var per_bone: Array[float] = [0.0, 0.0, 0.0]
+		if _contact_native != null and _contact_native.has_method("palm_depths") and OS.get_environment("NONATIVECLIP") == "": # (the same search in C++)
+			var found: Dictionary = _contact_native.call("palm_depths", positions, bones, surface_points, surface_normals)
+			var found_bones: PackedFloat32Array = found["per_bone"]
+			result[finger] = [(found["deepest"] as float) * 1000.0, found["over_one"], found["over_three"]]
+			result[finger + "_bones"] = [found_bones[0], found_bones[1], found_bones[2]]
+			deep_points.append_array(found["points"] as PackedVector3Array)
+			if OS.get_environment("CLIPCMP") != "": # (the labs: the script's answer too)
+				_compare_palm_depths(positions, bones, surface_points, surface_normals, found)
+			continue
 		for i in positions.size():
 			if bones[i] < 1: # (the base bone lies in the hand by itself)
 				continue
@@ -1174,14 +1184,51 @@ func palm_clipping(skel: Skeleton3D, digits: Array = ["Index", "Middle", "Ring",
 				per_bone[bones[i]] = maxf(per_bone[bones[i]], -height * 1000.0)
 				if -height > 0.001:
 					over_one += 1
-					(result["points"] as PackedVector3Array).append(positions[i])
+					deep_points.append(positions[i])
 				if -height > 0.003:
 					over_three += 1
 		result[finger] = [deepest * 1000.0, over_one, over_three]
 		result[finger + "_bones"] = per_bone
+	result["points"] = deep_points
 	if digits.has("Thumb"): # (the thumb against the other fingers: only when the thumb is asked for, not for one finger's palm contact (the bone search asks four times a frame))
 		result["thumb_in_fingers"] = thumb_into_fingers(skel)
 	return result
+
+
+## The labs (`CLIPCMP`): the palm search in script on the same data as the native answer `found`, and the difference.
+func _compare_palm_depths(positions: PackedVector3Array, bones: PackedInt32Array, surface_points: PackedVector3Array, surface_normals: PackedVector3Array, found: Dictionary) -> void:
+	var deepest := 0.0
+	var over_one := 0
+	var over_three := 0
+	for i in positions.size():
+		if bones[i] < 1:
+			continue
+		var nearest := INF
+		var at := -1
+		for j in surface_points.size():
+			var d := positions[i].distance_squared_to(surface_points[j])
+			if d < nearest:
+				nearest = d
+				at = j
+		if at < 0 or nearest > 0.0004:
+			continue
+		var height := (positions[i] - surface_points[at]).dot(surface_normals[at])
+		if height < 0.0:
+			deepest = maxf(deepest, -height)
+			if -height > 0.001:
+				over_one += 1
+			if -height > 0.003:
+				over_three += 1
+	_palm_cmp_calls += 1
+	_palm_cmp_worst = maxf(_palm_cmp_worst, absf(deepest - (found["deepest"] as float)))
+	_palm_cmp_counts += absi(over_one - (found["over_one"] as int)) + absi(over_three - (found["over_three"] as int))
+	if _palm_cmp_calls % 200 == 0:
+		print("CLIPCMP palm native against script: ", _palm_cmp_calls, " digits, worst depth difference ", _palm_cmp_worst * 1000.0, " mm, count differences ", _palm_cmp_counts)
+
+
+var _palm_cmp_calls := 0
+var _palm_cmp_worst := 0.0
+var _palm_cmp_counts := 0
 
 
 ## How far the thumb's skin has gone into the other fingers (the labs' palm check): every thumb skin vertex against the bones of the index, middle, ring and little fingers taken as capsules of the finger's

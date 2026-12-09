@@ -15,6 +15,7 @@ void HandContactNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("nearest_per_bone", "finger", "distances"), &HandContactNative::nearest_per_bone);
 	ClassDB::bind_method(D_METHOD("vertex_count", "finger"), &HandContactNative::vertex_count);
 	ClassDB::bind_method(D_METHOD("clip_pairs", "parts", "pairs", "reach", "sideways"), &HandContactNative::clip_pairs);
+	ClassDB::bind_method(D_METHOD("palm_depths", "positions", "bones", "surface_points", "surface_normals"), &HandContactNative::palm_depths);
 }
 
 void HandContactNative::setup(const PackedVector3Array &p_vertices, const PackedInt32Array &p_finger_of, const PackedInt32Array &p_joint_of, const PackedInt32Array &p_influence_start,
@@ -246,5 +247,58 @@ Dictionary HandContactNative::clip_pairs(const Dictionary &p_parts, const Array 
 			}
 		}
 	}
+	return result;
+}
+
+
+Dictionary HandContactNative::palm_depths(const PackedVector3Array &p_positions, const PackedInt32Array &p_bones, const PackedVector3Array &p_surface_points, const PackedVector3Array &p_surface_normals) const {
+	Dictionary result;
+	double deepest = 0.0;
+	int over_one = 0;
+	int over_three = 0;
+	double per_bone[3] = { 0.0, 0.0, 0.0 };
+	PackedVector3Array deep_points;
+	const int64_t n = std::min<int64_t>(p_positions.size(), p_bones.size());
+	const int64_t m = std::min<int64_t>(p_surface_points.size(), p_surface_normals.size());
+	for (int64_t i = 0; i < n; i++) {
+		const int bone = p_bones[i];
+		if (bone < 1) {
+			continue; // (the base bone lies in the hand by itself)
+		}
+		const Vector3 point = p_positions[i];
+		double nearest = 1e30;
+		int64_t at = -1;
+		for (int64_t j = 0; j < m; j++) {
+			const double d = (double)point.distance_squared_to(p_surface_points[j]);
+			if (d < nearest) {
+				nearest = d;
+				at = j;
+			}
+		}
+		if (at < 0 || nearest > 0.0004) { // (more than 2 cm from the palm: not in it)
+			continue;
+		}
+		const double height = (double)(point - p_surface_points[at]).dot(p_surface_normals[at]);
+		if (height < 0.0) {
+			deepest = std::max(deepest, -height);
+			per_bone[std::min(bone, 2)] = std::max(per_bone[std::min(bone, 2)], -height * 1000.0);
+			if (-height > 0.001) {
+				over_one++;
+				deep_points.push_back(point);
+			}
+			if (-height > 0.003) {
+				over_three++;
+			}
+		}
+	}
+	result["deepest"] = deepest;
+	result["over_one"] = over_one;
+	result["over_three"] = over_three;
+	PackedFloat32Array bones_out;
+	bones_out.push_back((float)per_bone[0]);
+	bones_out.push_back((float)per_bone[1]);
+	bones_out.push_back((float)per_bone[2]);
+	result["per_bone"] = bones_out;
+	result["points"] = deep_points;
 	return result;
 }
