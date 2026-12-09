@@ -1904,6 +1904,14 @@ func _shaft_search_decide(near: Array[float], in_index: Array[float], thumb_palm
 func _lay_thumb_on_shaft(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> void:
 	if _shaft_inputs.size() < 4:
 		return
+	if _thumb_pose != null and OS.get_environment("THUMBCMP") == "":
+		var inputs := _thumb_constants()
+		inputs.merge({"chain": PackedInt32Array(_shaft_inputs[0] as Array), "shaft_original": _shaft_inputs[1], "shaft_lengths": PackedFloat64Array(_shaft_inputs[2] as Array), "palm": _shaft_inputs[3],
+			"center": center, "half_axis": half_axis, "grip_radius": grip_radius, "shaft_thin": PackedFloat64Array(_shaft_thin), "hand": _bones[&"right"][2], "thumb_local": _thumb_local})
+		var laid: Dictionary = _thumb_pose.call("lay_on_shaft", skel, inputs)
+		if laid["ok"]:
+			_thumb_local = laid["thumb_local"]
+		return
 	var chain: Array[int] = _shaft_inputs[0]
 	var p := _thumb_wrap_shaft(_shaft_inputs[1] as PackedVector3Array, _shaft_inputs[2] as Array, center, half_axis, _shaft_inputs[3] as Vector3)
 	if p.size() < 4:
@@ -2937,6 +2945,83 @@ func _chain_gap(points: Array[Vector3], axis: Vector3, limits: Array, amount: fl
 ## that each bone's real skin touches the item (as the fingers do), then each bone turned to point at the next joint. The target joints are smoothed in the hand's own frame (`GRIP_RATE`), so the thumb does not jump from one frame to
 ## the next, and blended in by the grip.
 func _thumb_to_surface(skel: Skeleton3D, chain: Array[int], center: Vector3, half_axis: Vector3, hand_pose: Transform3D) -> void:
+	if _thumb_pose == null and ClassDB.class_exists(&"ThumbPoseNative") and OS.get_environment("NONATIVEPOSE") == "":
+		_thumb_pose = ClassDB.instantiate(&"ThumbPoseNative")
+	if _thumb_pose == null or player_body == null:
+		_thumb_to_surface_script(skel, chain, center, half_axis, hand_pose)
+		return
+	var inputs := _thumb_inputs(skel, chain, center, half_axis, hand_pose)
+	if OS.get_environment("THUMBCMP") == "":
+		_thumb_apply(chain, _thumb_pose.call("thumb_to_surface", skel, inputs))
+		return
+	var before := _all_bone_poses(skel) # (the labs, THUMBCMP: the script's own pose, then the native one from the same start, and how far apart they are)
+	var saved := [_thumb_on_shaft, _thumb_way, _thumb_local.duplicate(), _shaft_inputs.duplicate()]
+	_thumb_to_surface_script(skel, chain, center, half_axis, hand_pose)
+	var script_poses := _all_bone_poses(skel)
+	var script_state := [_thumb_on_shaft, _thumb_way, _thumb_local.duplicate()]
+	_restore_bone_poses(skel, before)
+	_thumb_on_shaft = saved[0]
+	_thumb_way = saved[1]
+	_thumb_local = saved[2]
+	_shaft_inputs = saved[3]
+	_thumb_apply(chain, _thumb_pose.call("thumb_to_surface", skel, inputs))
+	var native_poses := _all_bone_poses(skel)
+	var worst := 0.0
+	for i in native_poses.size():
+		var quaternion_a: Quaternion = native_poses[i][0]
+		var quaternion_b: Quaternion = script_poses[i][0]
+		worst = maxf(worst, minf((quaternion_a - quaternion_b).length(), (quaternion_a + quaternion_b).length())) # (q and -q are the same rotation)
+	if script_state[0] != _thumb_on_shaft or not is_equal_approx(script_state[1], _thumb_way):
+		worst += 1.0
+	for k in 4:
+		worst = maxf(worst, ((script_state[2] as PackedVector3Array)[k] - _thumb_local[k]).length())
+	if worst > 0.001 and _thumb_cmp_reports < 6:
+		_thumb_cmp_reports += 1
+		var local_worst := 0.0
+		for k in 4:
+			local_worst = maxf(local_worst, ((script_state[2] as PackedVector3Array)[k] - _thumb_local[k]).length())
+		print("THUMBCMP local script ", script_state[2], " native ", _thumb_local, " saved before ", saved[2], " flex ", _thumb_flex, " share ", _thumb_swing_share, " wrap angle ", _thumb_wrap_angle, " delta ", _grip_delta)
+		print("THUMBCMP off by ", worst, " (local ", local_worst, ") item ", _item_shape_id, " frame ", Engine.get_physics_frames(), " on_shaft ", _thumb_on_shaft, "/", script_state[0], " way ", _thumb_way, "/", script_state[1], " refining ", _thumb_refining, " grip ", _grip_amount, " fresh_local ", _thumb_local.size())
+	_thumb_cmp_calls += 1
+	_thumb_cmp_worst = maxf(_thumb_cmp_worst, worst)
+	if _thumb_cmp_calls % 100 == 0:
+		print("THUMBCMP thumb native against script: ", _thumb_cmp_calls, " calls, worst difference ", _thumb_cmp_worst)
+
+
+var _thumb_pose: RefCounted
+var _thumb_cmp_calls := 0
+var _thumb_cmp_worst := 0.0
+var _thumb_cmp_reports := 0
+
+
+func _thumb_constants() -> Dictionary:
+	return {"THUMB_SHAFT_THICKNESS": PackedFloat64Array(THUMB_SHAFT_THICKNESS), "THUMB_SHAFT_AXIAL": THUMB_SHAFT_AXIAL, "THUMB_ROUND_CLEAR": THUMB_ROUND_CLEAR, "THUMB_SWING_MAX": THUMB_SWING_MAX,
+		"THUMB_WRAP_MIN_HALF": THUMB_WRAP_MIN_HALF, "THUMB_WRAP_PAST": THUMB_WRAP_PAST, "GRIP_RATE": GRIP_RATE}
+
+
+func _thumb_inputs(skel: Skeleton3D, chain: Array[int], center: Vector3, half_axis: Vector3, hand_pose: Transform3D) -> Dictionary:
+	var inputs := _thumb_constants()
+	_palm_normal_cached = _palm_normal(skel, &"right")
+	inputs.merge({"chain": PackedInt32Array(chain), "center": center, "half_axis": half_axis, "hand_pose": hand_pose, "palm": _palm_normal_cached, "surface_real": _surface_real,
+		"thumb_swing_share": _thumb_swing_share, "thumb_way": _thumb_way, "grip_amount": _grip_amount, "grip_delta": _grip_delta, "thumb_refining": _thumb_refining, "grip_radius": grip_radius,
+		"thumb_local": _thumb_local.duplicate(), "shaft_thin": PackedFloat64Array(_shaft_thin), "thumb_flex": PackedFloat64Array(_thumb_flex), "thumb_wrap_angle": _thumb_wrap_angle,
+		"index_mid": skel.find_bone(player_body.resolve_bone_name(&"RightHandIndex2")), "index_base": skel.find_bone(player_body.resolve_bone_name(&"RightHandIndex1")),
+		"pinky_base": skel.find_bone(player_body.resolve_bone_name(&"RightHandPinky1")), "thumb_base": skel.find_bone(player_body.resolve_bone_name(&"RightHandThumb1"))})
+	return inputs
+
+
+func _thumb_apply(chain: Array[int], answer: Dictionary) -> void:
+	_thumb_way = answer["thumb_way"]
+	_thumb_on_shaft = answer["thumb_on_shaft"]
+	_thumb_local = answer["thumb_local"]
+	if _thumb_on_shaft:
+		_shaft_inputs = [chain, answer["shaft_original"], Array(answer["shaft_lengths"] as PackedFloat64Array), _palm_normal_cached]
+
+
+var _palm_normal_cached := Vector3.ZERO
+
+
+func _thumb_to_surface_script(skel: Skeleton3D, chain: Array[int], center: Vector3, half_axis: Vector3, hand_pose: Transform3D) -> void:
 	var original := PackedVector3Array()
 	for bone in chain:
 		original.append(skel.get_bone_global_pose(bone).origin)
