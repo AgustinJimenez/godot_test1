@@ -221,6 +221,7 @@ var _no_cup := OS.get_environment("NOCUP") != "" ## the labs: no palm cup, to te
 var _metacarpals: Dictionary = {} ## finger -> {"bone", "knuckle", "hinge"}: the ring and little fingers' metacarpal bones added to the rig (`_add_metacarpals`)
 var _metacarpals_tried := false
 var hand_mesh_version := 0 ## goes up when the hand's skinned meshes were rebuilt with the metacarpals' weights (the labs read their copies again)
+var _index_thumb_blocked := false ## the index's outer joints were stopped for the thumb (`_spread_apart`)
 var _cup: Dictionary = {} ## finger -> rad its base is turned palmwards at the metacarpal (`PALM_CUP`), found by its bone search
 var _cup_blocked: Dictionary = {} ## finger -> the cup pushed the first bone into the item and was opened: it does not close again
 var _cup_last: Dictionary = {} ## finger -> the cup was what the bone search closed last
@@ -722,6 +723,7 @@ func _spread_apart(skel: Skeleton3D) -> void:
 			if (extra[joint] as float) > -JOINT_EXTRA_MAX:
 				extra[joint] = maxf((extra[joint] as float) - SPREAD_STEP * minf(thumb_depth / SPREAD_PRESS, 10.0), -JOINT_EXTRA_MAX) # (a deep one at once: it is seen)
 				blocked[joint] = true
+				_index_thumb_blocked = true
 				break
 		_joint_blocked["Index"] = blocked
 	for pair in [["Index", "Middle", "Index"], ["Middle", "Ring", "Ring"], ["Ring", "Pinky", "Pinky"]]:
@@ -752,6 +754,7 @@ func _item_closures(_skel: Skeleton3D, _side: StringName) -> Dictionary:
 		_joint_blocked = {}
 		_joint_last_closed = {}
 		_cup = {}
+		_index_thumb_blocked = false
 		_cup_blocked = {}
 		_cup_last = {}
 		_thumb_flex = [0.0, 0.0]
@@ -827,6 +830,15 @@ func _refine_closures(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> 
 ## True while it still changes something.
 func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis: Vector3) -> bool:
 	var near := _bone_gaps(skel, finger, center, half_axis)
+	if finger == "Index" and _index_thumb_blocked: # (the index gave way to the thumb while the thumb was still finding its place: once the thumb is out of it, its joints may close again (the search stops them where the thumb is, as anything else))
+		var thumb_clip := skin_clipping(skel, 0.012, [["Thumb", "Index"]])
+		if maxf(thumb_clip.get("Thumb>Index", 0.0) as float, thumb_clip.get("Index>Thumb", 0.0) as float) <= 0.0:
+			_index_thumb_blocked = false
+			var unblocked: Array = _joint_blocked.get("Index", [false, false, false])
+			unblocked[1] = false
+			unblocked[2] = false
+			_joint_blocked["Index"] = unblocked
+			_joint_stage["Index"] = mini(_joint_stage.get("Index", 0) as int, JOINT_REFINE_FRAMES - 60)
 	var palm := palm_clipping(skel, [finger]) # (the palm is in the way too: a fingertip that wraps round a handle meets it, and stops there as on the item)
 	var in_palm: Array = palm.get(finger + "_bones", [0.0, 0.0, 0.0])
 	for k in range(1, 3):
