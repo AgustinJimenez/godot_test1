@@ -31,6 +31,9 @@ public:
 
 	// The close step of the thumb's hinge search (`_refine_thumb_hinge`), once the thumb is not sunk or in the palm: from near (3), flex (2), blocked (2), spent. Output flex, spent, changed.
 	Dictionary thumb_hinge_close(const Dictionary &p_input) const;
+
+	// The closing step of a finger as a whole (`_refine_closures`): from the nearest skin point's gap to the item (m, INF: none) and the finger's closure. Output closure and done.
+	Dictionary closure_step(const Dictionary &p_input) const;
 };
 
 } // namespace godot

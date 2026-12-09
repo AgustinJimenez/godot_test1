@@ -66,6 +66,7 @@ void GripLogicNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("shaft_search_step", "input"), &GripLogicNative::shaft_search_step);
 	ClassDB::bind_method(D_METHOD("spread_step", "input"), &GripLogicNative::spread_step);
 	ClassDB::bind_method(D_METHOD("thumb_hinge_close", "input"), &GripLogicNative::thumb_hinge_close);
+	ClassDB::bind_method(D_METHOD("closure_step", "input"), &GripLogicNative::closure_step);
 }
 
 Dictionary GripLogicNative::refine_joints(const Dictionary &p_input) const {
@@ -386,5 +387,25 @@ Dictionary GripLogicNative::thumb_hinge_close(const Dictionary &p_input) const {
 	out["flex1"] = flex1;
 	out["spent"] = spent;
 	out["changed"] = changed;
+	return out;
+}
+
+
+Dictionary GripLogicNative::closure_step(const Dictionary &p_input) const {
+	const Dictionary c = p_input["consts"];
+	const double nearest = number(p_input, "nearest");
+	double closure = number(p_input, "closure");
+	bool done = false;
+	if (nearest < -number(c, "REFINE_PRESS")) { // its skin has pressed in a little, as flesh does: back off and stop
+		closure = std::max(closure - number(c, "REFINE_STEP") * number(c, "REFINE_BACK_OFF"), 0.0);
+		done = true;
+	} else if (closure >= number(c, "REFINE_MAX")) {
+		done = true;
+	} else {
+		closure = std::min(closure + number(c, "REFINE_STEP"), number(c, "REFINE_MAX"));
+	}
+	Dictionary out;
+	out["closure"] = closure;
+	out["done"] = done;
 	return out;
 }

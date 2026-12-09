@@ -890,7 +890,12 @@ func _refine_closures(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> 
 				if weight_sum >= 0.5:
 					var distance := _surface(position / weight_sum, center, half_axis)
 					nearest = minf(nearest, distance)
-		if nearest < -REFINE_PRESS: # (its skin has pressed in a little, as flesh does: back off and stop)
+		if _logic_available(): # (the closing step in C++)
+			var closing: Dictionary = _logic_native.call("closure_step", {"consts": _logic_constants(), "nearest": nearest, "closure": _closures[finger]})
+			_closures[finger] = closing["closure"]
+			if closing["done"]:
+				_finger_done[finger] = true
+		elif nearest < -REFINE_PRESS: # (its skin has pressed in a little, as flesh does: back off and stop)
 			_closures[finger] = maxf((_closures[finger] as float) - REFINE_STEP * REFINE_BACK_OFF, 0.0)
 			_finger_done[finger] = true
 		elif (_closures[finger] as float) >= REFINE_MAX:
@@ -1025,7 +1030,7 @@ func _logic_constants() -> Dictionary:
 			"JOINT_LIMIT_ROOM": JOINT_LIMIT_ROOM, "CUP_FROM_KNUCKLE": CUP_FROM_KNUCKLE, "MAX_FLEXION": PackedFloat64Array(MAX_FLEXION), "SPREAD_PRESS": SPREAD_PRESS,
 			"SHAFT_BASE_STEP": SHAFT_BASE_STEP, "SHAFT_THIN_MIN": SHAFT_THIN_MIN, "SHAFT_THIN_MAX": SHAFT_THIN_MAX, "SHAFT_THIN_STEP": SHAFT_THIN_STEP,
 			"SHAFT_THIN_RESOLUTION": SHAFT_THIN_RESOLUTION, "SHAFT_TOUCH": SHAFT_TOUCH, "THUMB_REFINE_FRAMES": THUMB_REFINE_FRAMES,
-			"SPREAD_STEP": SPREAD_STEP, "SPREAD_MAX": SPREAD_MAX, "THUMB_FLEX_STEP": THUMB_FLEX_STEP, "THUMB_BEND_MAX_MCP": THUMB_BEND_MAX_MCP, "THUMB_BEND_MAX_IP": THUMB_BEND_MAX_IP}
+			"REFINE_PRESS": REFINE_PRESS, "REFINE_STEP": REFINE_STEP, "REFINE_BACK_OFF": REFINE_BACK_OFF, "REFINE_MAX": REFINE_MAX, "SPREAD_STEP": SPREAD_STEP, "SPREAD_MAX": SPREAD_MAX, "THUMB_FLEX_STEP": THUMB_FLEX_STEP, "THUMB_BEND_MAX_MCP": THUMB_BEND_MAX_MCP, "THUMB_BEND_MAX_IP": THUMB_BEND_MAX_IP}
 	return _logic_consts
 
 
