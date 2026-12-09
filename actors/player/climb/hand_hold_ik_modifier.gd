@@ -71,6 +71,7 @@ const JOINT_COUPLING_MIDDLE_FINGER := 0.3 ## the middle finger's middle joint ag
 const JOINT_COUPLING_END := 0.3 ## the same for the end joint against the middle one: a fingertip pressed on a handle flattens its end joint further than a free finger (its pad gives)
 const JOINT_UNBLOCK_GAP := 0.003 ## m: a finger whose every bone is this far off the item has its stopped joints close again
 const JOINT_REOPENS := 2 ## the most times a finger's finished bone search is taken up again because the whole finger is off the item
+const JOINT_EXTRA_MAX_END := 0.9 ## the same for the end joint: a fingertip curls on round a thin handle until it touches (the joint's own limit, `MAX_FLEXION`, still holds)
 const JOINT_LIMIT_ROOM := 0.06 ## rad: a joint the bone search closes stops this short of what a hand can do (`MAX_FLEXION`)
 const JOINT_EXTRA_MAX := 0.5 ## share of a fist: the most a joint closes beyond its finger's closure
 const THUMB_FLEX_STEP := 0.03 ## rad: how much a thumb joint closes each frame while its bone's skin has not met the item
@@ -889,7 +890,7 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 		for k in 3:
 			var bend_after := _joint_bend(skel, finger, k) + ((FIST_FLEXION[finger] as Array)[k] as float) * step # (the joint's bend as the bones make it, once closed by this step)
 			var cup_now := k == 0 and PALM_CUP.has(finger) and not _no_cup and bend_after > deg_to_rad(CUP_FROM_KNUCKLE) # (past this the knuckle waits for the cup: a little finger bent all the way at its knuckle turns in under the ring finger)
-			if near[k] != INF and near[k] > -REFINE_PRESS_MIN and (extra[k] as float) < JOINT_EXTRA_MAX and not (blocked[k] as bool) and bend_after <= (MAX_FLEXION[k] as float) - JOINT_LIMIT_ROOM and not (cup_now and (_cup.get(finger, 0.0) as float) < (PALM_CUP[finger] as float) and not _cup_blocked.get(finger, false)):
+			if near[k] != INF and near[k] > -REFINE_PRESS_MIN and (extra[k] as float) < (JOINT_EXTRA_MAX_END if k == 2 else JOINT_EXTRA_MAX) and not (blocked[k] as bool) and bend_after <= (MAX_FLEXION[k] as float) - JOINT_LIMIT_ROOM and not (cup_now and (_cup.get(finger, 0.0) as float) < (PALM_CUP[finger] as float) and not _cup_blocked.get(finger, false)):
 				extra[k] = (extra[k] as float) + step
 				_joint_last_closed[finger] = k
 				_cup_last[finger] = false
