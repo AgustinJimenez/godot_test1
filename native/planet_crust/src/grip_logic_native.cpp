@@ -67,6 +67,9 @@ void GripLogicNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("spread_step", "input"), &GripLogicNative::spread_step);
 	ClassDB::bind_method(D_METHOD("thumb_hinge_close", "input"), &GripLogicNative::thumb_hinge_close);
 	ClassDB::bind_method(D_METHOD("closure_step", "input"), &GripLogicNative::closure_step);
+	ClassDB::bind_method(D_METHOD("thumb_open_sunk", "input"), &GripLogicNative::thumb_open_sunk);
+	ClassDB::bind_method(D_METHOD("thumb_out_of_palm", "input"), &GripLogicNative::thumb_out_of_palm);
+	ClassDB::bind_method(D_METHOD("thumb_guard_clear", "input"), &GripLogicNative::thumb_guard_clear);
 }
 
 Dictionary GripLogicNative::refine_joints(const Dictionary &p_input) const {
@@ -408,4 +411,138 @@ Dictionary GripLogicNative::closure_step(const Dictionary &p_input) const {
 	out["closure"] = closure;
 	out["done"] = done;
 	return out;
+}
+
+
+namespace {
+
+struct ThumbState {
+	double flex[2];
+	bool blocked[2];
+	double wrap_angle;
+	double swing_share;
+	std::vector<double> found;
+};
+
+ThumbState read_thumb_state(const Dictionary &p) {
+	ThumbState t;
+	const PackedFloat64Array flex = p["flex"];
+	const PackedInt32Array blocked = p["blocked"];
+	t.flex[0] = flex[0];
+	t.flex[1] = flex[1];
+	t.blocked[0] = blocked[0] != 0;
+	t.blocked[1] = blocked[1] != 0;
+	t.wrap_angle = number(p, "wrap_angle");
+	t.swing_share = number(p, "swing_share");
+	const PackedFloat64Array found = p["found"];
+	for (int i = 0; i < found.size(); i++) {
+		t.found.push_back(found[i]);
+	}
+	return t;
+}
+
+Dictionary write_thumb_state(const ThumbState &t, bool changed) {
+	Dictionary out;
+	PackedFloat64Array flex;
+	flex.push_back(t.flex[0]);
+	flex.push_back(t.flex[1]);
+	out["flex"] = flex;
+	PackedInt32Array blocked;
+	blocked.push_back(t.blocked[0] ? 1 : 0);
+	blocked.push_back(t.blocked[1] ? 1 : 0);
+	out["blocked"] = blocked;
+	out["wrap_angle"] = t.wrap_angle;
+	out["swing_share"] = t.swing_share;
+	PackedFloat64Array found;
+	for (size_t i = 0; i < t.found.size(); i++) {
+		found.push_back(t.found[i]);
+	}
+	out["found"] = found;
+	out["changed"] = changed;
+	return out;
+}
+
+bool open_sunk(ThumbState &t, const double *near, double speed, double flex_step, double press_max, double wrap_max) {
+	const bool sunk_first = near[1] != kInf && near[1] < -press_max;
+	const bool sunk_second = near[2] != kInf && near[2] < -press_max;
+	const bool sunk_base = near[0] != kInf && near[0] < -press_max;
+	if (!(sunk_first || sunk_second || sunk_base)) {
+		return false;
+	}
+	if (sunk_first && t.flex[0] > 0.0) {
+		t.flex[0] = std::max(t.flex[0] - flex_step * speed, 0.0);
+		t.blocked[0] = true;
+	} else if (sunk_second && t.flex[1] > 0.05) {
+		t.flex[1] = std::max(t.flex[1] - flex_step * speed, 0.0);
+		t.blocked[1] = true;
+	} else if (sunk_second && t.flex[0] > 0.0) {
+		t.flex[0] = std::max(t.flex[0] - flex_step * speed, 0.0);
+		t.blocked[0] = true;
+	} else if (t.wrap_angle < wrap_max) {
+		t.wrap_angle = std::min(t.wrap_angle + 3.0 * speed, wrap_max);
+	} else if (t.swing_share > 0.0) {
+		t.swing_share = std::max(t.swing_share - 0.04 * speed, 0.0);
+	} else {
+		return false;
+	}
+	return true;
+}
+
+} // namespace
+
+Dictionary GripLogicNative::thumb_open_sunk(const Dictionary &p_input) const {
+	const Dictionary c = p_input["consts"];
+	ThumbState t = read_thumb_state(p_input);
+	double near[3];
+	read3(p_input, "near", near);
+	const bool changed = open_sunk(t, near, number(p_input, "speed"), number(c, "THUMB_FLEX_STEP"), number(c, "REFINE_PRESS_MAX"), number(c, "THUMB_WRAP_ANGLE_MAX"));
+	return write_thumb_state(t, changed);
+}
+
+Dictionary GripLogicNative::thumb_out_of_palm(const Dictionary &p_input) const {
+	const Dictionary c = p_input["consts"];
+	ThumbState t = read_thumb_state(p_input);
+	double near[3];
+	read3(p_input, "near", near);
+	const double deepest = number(p_input, "deepest");
+	const double clip_thumb = number(c, "FIST_CLIP_THUMB");
+	if (deepest <= clip_thumb) {
+		return write_thumb_state(t, false);
+	}
+	const double step = number(c, "THUMB_FLEX_STEP") * std::min(deepest / clip_thumb, 4.0);
+	const double clear_gap = number(c, "THUMB_CLEAR_GAP");
+	const bool on_shaft = (bool)p_input["on_shaft"];
+	bool changed = true;
+	if (t.flex[1] > 0.05) {
+		t.flex[1] = std::max(t.flex[1] - step, 0.0);
+		t.blocked[1] = true;
+	} else if (t.flex[0] > 0.0) {
+		t.flex[0] = std::max(t.flex[0] - step, 0.0);
+		t.blocked[0] = true;
+	} else if (t.swing_share > 0.0 && !on_shaft && (near[1] == kInf || near[1] > clear_gap) && (near[2] == kInf || near[2] > clear_gap)) {
+		t.swing_share = std::max(t.swing_share - 0.04 * std::min(deepest / clip_thumb, 4.0), 0.0);
+		if (t.found.size() == 4) {
+			t.found[1] = std::min(t.found[1], t.swing_share);
+		}
+	} else {
+		changed = false;
+	}
+	return write_thumb_state(t, changed);
+}
+
+Dictionary GripLogicNative::thumb_guard_clear(const Dictionary &p_input) const {
+	const Dictionary c = p_input["consts"];
+	ThumbState t = read_thumb_state(p_input);
+	double near[3];
+	read3(p_input, "near", near);
+	const double clear_gap = number(c, "THUMB_CLEAR_GAP");
+	bool changed = false;
+	if (t.found.size() == 4 && (near[1] == kInf || near[1] > clear_gap) && (near[2] == kInf || near[2] > clear_gap)) {
+		t.wrap_angle = std::max(t.wrap_angle - 0.5, t.found[0]);
+		t.swing_share = std::min(t.swing_share + 0.01, t.found[1]);
+		t.flex[0] = std::min(t.flex[0] + 0.01, t.found[2]);
+		t.flex[1] = std::min(t.flex[1] + 0.01, t.found[3]);
+		changed = true;
+	}
+	return write_thumb_state(t, changed);
 }

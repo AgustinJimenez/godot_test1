@@ -34,6 +34,12 @@ public:
 
 	// The closing step of a finger as a whole (`_refine_closures`): from the nearest skin point's gap to the item (m, INF: none) and the finger's closure. Output closure and done.
 	Dictionary closure_step(const Dictionary &p_input) const;
+
+	// The thumb's state machines (`_thumb_open_sunk`, `_thumb_out_of_palm`, `_guard_thumb`'s clear branch). Input: consts, flex (2), blocked (2), wrap_angle, swing_share, found (4, or empty),
+	// plus per call: speed and near (3) for `thumb_open_sunk`; deepest (m), near (3), on_shaft for `thumb_out_of_palm`; near (3) for `thumb_guard_clear`. Output: changed, flex, blocked, wrap_angle, swing_share, found.
+	Dictionary thumb_open_sunk(const Dictionary &p_input) const;
+	Dictionary thumb_out_of_palm(const Dictionary &p_input) const;
+	Dictionary thumb_guard_clear(const Dictionary &p_input) const;
 };
 
 } // namespace godot

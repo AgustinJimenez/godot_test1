@@ -733,7 +733,7 @@ func _spread_apart(skel: Skeleton3D) -> void:
 	_spread_checks += 1
 	var clip := skin_clipping(skel, 0.012, [["Index", "Middle"], ["Middle", "Ring"], ["Ring", "Pinky"], ["Thumb", "Index"]])
 	var thumb_depth := maxf(clip.get("Thumb>Index", 0.0) as float, clip.get("Index>Thumb", 0.0) as float) * 0.001
-	if _logic_available(): # (the look's decision in C++; the script's below is the same, kept as the fallback)
+	if _logic_available() and OS.get_environment("NONATIVESPREAD") == "": # (the look's decision in C++; the script's below is the same, kept as the fallback)
 		_spread_apart_native(clip, thumb_depth)
 		return
 	if thumb_depth > SPREAD_PRESS: # (the index's tip and the thumb round the item: the index's end joint opens and stays so, the bone stops where it meets the thumb)
@@ -890,7 +890,7 @@ func _refine_closures(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> 
 				if weight_sum >= 0.5:
 					var distance := _surface(position / weight_sum, center, half_axis)
 					nearest = minf(nearest, distance)
-		if _logic_available(): # (the closing step in C++)
+		if _logic_available() and OS.get_environment("NONATIVECLOSURE") == "": # (the closing step in C++)
 			var closing: Dictionary = _logic_native.call("closure_step", {"consts": _logic_constants(), "nearest": nearest, "closure": _closures[finger]})
 			_closures[finger] = closing["closure"]
 			if closing["done"]:
@@ -924,8 +924,12 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 			_joint_stage["Index"] = mini(_joint_stage.get("Index", 0) as int, JOINT_REFINE_FRAMES - 60)
 	var palm := palm_clipping(skel, [finger]) # (the palm is in the way too: a fingertip that wraps round a handle meets it, and stops there as on the item)
 	var in_palm: Array = palm.get(finger + "_bones", [0.0, 0.0, 0.0])
-	var native_step := _refine_joints_native(skel, finger, near, in_palm)
+	var native_step := _refine_joints_native(skel, finger, near, in_palm) if OS.get_environment("NONATIVEJOINTS") == "" else {}
+	var cup_before: float = _cup.get(finger, 0.0)
 	if not native_step.is_empty() and OS.get_environment("LOGICCMP") == "":
+		var palm_adjusted := native_step["near"] as PackedFloat64Array
+		for k in 3:
+			near[k] = palm_adjusted[k] # (`near` is the array `_bone_gaps` keeps for the labs' readout: the script's version adjusts it in place for the palm, so this does too)
 		return _refine_joints_apply(skel, finger, native_step)
 	for k in range(1, 3):
 		var depth: float = (in_palm[k] as float) * 0.001
@@ -1011,7 +1015,7 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 	_joint_stage[finger] = spent
 	debug_bends[finger] = [rad_to_deg(_joint_bend(skel, finger, 0)), rad_to_deg(_joint_bend(skel, finger, 1)), rad_to_deg(_joint_bend(skel, finger, 2))]
 	if not native_step.is_empty(): # (the labs, LOGICCMP: the native step was worked out from the same state before the script's, and must have come to the same)
-		_compare_logic(finger, native_step, extra, blocked, spent, changed)
+		_compare_logic(finger, native_step, extra, blocked, spent, changed, cup_before)
 	return changed
 
 
@@ -1030,8 +1034,12 @@ func _logic_constants() -> Dictionary:
 			"JOINT_LIMIT_ROOM": JOINT_LIMIT_ROOM, "CUP_FROM_KNUCKLE": CUP_FROM_KNUCKLE, "MAX_FLEXION": PackedFloat64Array(MAX_FLEXION), "SPREAD_PRESS": SPREAD_PRESS,
 			"SHAFT_BASE_STEP": SHAFT_BASE_STEP, "SHAFT_THIN_MIN": SHAFT_THIN_MIN, "SHAFT_THIN_MAX": SHAFT_THIN_MAX, "SHAFT_THIN_STEP": SHAFT_THIN_STEP,
 			"SHAFT_THIN_RESOLUTION": SHAFT_THIN_RESOLUTION, "SHAFT_TOUCH": SHAFT_TOUCH, "THUMB_REFINE_FRAMES": THUMB_REFINE_FRAMES,
-			"REFINE_PRESS": REFINE_PRESS, "REFINE_STEP": REFINE_STEP, "REFINE_BACK_OFF": REFINE_BACK_OFF, "REFINE_MAX": REFINE_MAX, "SPREAD_STEP": SPREAD_STEP, "SPREAD_MAX": SPREAD_MAX, "THUMB_FLEX_STEP": THUMB_FLEX_STEP, "THUMB_BEND_MAX_MCP": THUMB_BEND_MAX_MCP, "THUMB_BEND_MAX_IP": THUMB_BEND_MAX_IP}
+			"REFINE_PRESS": REFINE_PRESS, "REFINE_STEP": REFINE_STEP, "REFINE_BACK_OFF": REFINE_BACK_OFF, "REFINE_MAX": REFINE_MAX, "SPREAD_STEP": SPREAD_STEP, "SPREAD_MAX": SPREAD_MAX, "THUMB_FLEX_STEP": THUMB_FLEX_STEP, "THUMB_WRAP_ANGLE_MAX": THUMB_WRAP_ANGLE_MAX, "THUMB_CLEAR_GAP": THUMB_CLEAR_GAP, "THUMB_BEND_MAX_MCP": THUMB_BEND_MAX_MCP, "THUMB_BEND_MAX_IP": THUMB_BEND_MAX_IP}
 	return _logic_consts
+
+
+func _thumb_logic_available() -> bool:
+	return _logic_available() and OS.get_environment("NONATIVETHUMBLOGIC") == ""
 
 
 func _logic_available() -> bool:
@@ -1094,7 +1102,7 @@ func _refine_joints_apply(skel: Skeleton3D, finger: String, step: Dictionary) ->
 	return changed
 
 
-func _compare_logic(finger: String, step: Dictionary, extra: Array, blocked: Array, spent: int, changed: bool) -> void:
+func _compare_logic(finger: String, step: Dictionary, extra: Array, blocked: Array, spent: int, changed: bool, cup_script_before: float = 0.0) -> void:
 	var off := 0
 	var native_extra: PackedFloat64Array = step["extra"]
 	for k in 3:
@@ -1104,6 +1112,23 @@ func _compare_logic(finger: String, step: Dictionary, extra: Array, blocked: Arr
 			off += 1
 	if (step["spent"] as int) != spent or (step["changed"] as bool) != changed:
 		off += 1
+	var cup_script: float = _cup.get(finger, 0.0)
+	var cup_native: float = step["cup"] if step["has_cup"] else cup_script_before
+	if absf(cup_script - cup_native) > 0.0000001:
+		off += 1
+		print("LOGICCMP ", finger, " cup differs: native ", cup_native, " script ", cup_script)
+	if step["has_last_closed"] and (step["last_closed"] as int) != (_joint_last_closed.get(finger, -1) as int):
+		off += 1
+		print("LOGICCMP ", finger, " last_closed differs: native ", step["last_closed"], " script ", _joint_last_closed.get(finger, -1))
+	if step["has_cup_blocked"] and (step["cup_blocked"] as bool) != (_cup_blocked.get(finger, false) as bool):
+		off += 1
+		print("LOGICCMP ", finger, " cup_blocked differs")
+	if step["has_cup_last"] and (step["cup_last"] as bool) != (_cup_last.get(finger, false) as bool):
+		off += 1
+		print("LOGICCMP ", finger, " cup_last differs")
+	if step["has_reopens"] and (step["reopens"] as int) != (_joint_reopens.get(finger, 0) as int):
+		off += 1
+		print("LOGICCMP ", finger, " reopens differs")
 	_logic_cmp_calls += 1
 	_logic_cmp_off += off
 	if off > 0:
@@ -1753,6 +1778,8 @@ func _thumb_out_of_palm(skel: Skeleton3D, near: Array[float]) -> bool:
 	var deepest: float = (clip.get("Thumb", [0.0, 0, 0]) as Array)[0] * 0.001
 	if deepest <= FIST_CLIP_THUMB:
 		return false
+	if _thumb_logic_available():
+		return _apply_thumb_state(_logic_native.call("thumb_out_of_palm", _thumb_state_input({"near": PackedFloat64Array(near), "deepest": deepest, "on_shaft": _thumb_on_shaft})))
 	var step := THUMB_FLEX_STEP * minf(deepest / FIST_CLIP_THUMB, 4.0)
 	if _thumb_flex[1] > 0.05:
 		_thumb_flex[1] = maxf(_thumb_flex[1] - step, 0.0)
@@ -1771,7 +1798,33 @@ func _thumb_out_of_palm(skel: Skeleton3D, near: Array[float]) -> bool:
 
 ## A thumb bone whose skin is in the item: the joint that moves it opens (the first outer one for the middle bone, the second for the tip bone, the first when the second is open already); when no joint is left to
 ## open, the base bone turns back toward where the animation has it. True when something was opened.
+## The thumb's state as `GripLogicNative`'s thumb functions take it, with `extra` (what each call adds).
+func _thumb_state_input(extra: Dictionary) -> Dictionary:
+	var input := {"consts": _logic_constants(), "flex": PackedFloat64Array(_thumb_flex), "blocked": PackedInt32Array([1 if _thumb_blocked[0] else 0, 1 if _thumb_blocked[1] else 0]),
+		"wrap_angle": _thumb_wrap_angle, "swing_share": _thumb_swing_share, "found": PackedFloat64Array(_thumb_found)}
+	input.merge(extra)
+	return input
+
+
+## Puts a native thumb answer back where the script keeps the thumb's state; returns whether it changed anything.
+func _apply_thumb_state(answer: Dictionary) -> bool:
+	var flex := answer["flex"] as PackedFloat64Array
+	var blocked := answer["blocked"] as PackedInt32Array
+	_thumb_flex[0] = flex[0]
+	_thumb_flex[1] = flex[1]
+	_thumb_blocked[0] = blocked[0] != 0
+	_thumb_blocked[1] = blocked[1] != 0
+	_thumb_wrap_angle = answer["wrap_angle"]
+	_thumb_swing_share = answer["swing_share"]
+	var found := answer["found"] as PackedFloat64Array
+	for i in found.size():
+		_thumb_found[i] = found[i]
+	return answer["changed"]
+
+
 func _thumb_open_sunk(near: Array[float], speed: float) -> bool:
+	if _thumb_logic_available(): # (the same state machine in C++)
+		return _apply_thumb_state(_logic_native.call("thumb_open_sunk", _thumb_state_input({"near": PackedFloat64Array(near), "speed": speed})))
 	var sunk_first: bool = near[1] != INF and near[1] < -REFINE_PRESS_MAX
 	var sunk_second: bool = near[2] != INF and near[2] < -REFINE_PRESS_MAX
 	var sunk_base: bool = near[0] != INF and near[0] < -REFINE_PRESS_MAX
@@ -1936,7 +1989,7 @@ func _refine_thumb_hinge(skel: Skeleton3D, near: Array[float]) -> bool:
 	var changed := false
 	if _thumb_open_sunk(near, 2.0) or _thumb_out_of_palm(skel, near):
 		changed = true
-	elif _thumb_spent < THUMB_REFINE_FRAMES and _logic_available(): # (the close step in C++)
+	elif _thumb_spent < THUMB_REFINE_FRAMES and _logic_available() and OS.get_environment("NONATIVEHINGE") == "": # (the close step in C++)
 		var closed: Dictionary = _logic_native.call("thumb_hinge_close", {"consts": _logic_constants(), "near": PackedFloat64Array(near), "flex0": _thumb_flex[0], "flex1": _thumb_flex[1], "blocked0": _thumb_blocked[0], "blocked1": _thumb_blocked[1], "spent": _thumb_spent})
 		_thumb_flex[0] = closed["flex0"]
 		_thumb_flex[1] = closed["flex1"]
@@ -1964,6 +2017,9 @@ func _guard_thumb(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> void
 	var near := _bone_gaps(skel, "Thumb", center, half_axis)
 	if _thumb_open_sunk(near, 1.0) or _thumb_out_of_palm(skel, near):
 		_thumb_refining = true
+	elif _thumb_logic_available():
+		if _apply_thumb_state(_logic_native.call("thumb_guard_clear", _thumb_state_input({"near": PackedFloat64Array(near)}))):
+			_thumb_refining = true
 	elif _thumb_found.size() == 4 and (near[1] == INF or near[1] > THUMB_CLEAR_GAP) and (near[2] == INF or near[2] > THUMB_CLEAR_GAP): # (clear of the item: back toward where the refinement left it)
 		_thumb_wrap_angle = maxf(_thumb_wrap_angle - 0.5, _thumb_found[0])
 		_thumb_swing_share = minf(_thumb_swing_share + 0.01, _thumb_found[1])
