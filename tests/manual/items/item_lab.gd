@@ -206,7 +206,8 @@ func _physics_process(_delta: float) -> void:
 			player.rotation.y = 0.0
 			if _frame - _walk_start > 120:
 				player.movement_input_override = null
-				_wait = 20
+				player.rotation.y = PI # (the strike away from the table: the walk ends next to it, and a long blade's swing went through it)
+				_wait = 40
 				_step += 1
 		10: # the bar swing (first person: the hand swings it) and then put away
 			_struck = false
@@ -218,6 +219,7 @@ func _physics_process(_delta: float) -> void:
 			_step += 1
 		12:
 			_expect(hands.carried == null and player.inventory.count_of(load("res://items/%s.tres" % _bar_id)) == 1, "the bar is put away and still in the inventory")
+			player.rotation.y = 0.0 # (facing the table again for the rest)
 			_step += 1
 		13: # a stone on the floor: the crouch reach
 			player.global_position = FLOOR_ITEM_AT + Vector3(0.0, 0.05, 1.8) # 1.8 m away: the player walks up to it first (the E ray reaches further than an arm)
