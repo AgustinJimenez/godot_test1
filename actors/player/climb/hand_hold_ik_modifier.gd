@@ -1202,6 +1202,8 @@ func _build_native_contact() -> void:
 
 ## The global poses of the bones the native skinning reads, in an array by bone index (the other entries are never read).
 func _contact_poses(skel: Skeleton3D) -> Array:
+	if _contact_native != null and _contact_native.has_method("poses_from") and OS.get_environment("NONATIVEPOSES") == "": # (collected in C++)
+		return _contact_native.call("poses_from", skel, _contact_bones)
 	var poses := []
 	poses.resize(skel.get_bone_count())
 	poses.fill(Transform3D.IDENTITY)

@@ -15,6 +15,7 @@
 //   var nearest := contact.nearest_per_bone(finger, distances)   # distances: one per position; the smallest per bone (INF where none)
 
 #include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/classes/skeleton3d.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
@@ -69,6 +70,8 @@ public:
 	// middle and end bones, the nearest palm point within 2 cm, and how far below that point's surface (along its normal) the skin is. Returns {"deepest" (m), "over_one" (points deeper than 1 mm), "over_three",
 	// "per_bone" (mm, three), "points" (the deeper than 1 mm)}.
 	Dictionary palm_depths(const PackedVector3Array &p_positions, const PackedInt32Array &p_bones, const PackedVector3Array &p_surface_points, const PackedVector3Array &p_surface_normals) const;
+	// The skeleton's global poses of `p_bones` as the `poses` array the skinning calls take (identity for the other bones): what `PlayerHandHoldIKModifier._contact_poses` collected bone by bone in script.
+	Array poses_from(Skeleton3D *p_skeleton, const PackedInt32Array &p_bones) const;
 	Dictionary clip_pairs(const Dictionary &p_parts, const Array &p_pairs, double p_reach, double p_sideways) const;
 };
 

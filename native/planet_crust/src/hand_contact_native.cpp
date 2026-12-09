@@ -17,6 +17,7 @@ void HandContactNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("nearest_per_bone", "finger", "distances"), &HandContactNative::nearest_per_bone);
 	ClassDB::bind_method(D_METHOD("vertex_count", "finger"), &HandContactNative::vertex_count);
 	ClassDB::bind_method(D_METHOD("clip_pairs", "parts", "pairs", "reach", "sideways"), &HandContactNative::clip_pairs);
+	ClassDB::bind_method(D_METHOD("poses_from", "skeleton", "bones"), &HandContactNative::poses_from);
 	ClassDB::bind_method(D_METHOD("palm_depths", "positions", "bones", "surface_points", "surface_normals"), &HandContactNative::palm_depths);
 }
 
@@ -351,4 +352,25 @@ Dictionary HandContactNative::palm_depths(const PackedVector3Array &p_positions,
 	result["per_bone"] = bones_out;
 	result["points"] = deep_points;
 	return result;
+}
+
+
+Array HandContactNative::poses_from(Skeleton3D *p_skeleton, const PackedInt32Array &p_bones) const {
+	Array poses;
+	if (p_skeleton == nullptr) {
+		return poses;
+	}
+	const int count = p_skeleton->get_bone_count();
+	poses.resize(count);
+	const Transform3D identity;
+	for (int i = 0; i < count; i++) {
+		poses[i] = identity;
+	}
+	for (int i = 0; i < p_bones.size(); i++) {
+		const int bone = p_bones[i];
+		if (bone >= 0 && bone < count) {
+			poses[bone] = p_skeleton->get_bone_global_pose(bone);
+		}
+	}
+	return poses;
 }
