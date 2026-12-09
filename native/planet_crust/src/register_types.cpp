@@ -10,6 +10,7 @@
 #include "hand_contact_native.h"
 #include "item_surface_native.h"
 #include "grip_logic_native.h"
+#include "hand_pose_native.h"
 #include "species_generator_native.h"
 #include "species_registry_native.h"
 #include "tree_archetypes_native.h"
@@ -121,6 +122,7 @@ void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(HandContactNative);
 	GDREGISTER_CLASS(ItemSurfaceNative);
 	GDREGISTER_CLASS(GripLogicNative);
+	GDREGISTER_CLASS(HandPoseNative);
 	GDREGISTER_CLASS(SpeciesRegistry);
 	GDREGISTER_CLASS(PlanetCrustNative);
 	GDREGISTER_CLASS(PerfProbe);

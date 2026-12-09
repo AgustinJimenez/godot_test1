@@ -2158,6 +2158,80 @@ func _ensure_hand_skin(skel: Skeleton3D) -> void:
 ## `relax_scale`) or, when `close_amount` is set, of a fist (`FIST_FLEXION` x `close_amount`), about the finger's own hinge (the finger's direction x the palm's normal, at rest), and the fingers fan out a little.
 ## The animation's fingers are blended towards that by `amount`. Nothing of the animation's own finger twist is kept, so an extended hand is exactly the rest pose and cannot be tangled.
 func _relax_hand(skel: Skeleton3D, side: StringName, amount: float, held_closures: Dictionary = {}) -> void:
+	if _pose_native == null and ClassDB.class_exists(&"HandPoseNative") and OS.get_environment("NONATIVEPOSE") == "":
+		_pose_native = ClassDB.instantiate(&"HandPoseNative")
+	var inputs := _relax_inputs(skel, side, amount, held_closures) if _pose_native != null else {}
+	if inputs.is_empty():
+		_relax_hand_script(skel, side, amount, held_closures)
+		return
+	if OS.get_environment("RELAXCMP") == "":
+		debug_meta.merge((_pose_native.call("relax_hand", skel, inputs) as Dictionary)["debug_meta"], true)
+		return
+	var before := _all_bone_poses(skel) # (the labs, RELAXCMP: the script's own pose, then the native one from the same start, and how far apart they are)
+	_relax_hand_script(skel, side, amount, held_closures)
+	var script_poses := _all_bone_poses(skel)
+	_restore_bone_poses(skel, before)
+	_pose_native.call("relax_hand", skel, inputs)
+	var native_poses := _all_bone_poses(skel)
+	var worst := 0.0
+	for i in native_poses.size():
+		worst = maxf(worst, ((native_poses[i][0] as Quaternion) - (script_poses[i][0] as Quaternion)).length())
+		worst = maxf(worst, ((native_poses[i][1] as Vector3) - (script_poses[i][1] as Vector3)).length())
+	var moved := 0.0
+	for i in native_poses.size():
+		moved = maxf(moved, ((script_poses[i][0] as Quaternion) - (before[i][0] as Quaternion)).length())
+	_pose_cmp_moved = maxf(_pose_cmp_moved, moved)
+	_pose_cmp_calls += 1
+	_pose_cmp_worst = maxf(_pose_cmp_worst, worst)
+	if _pose_cmp_calls % 200 == 0:
+		print("RELAXCMP pose native against script: ", _pose_cmp_calls, " calls, worst difference ", _pose_cmp_worst, " (the script moved bones by up to ", _pose_cmp_moved, ")")
+
+
+var _pose_native: RefCounted
+var _pose_cmp_calls := 0
+var _pose_cmp_worst := 0.0
+var _pose_cmp_moved := 0.0
+
+
+func _all_bone_poses(skel: Skeleton3D) -> Array:
+	var poses: Array = []
+	for bone in skel.get_bone_count():
+		poses.append([skel.get_bone_pose_rotation(bone), skel.get_bone_pose_position(bone)])
+	return poses
+
+
+func _restore_bone_poses(skel: Skeleton3D, poses: Array) -> void:
+	for bone in poses.size():
+		skel.set_bone_pose_rotation(bone, poses[bone][0] as Quaternion)
+		skel.set_bone_pose_position(bone, poses[bone][1] as Vector3)
+
+
+## What `HandPoseNative.relax_hand` takes, from the state the script keeps. Empty when the hand's bones are not all found (the script's version returns without doing anything then).
+func _relax_inputs(skel: Skeleton3D, side: StringName, amount: float, held_closures: Dictionary) -> Dictionary:
+	if player_body == null:
+		return {}
+	var prefix := "RightHand" if side == &"right" else "LeftHand"
+	var bases := PackedInt32Array()
+	for finger in ["Index", "Middle", "Ring", "Pinky"]:
+		var base_bone := skel.find_bone(player_body.resolve_bone_name(StringName(prefix + finger + "1")))
+		if base_bone < 0:
+			return {}
+		bases.append(base_bone)
+	var chains := {}
+	for finger in RELAX_FLEXION:
+		var chain := PackedInt32Array()
+		for joint in 4:
+			var bone := skel.find_bone(player_body.resolve_bone_name(StringName(prefix + finger + str(joint + 1))))
+			if bone >= 0:
+				chain.append(bone)
+		chains[finger] = chain
+	return {"order": RELAX_FLEXION.keys(), "chains": chains, "bases": bases, "hand": _bones[side][2], "side_right": side == &"right", "amount": amount, "close_amount": close_amount, "relax_scale": relax_scale,
+		"reach_open": reach_open, "grip_amount": _grip_amount, "only_digit": only_digit, "held_closures": held_closures, "relax_flexion": RELAX_FLEXION, "empty_fist": EMPTY_FIST_FLEXION,
+		"fist_flexion": FIST_FLEXION, "relax_spread": RELAX_SPREAD, "palm_cup": PALM_CUP, "fist_relief": _fist_relief, "fist_spread": _fist_spread, "spread_extra": _spread_extra, "cup": _cup,
+		"joint_extra": _joint_extra, "metacarpals": _metacarpals, "thumb_reach_open": THUMB_REACH_OPEN}
+
+
+func _relax_hand_script(skel: Skeleton3D, side: StringName, amount: float, held_closures: Dictionary = {}) -> void:
 	var hand: int = _bones[side][2]
 	if player_body == null:
 		return
