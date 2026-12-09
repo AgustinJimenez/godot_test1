@@ -166,20 +166,26 @@ Dictionary HandContactNative::clip_pairs(const Dictionary &p_parts, const Array 
 			}
 			const Array a = p_parts[a_name];
 			const Array b = p_parts[b_name];
-			const PackedVector3Array a_pos = a[0];
-			const PackedVector3Array a_nrm = a[1];
-			const PackedInt32Array a_joint = a[2];
-			const PackedVector3Array b_pos = b[0];
-			const PackedVector3Array b_nrm = b[1];
-			const PackedInt32Array b_joint = b[2];
+			const PackedVector3Array a_pos_arr = a[0];
+			const PackedVector3Array a_nrm_arr = a[1];
+			const PackedInt32Array a_joint_arr = a[2];
+			const PackedVector3Array b_pos_arr = b[0];
+			const PackedVector3Array b_nrm_arr = b[1];
+			const PackedInt32Array b_joint_arr = b[2];
+			const Vector3 *a_pos = a_pos_arr.ptr();
+			const Vector3 *a_nrm = a_nrm_arr.ptr();
+			const Vector3 *b_pos = b_pos_arr.ptr();
+			const Vector3 *b_nrm = b_nrm_arr.ptr();
+			const int32_t *a_joint = a_joint_arr.ptr();
+			const int32_t *b_joint = b_joint_arr.ptr();
 			const bool a_is_thumb = a_name == "Thumb";
 			const bool b_keeps_base = b_name == "Thumb" || b_name == "Palm";
 			double deepest = 0.0;
 			int where_a = -1;
 			int where_b = -1;
 			Vector3 out;
-			const int64_t a_count = a_pos.size();
-			const int64_t b_count = b_pos.size();
+			const int64_t a_count = a_pos_arr.size();
+			const int64_t b_count = b_pos_arr.size();
 			if (b_count == 0) {
 				result[a_name + String(">") + b_name] = 0.0;
 				Array none;
@@ -258,18 +264,22 @@ Dictionary HandContactNative::palm_depths(const PackedVector3Array &p_positions,
 	int over_three = 0;
 	double per_bone[3] = { 0.0, 0.0, 0.0 };
 	PackedVector3Array deep_points;
+	const Vector3 *positions = p_positions.ptr();
+	const int32_t *bones = p_bones.ptr();
+	const Vector3 *surface = p_surface_points.ptr();
+	const Vector3 *normals = p_surface_normals.ptr();
 	const int64_t n = std::min<int64_t>(p_positions.size(), p_bones.size());
 	const int64_t m = std::min<int64_t>(p_surface_points.size(), p_surface_normals.size());
 	for (int64_t i = 0; i < n; i++) {
-		const int bone = p_bones[i];
+		const int bone = bones[i];
 		if (bone < 1) {
 			continue; // (the base bone lies in the hand by itself)
 		}
-		const Vector3 point = p_positions[i];
+		const Vector3 point = positions[i];
 		double nearest = 1e30;
 		int64_t at = -1;
 		for (int64_t j = 0; j < m; j++) {
-			const double d = (double)point.distance_squared_to(p_surface_points[j]);
+			const double d = (double)point.distance_squared_to(surface[j]);
 			if (d < nearest) {
 				nearest = d;
 				at = j;
@@ -278,7 +288,7 @@ Dictionary HandContactNative::palm_depths(const PackedVector3Array &p_positions,
 		if (at < 0 || nearest > 0.0004) { // (more than 2 cm from the palm: not in it)
 			continue;
 		}
-		const double height = (double)(point - p_surface_points[at]).dot(p_surface_normals[at]);
+		const double height = (double)(point - surface[at]).dot(normals[at]);
 		if (height < 0.0) {
 			deepest = std::max(deepest, -height);
 			per_bone[std::min(bone, 2)] = std::max(per_bone[std::min(bone, 2)], -height * 1000.0);
