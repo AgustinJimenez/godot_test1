@@ -1129,24 +1129,10 @@ func palm_clipping(skel: Skeleton3D, digits: Array = ["Index", "Middle", "Ring",
 	var palm_n := _palm_normal(skel, &"right")
 	if palm_n == Vector3.ZERO:
 		return {}
-	var surface_points := PackedVector3Array()
-	var surface_normals := PackedVector3Array()
 	var skinning_of := {} # bone -> its pose x its bind pose, as this call found it (`_bone_skinning`)
-	for record in _palm_skin:
-		var position := Vector3.ZERO
-		var weight_sum := 0.0
-		var normal := Vector3.ZERO
-		for influence in record[2]:
-			var skinning := _bone_skinning(skel, influence, skinning_of)
-			position += (skinning * (record[0] as Vector3)) * (influence[2] as float)
-			normal += (skinning.basis * (record[1] as Vector3)) * (influence[2] as float)
-			weight_sum += influence[2] as float
-		if weight_sum < 0.5:
-			continue
-		normal = normal.normalized()
-		if normal.dot(palm_n) > 0.4: # (the palm side of the hand, not its back or its edge)
-			surface_points.append(position / weight_sum)
-			surface_normals.append(normal)
+	var surface := _palm_surface(skel, palm_n, skinning_of)
+	var surface_points: PackedVector3Array = surface[0]
+	var surface_normals: PackedVector3Array = surface[1]
 	var result := {"palm_vertices": surface_points.size()}
 	var deep_points := PackedVector3Array()
 	for finger in digits:
@@ -1193,6 +1179,51 @@ func palm_clipping(skel: Skeleton3D, digits: Array = ["Index", "Middle", "Ring",
 	if digits.has("Thumb"): # (the thumb against the other fingers: only when the thumb is asked for, not for one finger's palm contact (the bone search asks four times a frame))
 		result["thumb_in_fingers"] = thumb_into_fingers(skel)
 	return result
+
+
+## The palm's surface points and normals (palm side only) as the hand's bones lie now. The same while the bones that skin the palm have not moved (the thumb search moves the thumb's bones, not these: it asks dozens of times), so it is kept.
+func _palm_surface(skel: Skeleton3D, palm_n: Vector3, skinning_of: Dictionary) -> Array:
+	if _palm_skin_bones_for != _palm_skin.size() or _palm_skin_bones.is_empty():
+		_palm_skin_bones_for = _palm_skin.size()
+		_palm_skin_bones = []
+		var seen := {}
+		for record in _palm_skin:
+			for influence in record[2]:
+				if not seen.has(influence[0]):
+					seen[influence[0]] = influence
+					_palm_skin_bones.append(influence)
+		_palm_surface_key = []
+	var key: Array = [palm_n]
+	for influence in _palm_skin_bones:
+		key.append(_bone_skinning(skel, influence, skinning_of))
+	if key == _palm_surface_key and not _palm_surface_cache.is_empty():
+		return _palm_surface_cache
+	var surface_points := PackedVector3Array()
+	var surface_normals := PackedVector3Array()
+	for record in _palm_skin:
+		var position := Vector3.ZERO
+		var weight_sum := 0.0
+		var normal := Vector3.ZERO
+		for influence in record[2]:
+			var skinning := _bone_skinning(skel, influence, skinning_of)
+			position += (skinning * (record[0] as Vector3)) * (influence[2] as float)
+			normal += (skinning.basis * (record[1] as Vector3)) * (influence[2] as float)
+			weight_sum += influence[2] as float
+		if weight_sum < 0.5:
+			continue
+		normal = normal.normalized()
+		if normal.dot(palm_n) > 0.4: # (the palm side of the hand, not its back or its edge)
+			surface_points.append(position / weight_sum)
+			surface_normals.append(normal)
+	_palm_surface_key = key
+	_palm_surface_cache = [surface_points, surface_normals]
+	return _palm_surface_cache
+
+
+var _palm_skin_bones: Array = []
+var _palm_skin_bones_for := -1
+var _palm_surface_key: Array = []
+var _palm_surface_cache: Array = []
 
 
 ## The labs (`CLIPCMP`): the palm search in script on the same data as the native answer `found`, and the difference.
@@ -2136,6 +2167,8 @@ func _add_metacarpals() -> void:
 		mesh_node.skin = skin
 	_hand_skin = {} # (read again from the new weights)
 	_palm_skin = []
+	_palm_skin_bones_for = -1
+	_palm_surface_cache = []
 	_hand_skin_retry_at = 0
 	hand_mesh_version += 1
 
