@@ -833,15 +833,19 @@ func _refine_closures(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> 
 			_finger_done[finger] = true
 			continue
 		var nearest := INF
-		for record in records:
-			var position := Vector3.ZERO
-			var weight_sum := 0.0
-			for influence in record[1]:
-				position += (skel.get_bone_global_pose(influence[0] as int) * (influence[1] as Transform3D) * (record[0] as Vector3)) * (influence[2] as float)
-				weight_sum += influence[2] as float
-			if weight_sum >= 0.5:
-				var distance := _surface(position / weight_sum, center, half_axis)
-				nearest = minf(nearest, distance)
+		if item_collider != null and item_collider.native != null and _contact_native != null: # (the finger's skin against the item in C++: its nearest point is the nearest of its three bones')
+			for gap in _bone_gaps(skel, finger, center, half_axis):
+				nearest = minf(nearest, gap)
+		else:
+			for record in records:
+				var position := Vector3.ZERO
+				var weight_sum := 0.0
+				for influence in record[1]:
+					position += (skel.get_bone_global_pose(influence[0] as int) * (influence[1] as Transform3D) * (record[0] as Vector3)) * (influence[2] as float)
+					weight_sum += influence[2] as float
+				if weight_sum >= 0.5:
+					var distance := _surface(position / weight_sum, center, half_axis)
+					nearest = minf(nearest, distance)
 		if nearest < -REFINE_PRESS: # (its skin has pressed in a little, as flesh does: back off and stop)
 			_closures[finger] = maxf((_closures[finger] as float) - REFINE_STEP * REFINE_BACK_OFF, 0.0)
 			_finger_done[finger] = true
