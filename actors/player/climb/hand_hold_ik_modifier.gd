@@ -732,6 +732,9 @@ func _spread_apart(skel: Skeleton3D) -> void:
 	_spread_checks += 1
 	var clip := skin_clipping(skel, 0.012, [["Index", "Middle"], ["Middle", "Ring"], ["Ring", "Pinky"], ["Thumb", "Index"]])
 	var thumb_depth := maxf(clip.get("Thumb>Index", 0.0) as float, clip.get("Index>Thumb", 0.0) as float) * 0.001
+	if _logic_available(): # (the look's decision in C++; the script's below is the same, kept as the fallback)
+		_spread_apart_native(clip, thumb_depth)
+		return
 	if thumb_depth > SPREAD_PRESS: # (the index's tip and the thumb round the item: the index's end joint opens and stays so, the bone stops where it meets the thumb)
 		if not _joint_extra.has("Index"):
 			_joint_extra["Index"] = [0.0, 0.0, 0.0]
@@ -752,6 +755,46 @@ func _spread_apart(skel: Skeleton3D) -> void:
 			if (_cup.get(mover, 0.0) as float) > 0.0: # (a cupped finger lies lower than its neighbour, its tip curls in under it: the cup gives way too, and does not close again)
 				_cup[mover] = maxf((_cup[mover] as float) - SPREAD_STEP * minf(depth / SPREAD_PRESS, 3.0), 0.0)
 				_cup_blocked[mover] = true
+
+
+## `_spread_apart`'s decision from the depths `clip` found, in C++ (`GripLogicNative.spread_step`), applied to the state the script keeps.
+func _spread_apart_native(clip: Dictionary, thumb_depth: float) -> void:
+	var movers := ["Index", "Ring", "Pinky"]
+	var pair_depths := PackedFloat64Array()
+	for pair in [["Index", "Middle"], ["Middle", "Ring"], ["Ring", "Pinky"]]:
+		pair_depths.append(maxf(clip.get("%s>%s" % [pair[0], pair[1]], 0.0) as float, clip.get("%s>%s" % [pair[1], pair[0]], 0.0) as float) * 0.001)
+	var cups := PackedFloat64Array()
+	var spreads := PackedFloat64Array()
+	for mover in movers:
+		cups.append(_cup.get(mover, 0.0))
+		spreads.append(_spread_extra.get(mover, 0.0))
+	var index_extra: Array = _joint_extra.get("Index", [0.0, 0.0, 0.0])
+	var index_blocked: Array = _joint_blocked.get("Index", [false, false, false])
+	var answer: Dictionary = _logic_native.call("spread_step", {"consts": _logic_constants(), "thumb_depth": thumb_depth, "pair_depths": pair_depths, "cup": cups, "spread_extra": spreads,
+		"index_extra": PackedFloat64Array(index_extra), "index_blocked": PackedInt32Array([1 if index_blocked[0] else 0, 1 if index_blocked[1] else 0, 1 if index_blocked[2] else 0])})
+	if answer["thumb_branch"]:
+		if not _joint_extra.has("Index"):
+			_joint_extra["Index"] = [0.0, 0.0, 0.0]
+		var extra: Array = _joint_extra["Index"]
+		var native_extra: PackedFloat64Array = answer["index_extra"]
+		var native_blocked: PackedInt32Array = answer["index_blocked"]
+		var blocked_out: Array = _joint_blocked.get("Index", [false, false, false])
+		for k in 3:
+			extra[k] = native_extra[k]
+			blocked_out[k] = native_blocked[k] != 0
+		_joint_blocked["Index"] = blocked_out
+		if answer["index_thumb_blocked"]:
+			_index_thumb_blocked = true
+	var spread_out: PackedFloat64Array = answer["spread_extra"]
+	var cup_out: PackedFloat64Array = answer["cup"]
+	var cup_blocked: PackedInt32Array = answer["cup_blocked"]
+	for i in 3:
+		if pair_depths[i] > SPREAD_PRESS:
+			_spread_extra[movers[i]] = spread_out[i]
+			if cups[i] > 0.0:
+				_cup[movers[i]] = cup_out[i]
+				if cup_blocked[i] != 0:
+					_cup_blocked[movers[i]] = true
 
 
 func _item_closures(_skel: Skeleton3D, _side: StringName) -> Dictionary:
@@ -980,7 +1023,8 @@ func _logic_constants() -> Dictionary:
 			"JOINT_COUPLING_MIDDLE_FINGER": JOINT_COUPLING_MIDDLE_FINGER, "JOINT_COUPLING_END": JOINT_COUPLING_END, "JOINT_UNBLOCK_GAP": JOINT_UNBLOCK_GAP, "JOINT_REOPENS": JOINT_REOPENS,
 			"JOINT_LIMIT_ROOM": JOINT_LIMIT_ROOM, "CUP_FROM_KNUCKLE": CUP_FROM_KNUCKLE, "MAX_FLEXION": PackedFloat64Array(MAX_FLEXION), "SPREAD_PRESS": SPREAD_PRESS,
 			"SHAFT_BASE_STEP": SHAFT_BASE_STEP, "SHAFT_THIN_MIN": SHAFT_THIN_MIN, "SHAFT_THIN_MAX": SHAFT_THIN_MAX, "SHAFT_THIN_STEP": SHAFT_THIN_STEP,
-			"SHAFT_THIN_RESOLUTION": SHAFT_THIN_RESOLUTION, "SHAFT_TOUCH": SHAFT_TOUCH, "THUMB_REFINE_FRAMES": THUMB_REFINE_FRAMES}
+			"SHAFT_THIN_RESOLUTION": SHAFT_THIN_RESOLUTION, "SHAFT_TOUCH": SHAFT_TOUCH, "THUMB_REFINE_FRAMES": THUMB_REFINE_FRAMES,
+			"SPREAD_STEP": SPREAD_STEP, "SPREAD_MAX": SPREAD_MAX, "THUMB_FLEX_STEP": THUMB_FLEX_STEP, "THUMB_BEND_MAX_MCP": THUMB_BEND_MAX_MCP, "THUMB_BEND_MAX_IP": THUMB_BEND_MAX_IP}
 	return _logic_consts
 
 
@@ -1875,6 +1919,12 @@ func _refine_thumb_hinge(skel: Skeleton3D, near: Array[float]) -> bool:
 	var changed := false
 	if _thumb_open_sunk(near, 2.0) or _thumb_out_of_palm(skel, near):
 		changed = true
+	elif _thumb_spent < THUMB_REFINE_FRAMES and _logic_available(): # (the close step in C++)
+		var closed: Dictionary = _logic_native.call("thumb_hinge_close", {"consts": _logic_constants(), "near": PackedFloat64Array(near), "flex0": _thumb_flex[0], "flex1": _thumb_flex[1], "blocked0": _thumb_blocked[0], "blocked1": _thumb_blocked[1], "spent": _thumb_spent})
+		_thumb_flex[0] = closed["flex0"]
+		_thumb_flex[1] = closed["flex1"]
+		_thumb_spent = closed["spent"]
+		changed = closed["changed"]
 	elif _thumb_spent < THUMB_REFINE_FRAMES:
 		if near[1] != INF and near[1] > -REFINE_PRESS_MIN and _thumb_flex[0] < deg_to_rad(THUMB_BEND_MAX_MCP) and not _thumb_blocked[0]:
 			_thumb_flex[0] += THUMB_FLEX_STEP

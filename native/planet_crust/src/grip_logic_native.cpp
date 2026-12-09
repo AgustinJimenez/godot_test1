@@ -64,6 +64,8 @@ PackedInt32Array write3_bool(const bool *v) {
 void GripLogicNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("refine_joints", "input"), &GripLogicNative::refine_joints);
 	ClassDB::bind_method(D_METHOD("shaft_search_step", "input"), &GripLogicNative::shaft_search_step);
+	ClassDB::bind_method(D_METHOD("spread_step", "input"), &GripLogicNative::spread_step);
+	ClassDB::bind_method(D_METHOD("thumb_hinge_close", "input"), &GripLogicNative::thumb_hinge_close);
 }
 
 Dictionary GripLogicNative::refine_joints(const Dictionary &p_input) const {
@@ -302,5 +304,87 @@ Dictionary GripLogicNative::shaft_search_step(const Dictionary &p_input) const {
 	out["hi"] = write3(hi);
 	out["settled"] = write3_bool(settled);
 	out["thumb_spent"] = spent;
+	return out;
+}
+
+
+Dictionary GripLogicNative::spread_step(const Dictionary &p_input) const {
+	const Dictionary c = p_input["consts"];
+	const double press = number(c, "SPREAD_PRESS");
+	const double step = number(c, "SPREAD_STEP");
+	const double spread_max = number(c, "SPREAD_MAX");
+	const double extra_max = number(c, "JOINT_EXTRA_MAX");
+	double index_extra[3], spread_extra[3], cup[3], pair_depths[3];
+	bool index_blocked[3];
+	read3(p_input, "index_extra", index_extra);
+	read3(p_input, "spread_extra", spread_extra);
+	read3(p_input, "cup", cup);
+	read3(p_input, "pair_depths", pair_depths);
+	read3_bool(p_input, "index_blocked", index_blocked);
+	const double thumb_depth = number(p_input, "thumb_depth");
+	bool index_thumb_blocked = false;
+	bool cup_blocked[3] = { false, false, false };
+	bool thumb_branch = false;
+	if (thumb_depth > press) {
+		thumb_branch = true;
+		for (int n = 0; n < 2; n++) {
+			const int joint = n == 0 ? 2 : 1;
+			if (index_extra[joint] > -extra_max) {
+				index_extra[joint] = std::max(index_extra[joint] - step * std::min(thumb_depth / press, 10.0), -extra_max);
+				index_blocked[joint] = true;
+				index_thumb_blocked = true;
+				break;
+			}
+		}
+	}
+	for (int i = 0; i < 3; i++) { // the movers: Index, Ring, Pinky
+		const double depth = pair_depths[i];
+		if (depth > press) {
+			spread_extra[i] = std::min(spread_extra[i] + step * std::min(depth / press, 3.0), spread_max);
+			if (cup[i] > 0.0) {
+				cup[i] = std::max(cup[i] - step * std::min(depth / press, 3.0), 0.0);
+				cup_blocked[i] = true;
+			}
+		}
+	}
+	Dictionary out;
+	out["thumb_branch"] = thumb_branch;
+	out["index_extra"] = write3(index_extra);
+	out["index_blocked"] = write3_bool(index_blocked);
+	out["index_thumb_blocked"] = index_thumb_blocked;
+	out["spread_extra"] = write3(spread_extra);
+	out["cup"] = write3(cup);
+	out["cup_blocked"] = write3_bool(cup_blocked);
+	return out;
+}
+
+Dictionary GripLogicNative::thumb_hinge_close(const Dictionary &p_input) const {
+	const Dictionary c = p_input["consts"];
+	const double press_min = number(c, "REFINE_PRESS_MIN");
+	const double flex_step = number(c, "THUMB_FLEX_STEP");
+	const double max_mcp = number(c, "THUMB_BEND_MAX_MCP") * 3.14159265358979323846 / 180.0;
+	const double max_ip = number(c, "THUMB_BEND_MAX_IP") * 3.14159265358979323846 / 180.0;
+	double near[3];
+	read3(p_input, "near", near);
+	double flex0 = number(p_input, "flex0");
+	double flex1 = number(p_input, "flex1");
+	const bool blocked0 = (bool)p_input["blocked0"];
+	const bool blocked1 = (bool)p_input["blocked1"];
+	int spent = (int)number(p_input, "spent");
+	bool changed = false;
+	if (near[1] != kInf && near[1] > -press_min && flex0 < max_mcp && !blocked0) {
+		flex0 += flex_step;
+		spent++;
+		changed = true;
+	} else if (near[2] != kInf && near[2] > -press_min && flex1 < max_ip && !blocked1) {
+		flex1 += flex_step;
+		spent++;
+		changed = true;
+	}
+	Dictionary out;
+	out["flex0"] = flex0;
+	out["flex1"] = flex1;
+	out["spent"] = spent;
+	out["changed"] = changed;
 	return out;
 }
