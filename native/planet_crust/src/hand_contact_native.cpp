@@ -1,5 +1,7 @@
 #include "hand_contact_native.h"
 
+#include <vector>
+
 #include <godot_cpp/core/class_db.hpp>
 
 #include <cmath>
@@ -203,6 +205,36 @@ Dictionary HandContactNative::clip_pairs(const Dictionary &p_parts, const Array 
 			}
 			b_low -= Vector3(p_reach, p_reach, p_reach);
 			b_high += Vector3(p_reach, p_reach, p_reach);
+			const double cell_size = std::max(p_reach, 0.0005); // (a grid of b's points, `reach` wide cells: the nearest point within `reach` is in the 27 cells round a point's)
+			const double inv_cell = 1.0 / cell_size;
+			const int nx = std::max(1, (int)std::floor((b_high.x - b_low.x) * inv_cell) + 1);
+			const int ny = std::max(1, (int)std::floor((b_high.y - b_low.y) * inv_cell) + 1);
+			const int nz = std::max(1, (int)std::floor((b_high.z - b_low.z) * inv_cell) + 1);
+			std::vector<int32_t> cell_start((size_t)nx * ny * nz + 1, 0);
+			std::vector<int32_t> cell_items;
+			{
+				std::vector<int32_t> cell_of(b_count, -1);
+				for (int64_t jj = 0; jj < b_count; jj++) {
+					if (b_joint[jj] == 0 && !b_keeps_base) {
+						continue;
+					}
+					const int gx = std::min(nx - 1, std::max(0, (int)std::floor((b_pos[jj].x - b_low.x) * inv_cell)));
+					const int gy = std::min(ny - 1, std::max(0, (int)std::floor((b_pos[jj].y - b_low.y) * inv_cell)));
+					const int gz = std::min(nz - 1, std::max(0, (int)std::floor((b_pos[jj].z - b_low.z) * inv_cell)));
+					cell_of[jj] = (gz * ny + gy) * nx + gx;
+					cell_start[cell_of[jj] + 1]++;
+				}
+				for (size_t c2 = 1; c2 < cell_start.size(); c2++) {
+					cell_start[c2] += cell_start[c2 - 1];
+				}
+				cell_items.resize(cell_start.back());
+				std::vector<int32_t> fill(cell_start.begin(), cell_start.end() - 1);
+				for (int64_t jj = 0; jj < b_count; jj++) {
+					if (cell_of[jj] >= 0) {
+						cell_items[fill[cell_of[jj]]++] = (int32_t)jj;
+					}
+				}
+			}
 			for (int64_t i = 0; i < a_count; i++) {
 				if (a_joint[i] < 1 && !a_is_thumb) {
 					continue; // (a finger's base bone lies in the hand and against its neighbours by itself)
@@ -213,14 +245,22 @@ Dictionary HandContactNative::clip_pairs(const Dictionary &p_parts, const Array 
 				if (point.x < b_low.x || point.y < b_low.y || point.z < b_low.z || point.x > b_high.x || point.y > b_high.y || point.z > b_high.z) {
 					continue;
 				}
-				for (int64_t j = 0; j < b_count; j++) {
-					if (b_joint[j] == 0 && !b_keeps_base) {
-						continue;
-					}
-					const double d = (double)point.distance_squared_to(b_pos[j]);
-					if (d < nearest) {
-						nearest = d;
-						at = j;
+				const int cx = (int)std::floor((point.x - b_low.x) * inv_cell);
+				const int cy = (int)std::floor((point.y - b_low.y) * inv_cell);
+				const int cz = (int)std::floor((point.z - b_low.z) * inv_cell);
+				for (int gz = std::max(cz - 1, 0); gz <= std::min(cz + 1, nz - 1); gz++) {
+					for (int gy = std::max(cy - 1, 0); gy <= std::min(cy + 1, ny - 1); gy++) {
+						for (int gx = std::max(cx - 1, 0); gx <= std::min(cx + 1, nx - 1); gx++) {
+							const int cell = (gz * ny + gy) * nx + gx;
+							for (int32_t m = cell_start[cell]; m < cell_start[cell + 1]; m++) {
+								const int32_t jj = cell_items[m];
+								const double d = (double)point.distance_squared_to(b_pos[jj]);
+								if (d < nearest || (d == nearest && at >= 0 && jj < at)) { // (ties go to the lower index, as a plain scan does)
+									nearest = d;
+									at = jj;
+								}
+							}
+						}
 					}
 				}
 				if (at < 0) {
