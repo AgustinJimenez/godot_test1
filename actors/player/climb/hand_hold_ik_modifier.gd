@@ -228,6 +228,13 @@ var _knuckle_in_hand: Dictionary = {} ## knuckle bone -> its rest place in the h
 var _refine_budget_on := DisplayServer.get_name() != "headless" and OS.get_environment("NOBUDGET") == "" ## the grip's search stops for the frame when `REFINE_BUDGET_US` is spent (not in the headless checks: they take every step, as the search does)
 var _refine_turn := 0 ## the finger the next frame's search starts with
 var _deadline_us := 0 ## when this frame's search time is spent
+var _cmp_points := 0
+var _cmp_distance_worst := 0.0
+var _cmp_hull_flips := 0
+var _cmp_mesh_flips := 0
+var _surface_cmp_calls := 0
+var _surface_cmp_worst := 0.0
+var _surface_cmp_missing := 0
 var _cup: Dictionary = {} ## finger -> rad its base is turned palmwards at the metacarpal (`PALM_CUP`), found by its bone search
 var _cup_blocked: Dictionary = {} ## finger -> the cup pushed the first bone into the item and was opened: it does not close again
 var _cup_last: Dictionary = {} ## finger -> the cup was what the bone search closed last
@@ -1419,6 +1426,47 @@ func _bone_gaps(skel: Skeleton3D, finger: String, center: Vector3, half_axis: Ve
 	var skin := skinned_finger(skel, finger)
 	var positions: PackedVector3Array = skin[0]
 	var bones: PackedInt32Array = skin[1]
+	if _surface_real and item_collider.native != null: # (the native surface answers for the whole finger at once: the same as `_surface` for each of its points)
+		var gaps: PackedFloat32Array = item_collider.native.call("bone_gaps", skel.global_transform, positions, bones, center, half_axis, grip_radius, ItemCollider.MARGIN, MESH_INSIDE_CHECK)
+		for bone in 3:
+			near[bone] = gaps[bone]
+		if OS.get_environment("SURFCMP") != "": # (the labs: the script's own answer too, and how far the two are apart)
+			var script_near: Array[float] = [INF, INF, INF]
+			var native_surface: RefCounted = item_collider.native
+			item_collider.native = null # (the physics bodies answer for these)
+			for i in positions.size():
+				var gap := _surface(positions[i], center, half_axis)
+				if gap < script_near[bones[i]]:
+					script_near[bones[i]] = gap
+			item_collider.native = native_surface
+			for i in positions.size(): # (each part on its own: the distance, the hull test, the ray parity)
+				var world := skel.global_transform * positions[i]
+				var native_real: float = native_surface.call("distance", world, ItemCollider.MARGIN)
+				if native_real > 0.03:
+					continue
+				item_collider.native = null
+				var physics_real := item_collider.distance(world)
+				var physics_hull := item_collider.is_inside(world)
+				var physics_mesh := item_collider.is_inside_mesh(world)
+				item_collider.native = native_surface
+				_cmp_distance_worst = maxf(_cmp_distance_worst, absf(native_real - physics_real))
+				if bool(native_surface.call("is_inside_hull", world)) != physics_hull and item_collider.hull_body != null:
+					_cmp_hull_flips += 1
+				if bool(native_surface.call("is_inside_mesh", world, 16, 1.0)) != physics_mesh:
+					_cmp_mesh_flips += 1
+				_cmp_points += 1
+			if _surface_cmp_calls % 100 == 99:
+				print("SURFCMP parts: ", _cmp_points, " points near the item, distance worst ", _cmp_distance_worst * 1000.0, " mm, hull flips ", _cmp_hull_flips, ", mesh parity flips ", _cmp_mesh_flips)
+			for bone in 3:
+				if script_near[bone] != INF and near[bone] != INF:
+					_surface_cmp_worst = maxf(_surface_cmp_worst, absf(script_near[bone] - near[bone]))
+				elif (script_near[bone] == INF) != (near[bone] == INF):
+					_surface_cmp_missing += 1
+			_surface_cmp_calls += 1
+			if _surface_cmp_calls % 100 == 0:
+				print("SURFCMP native against physics: ", _surface_cmp_calls, " fingers, worst difference ", _surface_cmp_worst * 1000.0, " mm, missing ", _surface_cmp_missing)
+		debug_seg_skin[finger] = near
+		return near
 	for i in positions.size():
 		var gap := _surface(positions[i], center, half_axis)
 		if gap < near[bones[i]]:

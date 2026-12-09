@@ -16,11 +16,13 @@ const WORLD_HULL_LAYER_BIT := 1024 ## physics layer 11: the same for items in th
 static var _probe: SphereShape3D
 static var _hulls: Dictionary = {} ## key -> the ConvexPolygonShape3D hull of the same triangles
 static var _shapes: Dictionary = {} ## key -> the ConcavePolygonShape3D of a model, in the model's frame (rotation and position taken out, scale kept)
+static var _native_surfaces: Dictionary = {} ## key -> the ItemSurfaceNative of the same triangles (when the native library is built)
 
 var _params := PhysicsShapeQueryParameters3D.new()
 var layer_bit := LAYER_BIT
 var hull_layer_bit := HULL_LAYER_BIT
 var hull_body: StaticBody3D ## a convex hull of the whole item, on its own layer, to tell inside from outside (null: not wanted, the item is not convex)
+var native: RefCounted ## the item's triangles in C++ (`ItemSurfaceNative`: the distance, the hull test and the ray parity without physics queries); null: the physics bodies answer, as the script always did
 
 
 ## A collider for `model` (a drawn item): its triangles in the model's own frame, cached under `key` (the same item drawn at the same scale is the same shape). Not in the tree yet.
@@ -60,6 +62,15 @@ static func build(model: Node3D, key: StringName, with_hull: bool = false, in_wo
 		hull_collision.shape = _hulls[key]
 		collider.hull_body.add_child(hull_collision)
 		collider.add_child(collider.hull_body)
+	if ClassDB.class_exists(&"ItemSurfaceNative") and OS.get_environment("NONATIVESURF") == "": # (the native surface: built once per item, shared)
+		var native_key := "%s_%s" % [key, with_hull]
+		if not _native_surfaces.has(native_key):
+			var surface: RefCounted = ClassDB.instantiate(&"ItemSurfaceNative")
+			surface.call("setup", (_shapes[key] as ConcavePolygonShape3D).get_faces(), with_hull)
+			_native_surfaces[native_key] = surface
+		var built: RefCounted = _native_surfaces[native_key]
+		if not with_hull or built.call("has_convex_hull"): # (an item that wants a hull and the native one could not build one: the physics bodies answer)
+			collider.native = built
 	return collider
 
 
@@ -67,6 +78,8 @@ static func build(model: Node3D, key: StringName, with_hull: bool = false, in_wo
 func is_inside(world_point: Vector3) -> bool:
 	if hull_body == null or not is_inside_tree():
 		return false
+	if native != null:
+		return native.call("is_inside_hull", world_point)
 	var query := PhysicsPointQueryParameters3D.new()
 	query.position = world_point
 	query.collision_mask = hull_layer_bit
@@ -78,6 +91,8 @@ func is_inside(world_point: Vector3) -> bool:
 func is_inside_mesh(world_point: Vector3) -> bool:
 	if not is_inside_tree():
 		return false
+	if native != null:
+		return native.call("is_inside_mesh", world_point, RAY_CROSSINGS, RAY_LENGTH)
 	var space := get_world_3d().direct_space_state
 	var query := PhysicsRayQueryParameters3D.new()
 	query.collision_mask = layer_bit
@@ -116,6 +131,8 @@ func _init() -> void:
 ## Puts the collider where the model it was built from is, given the model's transform (its scale is already in the shape).
 func place(model_transform: Transform3D) -> void:
 	global_transform = Transform3D(model_transform.basis.orthonormalized(), model_transform.origin)
+	if native != null:
+		native.call("place", global_transform)
 	force_update_transform() # (a transform change reaches the physics server at the end of the frame otherwise: the query below would see the old place)
 
 
@@ -123,6 +140,8 @@ func place(model_transform: Transform3D) -> void:
 func distance(world_point: Vector3) -> float:
 	if not is_inside_tree():
 		return MARGIN
+	if native != null:
+		return native.call("distance", world_point, MARGIN)
 	_params.transform = Transform3D(Basis.IDENTITY, world_point)
 	var info := get_world_3d().direct_space_state.get_rest_info(_params)
 	if info.is_empty():
