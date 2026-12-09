@@ -39,6 +39,7 @@ const PALM_CUP := {"Ring": 0.3, "Pinky": 0.5} ## rad: the most the ring and litt
 const CUP_FROM_KNUCKLE := 70.0 ## degrees: the knuckle closes on the item by itself up to this bend, then the palm's cup comes first (round a thin rod a cup at once brings the knuckle down beside it and the finger hooks over it)
 const METACARPAL_BASE := 0.35 ## where the ring and little fingers' metacarpals turn: this share of the way from the wrist (level with it, on the finger's side) to the knuckle (a real metacarpal's base joint; PALM_CUP's ranges, 11 and 20 degrees, are real ones about it)
 const METACARPAL_SKIN := 1.0 ## the share of the hand bone's hold on the palm's skin over the ring and little fingers' metacarpals that moves to those bones (`_add_metacarpals`)
+const REFINE_BUDGET_US := 5000 ## the time the grip's search may spend in a frame, past the first finger it looks at: with more it needs it goes on the next frame (the physics ticks take longer than a tick and the game stalls: a hand closing on an item cost 40 ms a tick)
 const PALM_SHIFT := 0.02 ## m the item's centre sits towards the fingers from the middle of the palm
 const FINGER_RADIUS := {"Index": 0.0115, "Middle": 0.0115, "Ring": 0.011, "Pinky": 0.0095, "Thumb": 0.015} ## m: the flesh round each finger's bones (the hand mesh's skin is this far from the bone line: median 8-14 mm, p90 11-20; `hand_grab_lab --skin-radii`)
 const CLOSE_LIKE_A_FIST := true ## the fingers close together like a fist until they meet the item (false: one joint after the other, the knuckle first, laying each bone on the item)
@@ -118,6 +119,7 @@ const FIST_THUMB_PULL_MAX := 0.03 ## m: a thumb farther than this from the finge
 const FIST_THUMB_LAY := 1.2 ## the thumb's flesh as a share of its radius, as it lies on the fingers (the room left round them while pushing it out is generous: the pull brings it onto the skin)
 const FIST_THUMB_LIFT := 0.05 ## m: how far above the target the thumb's base bone aims in a fist
 const FIST_THUMB_SWING := 60.0 ## degrees: the most the thumb's base bone turns from the animation's pose to lie over the fingers in a fist
+const SKIN_CLIP_PAIRS: Array = [["Thumb", "Index"], ["Thumb", "Middle"], ["Thumb", "Ring"], ["Thumb", "Palm"], ["Index", "Middle"], ["Middle", "Ring"], ["Ring", "Pinky"], ["Index", "Palm"], ["Middle", "Palm"], ["Ring", "Palm"], ["Pinky", "Palm"]] ## the pairs `skin_clipping` looks at when none are asked for
 const SKIN_CLIP_SIDEWAYS := 0.004 ## m: a point counts as under another part's skin only within this of the line through the nearest vertex along its normal (`skin_clipping`)
 const FIST_THUMB_START := 0.6 ## the share of a fist the fingers have closed to before the thumb starts to come over them
 const FIST_THUMB_PRESS := 0.001 ## m: how far a fist's fingertip and the thumb's skin may go into each other before the finger opens
@@ -222,6 +224,10 @@ var _metacarpals: Dictionary = {} ## finger -> {"bone", "knuckle", "hinge"}: the
 var _metacarpals_tried := false
 var hand_mesh_version := 0 ## goes up when the hand's skinned meshes were rebuilt with the metacarpals' weights (the labs read their copies again)
 var _index_thumb_blocked := false ## the index's outer joints were stopped for the thumb (`_spread_apart`)
+var _knuckle_in_hand: Dictionary = {} ## knuckle bone -> its rest place in the hand bone's frame (`_knuckle_at`)
+var _refine_budget_on := DisplayServer.get_name() != "headless" and OS.get_environment("NOBUDGET") == "" ## the grip's search stops for the frame when `REFINE_BUDGET_US` is spent (not in the headless checks: they take every step, as the search does)
+var _refine_turn := 0 ## the finger the next frame's search starts with
+var _deadline_us := 0 ## when this frame's search time is spent
 var _cup: Dictionary = {} ## finger -> rad its base is turned palmwards at the metacarpal (`PALM_CUP`), found by its bone search
 var _cup_blocked: Dictionary = {} ## finger -> the cup pushed the first bone into the item and was opened: it does not close again
 var _cup_last: Dictionary = {} ## finger -> the cup was what the bone search closed last
@@ -304,9 +310,9 @@ func _process_modification_with_delta(delta: float) -> void:
 		if head_bone >= 0:
 			skel.set_bone_pose_scale(head_bone, Vector3.ONE * 0.0001)
 	_find_bones()
-	if not _metacarpals_tried and _bones.has(&"right") and OS.get_environment("NOMETA") == "":
+	if not _metacarpals_tried and _bones.has(&"right"):
 		_metacarpals_tried = true
-		_add_metacarpals.call_deferred() # (the rig is changed outside the modification pass)
+		_warm_up.call_deferred() # (the rig is changed outside the modification pass)
 	for finger in _metacarpals: # (the knuckle stays where it is on its metacarpal, whatever the animation keys for it in the hand's space)
 		var knuckle: int = (_metacarpals[finger] as Dictionary)["knuckle"]
 		skel.set_bone_pose_position(knuckle, skel.get_bone_rest(knuckle).origin)
@@ -526,7 +532,9 @@ func _fingers_direction(skel: Skeleton3D, side: StringName) -> Vector3:
 
 ## Where a finger's knuckle is as the hand bone carries it (skeleton space): its rest place in the hand's frame, so the palm's frame does not move with the palm's cup (`_cup_knuckle`), only with the hand.
 func _knuckle_at(skel: Skeleton3D, knuckle: int, hand: int) -> Vector3:
-	return skel.get_bone_global_pose(hand) * (skel.get_bone_global_rest(hand).affine_inverse() * skel.get_bone_global_rest(knuckle).origin)
+	if not _knuckle_in_hand.has(knuckle): # (its rest place in the hand's frame, worked out once: asked for many times a frame, and the skeleton's rest transforms are not cheap to read)
+		_knuckle_in_hand[knuckle] = skel.get_bone_global_rest(hand).affine_inverse() * skel.get_bone_global_rest(knuckle).origin
+	return skel.get_bone_global_pose(hand) * (_knuckle_in_hand[knuckle] as Vector3)
 
 
 ## The palm of the right hand in the rest pose, in the hand bone's own frame (what an item held in the hand is placed by): `surface` (the middle of the palm's surface), `normal` (out of the palm),
@@ -579,6 +587,7 @@ func _palm_normal(skel: Skeleton3D, side: StringName) -> Vector3:
 func _grip_fingers(skel: Skeleton3D, side: StringName) -> void:
 	if grip_radius <= 0.0 or player_body == null:
 		return
+	_deadline_us = Time.get_ticks_usec() + REFINE_BUDGET_US
 	var hand: int = _bones[side][2]
 	var normal := _palm_normal(skel, side)
 	if normal == Vector3.ZERO:
@@ -711,6 +720,8 @@ func _grip_fingers(skel: Skeleton3D, side: StringName) -> void:
 func _spread_apart(skel: Skeleton3D) -> void:
 	if _grip_amount < 0.5 or _spread_checks >= SPREAD_CHECKS:
 		return
+	if _refine_budget_on and Time.get_ticks_usec() > _deadline_us:
+		return # (out of this frame's time: the look waits for the next one)
 	_spread_checks += 1
 	var clip := skin_clipping(skel, 0.012, [["Index", "Middle"], ["Middle", "Ring"], ["Ring", "Pinky"], ["Thumb", "Index"]])
 	var thumb_depth := maxf(clip.get("Thumb>Index", 0.0) as float, clip.get("Index>Thumb", 0.0) as float) * 0.001
@@ -784,7 +795,11 @@ func _refine_closures(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> 
 	if _refine_idle >= 4: # (the closures have settled: the bones are still kept out of the item as the hand moves, looked at every few frames: it costs about a millisecond a look)
 		if Engine.get_physics_frames() % HELD_CHECK_EVERY != 0:
 			return
-		for finger in ["Index", "Middle", "Ring", "Pinky"]:
+		for n in 4:
+			var finger: String = FINGERS[(n + _refine_turn) % 4]
+			if n > 0 and _refine_budget_on and Time.get_ticks_usec() > _deadline_us: # (out of this frame's time: the rest next time, from where this one stopped)
+				_refine_turn = (n + _refine_turn) % 4
+				break
 			if _finger_done.get(finger, false) and (only_digit == "" or finger == only_digit):
 				_refine_joints(skel, finger, center, half_axis)
 		return
@@ -793,7 +808,13 @@ func _refine_closures(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> 
 		_refine_idle = 0 # (the hand's skin is not known yet: look again, do not call the fingers done)
 		return
 	var changed := false
-	for finger in ["Index", "Middle", "Ring", "Pinky"]:
+	var out_of_time := false
+	for n in 4:
+		var finger: String = FINGERS[(n + _refine_turn) % 4]
+		if n > 0 and _refine_budget_on and Time.get_ticks_usec() > _deadline_us: # (out of this frame's time: the fingers not yet looked at wait for the next frame, which starts with them)
+			_refine_turn = (n + _refine_turn) % 4
+			out_of_time = true
+			break
 		if only_digit != "" and finger != only_digit:
 			continue
 		if _finger_done.get(finger, false):
@@ -822,7 +843,9 @@ func _refine_closures(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> 
 		else:
 			_closures[finger] = minf((_closures[finger] as float) + REFINE_STEP, REFINE_MAX)
 		changed = true
-	_refine_idle = 0 if changed else _refine_idle + 1
+	if _refine_budget_on and not out_of_time:
+		_refine_turn = (_refine_turn + 1) % 4 # (the next frame starts with another finger: none is always last)
+	_refine_idle = 0 if changed or out_of_time else _refine_idle + 1
 
 
 ## After a finger has met the item as a whole, each of its bones gets its own extra closing (`_joint_extra`, the share of a fist beyond the finger's closure, one value per joint): every frame a bone whose skin is in
@@ -953,9 +976,11 @@ func contact_arrays() -> Dictionary:
 	var bone := PackedInt32Array()
 	var bind := PackedFloat32Array()
 	var weight := PackedFloat32Array()
+	var normals := PackedVector3Array()
 	for finger: String in FINGER_INDEX:
 		for record in _hand_skin.get(finger, []):
 			vertices.append(record[0] as Vector3)
+			normals.append(record[4] as Vector3 if (record as Array).size() > 4 else Vector3.ZERO)
 			finger_of.append(FINGER_INDEX[finger] as int)
 			joint_of.append(record[3] as int)
 			for influence in record[1]:
@@ -964,7 +989,7 @@ func contact_arrays() -> Dictionary:
 				bind.append_array(PackedFloat32Array([t.basis.x.x, t.basis.x.y, t.basis.x.z, t.basis.y.x, t.basis.y.y, t.basis.y.z, t.basis.z.x, t.basis.z.y, t.basis.z.z, t.origin.x, t.origin.y, t.origin.z]))
 				weight.append(influence[2] as float)
 			start.append(bone.size())
-	return {"vertices": vertices, "finger_of": finger_of, "joint_of": joint_of, "influence_start": start, "influence_bone": bone, "influence_bind": bind, "influence_weight": weight}
+	return {"vertices": vertices, "finger_of": finger_of, "joint_of": joint_of, "influence_start": start, "influence_bone": bone, "influence_bind": bind, "influence_weight": weight, "normals": normals}
 
 
 func has_native_contact() -> bool:
@@ -977,7 +1002,10 @@ func _build_native_contact() -> void:
 		return
 	var arrays := contact_arrays()
 	var contact: RefCounted = ClassDB.instantiate(&"HandContactNative")
-	contact.call("setup", arrays["vertices"], arrays["finger_of"], arrays["joint_of"], arrays["influence_start"], arrays["influence_bone"], arrays["influence_bind"], arrays["influence_weight"])
+	if contact.has_method("skinned_normals"): # (a library built before the normals existed takes seven arrays, and has neither the normals nor the clip search: the script does those)
+		contact.call("setup", arrays["vertices"], arrays["finger_of"], arrays["joint_of"], arrays["influence_start"], arrays["influence_bone"], arrays["influence_bind"], arrays["influence_weight"], arrays["normals"])
+	else:
+		contact.call("setup", arrays["vertices"], arrays["finger_of"], arrays["joint_of"], arrays["influence_start"], arrays["influence_bone"], arrays["influence_bind"], arrays["influence_weight"])
 	var seen := {}
 	for bone in arrays["influence_bone"] as PackedInt32Array:
 		seen[bone] = true
@@ -996,22 +1024,22 @@ func _contact_poses(skel: Skeleton3D) -> Array:
 
 
 ## The skin vertices of a finger in the current pose, skeleton space, in the order of `_hand_skin` (only those whose weights add up to a half), and the bone (0..2) each is on. The native class when it is built.
-func skinned_finger(skel: Skeleton3D, finger: String) -> Array:
+func skinned_finger(skel: Skeleton3D, finger: String, skinning_of: Dictionary = {}) -> Array:
 	if _contact_native != null:
 		var index: int = FINGER_INDEX[finger]
 		return [_contact_native.call("skinned", index, _contact_poses(skel)), _contact_native.call("bones", index)]
-	return skinned_finger_script(skel, finger)
+	return skinned_finger_script(skel, finger, skinning_of)
 
 
 ## `skinned_finger` in script: the reference the native class is checked against (`hand_grab_lab --native-check`).
-func skinned_finger_script(skel: Skeleton3D, finger: String) -> Array:
+func skinned_finger_script(skel: Skeleton3D, finger: String, skinning_of: Dictionary = {}) -> Array:
 	var positions := PackedVector3Array()
 	var bones := PackedInt32Array()
 	for record in _hand_skin.get(finger, []):
 		var position := Vector3.ZERO
 		var weight_sum := 0.0
 		for influence in record[1]:
-			position += (skel.get_bone_global_pose(influence[0] as int) * (influence[1] as Transform3D) * (record[0] as Vector3)) * (influence[2] as float)
+			position += (_bone_skinning(skel, influence, skinning_of) * (record[0] as Vector3)) * (influence[2] as float)
 			weight_sum += influence[2] as float
 		if weight_sum >= 0.5:
 			positions.append(position / weight_sum)
@@ -1096,15 +1124,15 @@ func palm_clipping(skel: Skeleton3D, digits: Array = ["Index", "Middle", "Ring",
 		return {}
 	var surface_points := PackedVector3Array()
 	var surface_normals := PackedVector3Array()
+	var skinning_of := {} # bone -> its pose x its bind pose, as this call found it (`_bone_skinning`)
 	for record in _palm_skin:
 		var position := Vector3.ZERO
 		var weight_sum := 0.0
 		var normal := Vector3.ZERO
 		for influence in record[2]:
-			var pose := skel.get_bone_global_pose(influence[0] as int)
-			var bind: Transform3D = influence[1]
-			position += (pose * bind * (record[0] as Vector3)) * (influence[2] as float)
-			normal += (pose.basis * bind.basis * (record[1] as Vector3)) * (influence[2] as float)
+			var skinning := _bone_skinning(skel, influence, skinning_of)
+			position += (skinning * (record[0] as Vector3)) * (influence[2] as float)
+			normal += (skinning.basis * (record[1] as Vector3)) * (influence[2] as float)
 			weight_sum += influence[2] as float
 		if weight_sum < 0.5:
 			continue
@@ -1114,7 +1142,7 @@ func palm_clipping(skel: Skeleton3D, digits: Array = ["Index", "Middle", "Ring",
 			surface_normals.append(normal)
 	var result := {"points": PackedVector3Array(), "palm_vertices": surface_points.size()}
 	for finger in digits:
-		var skin := skinned_finger(skel, finger)
+		var skin := skinned_finger(skel, finger, skinning_of)
 		var positions: PackedVector3Array = skin[0]
 		var bones: PackedInt32Array = skin[1]
 		var deepest := 0.0
@@ -1144,7 +1172,8 @@ func palm_clipping(skel: Skeleton3D, digits: Array = ["Index", "Middle", "Ring",
 					over_three += 1
 		result[finger] = [deepest * 1000.0, over_one, over_three]
 		result[finger + "_bones"] = per_bone
-	result["thumb_in_fingers"] = thumb_into_fingers(skel)
+	if digits.has("Thumb"): # (the thumb against the other fingers: only when the thumb is asked for, not for one finger's palm contact (the bone search asks four times a frame))
+		result["thumb_in_fingers"] = thumb_into_fingers(skel)
 	return result
 
 
@@ -1189,9 +1218,55 @@ func thumb_into_fingers(skel: Skeleton3D) -> Dictionary:
 ## nearest vertex of the other (within `reach`): it is inside when it lies behind that vertex's surface and the two surfaces face each other. The skin round each knuckle (bone 0 of a digit, and the palm) is skipped
 ## against its neighbour where they join in the rest pose. Returns {"pair": deepest mm} per pair ("Thumb>Index": the thumb's skin in the index), and "worst", "worst_pair".
 func skin_clipping(skel: Skeleton3D, reach: float = 0.012, only_pairs: Array = []) -> Dictionary:
+	return _skin_clip_pairs(_skin_parts(skel, only_pairs), reach, only_pairs)
+
+
+## The hand's skin as `skin_clipping` looks at it: for each part the pairs ask for (a finger or "Palm"), [positions, normals, joints] (skeleton space). Reads the skeleton: main thread only.
+func _skin_parts(skel: Skeleton3D, only_pairs: Array = []) -> Dictionary:
+	var parts := _skin_parts_now(skel, only_pairs)
+	if OS.get_environment("CLIPCMP") != "" and _contact_native != null and OS.get_environment("NONATIVECLIP") == "": # (the labs: the same parts skinned in script, and how far the native ones are from them)
+		OS.set_environment("NONATIVECLIP", "1")
+		var script_parts := _skin_parts_now(skel, only_pairs)
+		OS.unset_environment("NONATIVECLIP")
+		for part in parts:
+			if part == "Palm" or not script_parts.has(part):
+				continue
+			var native_part: Array = parts[part]
+			var script_part: Array = script_parts[part]
+			if (native_part[0] as PackedVector3Array).size() != (script_part[0] as PackedVector3Array).size() or native_part[2] != script_part[2]:
+				_native_parts_off += 1000
+				continue
+			for i in (native_part[0] as PackedVector3Array).size():
+				_native_parts_off_worst = maxf(_native_parts_off_worst, ((native_part[0] as PackedVector3Array)[i] - (script_part[0] as PackedVector3Array)[i]).length())
+				_native_parts_normal_worst = maxf(_native_parts_normal_worst, ((native_part[1] as PackedVector3Array)[i] - (script_part[1] as PackedVector3Array)[i]).length())
+		_native_parts_calls += 1
+		if _native_parts_calls % 100 == 0:
+			print("CLIPCMP skinning native against script: ", _native_parts_calls, " calls, worst position difference ", _native_parts_off_worst * 1000.0, " mm, normal ", _native_parts_normal_worst, ", size/bone differences ", _native_parts_off)
+	return parts
+
+
+var _native_parts_calls := 0
+var _native_parts_off := 0
+var _native_parts_off_worst := 0.0
+var _native_parts_normal_worst := 0.0
+
+
+func _skin_parts_now(skel: Skeleton3D, only_pairs: Array = []) -> Dictionary:
 	_ensure_hand_skin(skel)
+	var needed := {} # (the parts the pairs ask for: skinning the others is wasted)
+	for pair in (only_pairs if not only_pairs.is_empty() else [["Thumb", "Index"], ["Thumb", "Middle"], ["Thumb", "Ring"], ["Thumb", "Palm"], ["Index", "Middle"], ["Middle", "Ring"], ["Ring", "Pinky"], ["Index", "Palm"], ["Middle", "Palm"], ["Ring", "Palm"], ["Pinky", "Palm"]]):
+		needed[pair[0]] = true
+		needed[pair[1]] = true
 	var parts := {}
+	var skinning_of := {} # bone -> its pose x its bind pose, as this call found it
+	var native_poses: Array = _contact_poses(skel) if _contact_native != null and _contact_native.has_method("skinned_normals") and OS.get_environment("NONATIVECLIP") == "" else [] # (the native class skins the fingers' positions, normals and bones itself)
 	for finger in ["Thumb", "Index", "Middle", "Ring", "Pinky"]:
+		if not needed.has(finger):
+			continue
+		if not native_poses.is_empty():
+			var finger_index: int = FINGER_INDEX[finger]
+			parts[finger] = [_contact_native.call("skinned", finger_index, native_poses), _contact_native.call("skinned_normals", finger_index, native_poses), _contact_native.call("bones", finger_index)]
+			continue
 		var positions := PackedVector3Array()
 		var normals := PackedVector3Array()
 		var joints := PackedInt32Array()
@@ -1202,10 +1277,9 @@ func skin_clipping(skel: Skeleton3D, reach: float = 0.012, only_pairs: Array = [
 			var normal := Vector3.ZERO
 			var weight_sum := 0.0
 			for influence in record[1]:
-				var pose := skel.get_bone_global_pose(influence[0] as int)
-				var bind: Transform3D = influence[1]
-				position += (pose * bind * (record[0] as Vector3)) * (influence[2] as float)
-				normal += (pose.basis * bind.basis * (record[4] as Vector3)) * (influence[2] as float)
+				var skinning := _bone_skinning(skel, influence, skinning_of) # (the bone's pose x its bind pose, worked out once for all the vertices)
+				position += (skinning * (record[0] as Vector3)) * (influence[2] as float)
+				normal += (skinning.basis * (record[4] as Vector3)) * (influence[2] as float)
 				weight_sum += influence[2] as float
 			if weight_sum < 0.5:
 				continue
@@ -1216,15 +1290,14 @@ func skin_clipping(skel: Skeleton3D, reach: float = 0.012, only_pairs: Array = [
 	var palm_positions := PackedVector3Array()
 	var palm_normals := PackedVector3Array()
 	var palm_joints := PackedInt32Array()
-	for record in _palm_skin:
+	for record in (_palm_skin if needed.has("Palm") else []):
 		var position := Vector3.ZERO
 		var normal := Vector3.ZERO
 		var weight_sum := 0.0
 		for influence in record[2]:
-			var pose := skel.get_bone_global_pose(influence[0] as int)
-			var bind: Transform3D = influence[1]
-			position += (pose * bind * (record[0] as Vector3)) * (influence[2] as float)
-			normal += (pose.basis * bind.basis * (record[1] as Vector3)) * (influence[2] as float)
+			var skinning := _bone_skinning(skel, influence, skinning_of)
+			position += (skinning * (record[0] as Vector3)) * (influence[2] as float)
+			normal += (skinning.basis * (record[1] as Vector3)) * (influence[2] as float)
 			weight_sum += influence[2] as float
 		if weight_sum < 0.5:
 			continue
@@ -1232,6 +1305,42 @@ func skin_clipping(skel: Skeleton3D, reach: float = 0.012, only_pairs: Array = [
 		palm_normals.append(normal.normalized())
 		palm_joints.append(-1)
 	parts["Palm"] = [palm_positions, palm_normals, palm_joints]
+	return parts
+
+
+## `skin_clipping`'s search over `parts` (from `_skin_parts`): `HandContactNative.clip_pairs` when the library is built (the same search in C++, a few hundred times faster), else the script below, which is the reference
+## (`hand_grab_lab --native-check` compares the two; `NONATIVECLIP=1` forces the script).
+func _skin_clip_pairs(parts: Dictionary, reach: float, only_pairs: Array = []) -> Dictionary:
+	if _contact_native != null and _contact_native.has_method("clip_pairs") and OS.get_environment("NONATIVECLIP") == "":
+		var native: Dictionary = _contact_native.call("clip_pairs", parts, (only_pairs if not only_pairs.is_empty() else SKIN_CLIP_PAIRS), reach, SKIN_CLIP_SIDEWAYS)
+		if OS.get_environment("CLIPCMP") != "": # (the labs: the script's answer too, and how far the two are apart)
+			var script_result := _skin_clip_pairs_script(parts, reach, only_pairs)
+			var worst := 0.0
+			var arrays_differ := 0
+			for key in script_result:
+				if script_result[key] is float:
+					worst = maxf(worst, absf((script_result[key] as float) - (native.get(key, -1.0) as float)))
+				elif script_result[key] is Array and (script_result[key] as Array) != (native.get(key, []) as Array):
+					arrays_differ += 1
+				elif script_result[key] is Vector3 and (script_result[key] as Vector3).distance_to(native.get(key, Vector3.INF) as Vector3) > 0.00001:
+					arrays_differ += 1
+			_native_cmp_calls += 1
+			_native_cmp_worst = maxf(_native_cmp_worst, worst)
+			_native_cmp_arrays += arrays_differ
+			if _native_cmp_calls % 50 == 0:
+				print("CLIPCMP native against script: ", _native_cmp_calls, " calls, worst difference ", _native_cmp_worst, " mm, bone/direction differences ", _native_cmp_arrays)
+		return native
+	return _skin_clip_pairs_script(parts, reach, only_pairs)
+
+
+var _native_cmp_calls := 0
+var _native_cmp_worst := 0.0
+var _native_cmp_arrays := 0
+
+
+## The script search `_skin_clip_pairs` falls back on, and the reference for the native one.
+func _skin_clip_pairs_script(parts: Dictionary, reach: float, only_pairs: Array = []) -> Dictionary:
+	var grids := {} # (each part's points by cell of `reach`: a point's neighbours within `reach` are in the 27 cells round its own)
 	var pairs := [["Thumb", "Index"], ["Thumb", "Middle"], ["Thumb", "Ring"], ["Thumb", "Palm"], ["Index", "Middle"], ["Middle", "Ring"], ["Ring", "Pinky"],
 		["Index", "Palm"], ["Middle", "Palm"], ["Ring", "Palm"], ["Pinky", "Palm"]]
 	if not only_pairs.is_empty():
@@ -1252,6 +1361,15 @@ func skin_clipping(skel: Skeleton3D, reach: float = 0.012, only_pairs: Array = [
 			var b_nrm: PackedVector3Array = b[1]
 			var b_joint: PackedInt32Array = b[2]
 			var a_nrm: PackedVector3Array = a[1]
+			if not grids.has(b_name):
+				var grid := {}
+				for j in b_pos.size():
+					var cell := Vector3i((b_pos[j] / reach).floor())
+					var members: PackedInt32Array = grid.get(cell, PackedInt32Array()) # (a packed array is a copy: appended to, then put back)
+					members.append(j)
+					grid[cell] = members
+				grids[b_name] = grid
+			var b_grid: Dictionary = grids[b_name]
 			var deepest := 0.0
 			var where := [-1, -1]
 			var out := Vector3.ZERO
@@ -1260,13 +1378,20 @@ func skin_clipping(skel: Skeleton3D, reach: float = 0.012, only_pairs: Array = [
 					continue
 				var nearest := reach_sq
 				var at := -1
-				for j in b_pos.size():
-					if b_joint[j] == 0 and b_name != "Thumb" and b_name != "Palm":
-						continue
-					var d := a_pos[i].distance_squared_to(b_pos[j])
-					if d < nearest:
-						nearest = d
-						at = j
+				var home := Vector3i((a_pos[i] / reach).floor())
+				for dx in range(-1, 2):
+					for dy in range(-1, 2):
+						for dz in range(-1, 2):
+							var near_cell: Variant = b_grid.get(home + Vector3i(dx, dy, dz))
+							if near_cell == null:
+								continue
+							for j in (near_cell as PackedInt32Array):
+								if b_joint[j] == 0 and b_name != "Thumb" and b_name != "Palm":
+									continue
+								var d := a_pos[i].distance_squared_to(b_pos[j])
+								if d < nearest or (d == nearest and at >= 0 and j < at):
+									nearest = d
+									at = j
 				if at < 0:
 					continue
 				if a_nrm[i].dot(b_nrm[at]) > -0.2: # (the two surfaces must face each other: side by side is not inside)
@@ -1304,6 +1429,8 @@ func _bone_gaps(skel: Skeleton3D, finger: String, center: Vector3, half_axis: Ve
 
 ## Every frame of the grip: the thumb's refinement (or, once that is over, its guard), for every item, whether the fingers close by a set closure or search for the surface.
 func _thumb_step(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> void:
+	if _refine_budget_on and Time.get_ticks_usec() > _deadline_us and Engine.get_physics_frames() % 2 != 0:
+		return # (the fingers took this frame's time: the thumb goes on the next frame, at least every other one)
 	_thumb_refining = false
 	if not _surface_real:
 		_thumb_item_for = &"" # (no real mesh now: whatever was found is for another item)
@@ -1773,6 +1900,14 @@ func _relax_hand(skel: Skeleton3D, side: StringName, amount: float, held_closure
 			skel.set_bone_pose_rotation(chain[joint], skel.get_bone_pose_rotation(chain[joint]).slerp(target, amount))
 
 
+## What the first grip would otherwise do in the middle of the game (about 350 ms): the metacarpals and the rebuilt body mesh, the hand's skin records and the native class. `PlayerItemHands` makes this
+## modifier a moment after the player spawns, so it happens at load.
+func _warm_up() -> void:
+	if OS.get_environment("NOMETA") == "":
+		_add_metacarpals()
+	_ensure_hand_skin(get_skeleton())
+
+
 ## The ring and little fingers' metacarpals, which the rig lacks: a bone for each between the hand bone and the finger's knuckle bone, from the wrist's end of the metacarpal (on the finger's side, level with the
 ## wrist), and the hand's skin on that side of the palm partly moved onto them (a vertex's share of the hand bone goes to the metacarpal under it: none at the wrist, all of it from half way to the knuckle, split
 ## between the ring and little fingers by where across the hand it lies). The palm's cup then turns these bones: the palm's little-finger side folds round a handle as a real one does. The skinned meshes under the
@@ -1917,6 +2052,14 @@ func _under_neighbour(skel: Skeleton3D, finger: String) -> bool:
 		return false
 	var clip := skin_clipping(skel, 0.012, [[finger, neighbour]])
 	return maxf(clip.get("%s>%s" % [finger, neighbour], 0.0) as float, clip.get("%s>%s" % [neighbour, finger], 0.0) as float) * 0.001 > SPREAD_PRESS
+
+
+## A bone's pose x the bind pose of an influence `[bone, bind pose, weight]`, kept in `cache` (bone -> transform) for the rest of the call: a skinned vertex is the sum of these over its bones.
+func _bone_skinning(skel: Skeleton3D, influence: Array, cache: Dictionary) -> Transform3D:
+	var bone: int = influence[0]
+	if not cache.has(bone):
+		cache[bone] = skel.get_bone_global_pose(bone) * (influence[1] as Transform3D)
+	return cache[bone]
 
 
 func _is_metacarpal(bone: int) -> bool:

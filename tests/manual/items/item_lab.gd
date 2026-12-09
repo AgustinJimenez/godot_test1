@@ -278,6 +278,8 @@ var _pick_due := 0
 
 
 func _process(delta: float) -> void:
+	if OS.get_environment("FPSLOG") != "" and Engine.get_process_frames() % 30 == 0:
+		print("FPS ", Engine.get_process_frames(), " ", Engine.get_frames_per_second(), " physics ", snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.1), " ms step ", _step)
 	if _side_camera != null and not _side_camera.current:
 		_side_camera.make_current()
 	if _hand_cam and player != null and player.skeleton != null:

@@ -17,6 +17,7 @@ signal finished
 
 enum Mode { IDLE, REACH, RETURN, WINDUP, SWING, FOLLOW, EAT, STRIKE, STOW, CLIP_THROW, CLIP_SWING, CLIP_EAT }
 
+const HAND_WARM_UP_DELAY := 2.0 ## s after the player spawns: the hand IK is made then (`_warm_up_hand`)
 const REACH_TIME := 0.5
 const GRAB_PAUSE := 0.1
 const RETURN_TIME := 0.45
@@ -107,6 +108,18 @@ var _approach_time := 0.0
 var _clip_name := &""
 var _feet: Dictionary = {} ## side -> the planted foot (world) while squatting
 var _carry_weight := 0.0 ## how much of the carry pose (the hand in front of the chest holding the item) is on while nothing else is going on
+
+
+func _ready() -> void:
+	_warm_up_hand.call_deferred()
+
+
+## The hand's IK is made a couple of seconds after the player spawns, not at the first grab: building it (the metacarpal bones, the hand's skin) takes a third of a second, which is a stutter when it happens
+## in play and nothing at load.
+func _warm_up_hand() -> void:
+	await get_tree().create_timer(HAND_WARM_UP_DELAY).timeout
+	if is_inside_tree() and not is_busy():
+		_ready_skeleton()
 
 
 func setup(p_player: Player) -> PlayerItemHands:

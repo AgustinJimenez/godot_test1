@@ -8,15 +8,17 @@
 using namespace godot;
 
 void HandContactNative::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("setup", "vertices", "finger_of", "joint_of", "influence_start", "influence_bone", "influence_bind", "influence_weight"), &HandContactNative::setup);
+	ClassDB::bind_method(D_METHOD("setup", "vertices", "finger_of", "joint_of", "influence_start", "influence_bone", "influence_bind", "influence_weight", "normals"), &HandContactNative::setup, DEFVAL(PackedVector3Array()));
+	ClassDB::bind_method(D_METHOD("skinned_normals", "finger", "poses"), &HandContactNative::skinned_normals);
 	ClassDB::bind_method(D_METHOD("skinned", "finger", "poses"), &HandContactNative::skinned);
 	ClassDB::bind_method(D_METHOD("bones", "finger"), &HandContactNative::bones);
 	ClassDB::bind_method(D_METHOD("nearest_per_bone", "finger", "distances"), &HandContactNative::nearest_per_bone);
 	ClassDB::bind_method(D_METHOD("vertex_count", "finger"), &HandContactNative::vertex_count);
+	ClassDB::bind_method(D_METHOD("clip_pairs", "parts", "pairs", "reach", "sideways"), &HandContactNative::clip_pairs);
 }
 
 void HandContactNative::setup(const PackedVector3Array &p_vertices, const PackedInt32Array &p_finger_of, const PackedInt32Array &p_joint_of, const PackedInt32Array &p_influence_start,
-		const PackedInt32Array &p_influence_bone, const PackedFloat32Array &p_influence_bind, const PackedFloat32Array &p_influence_weight) {
+		const PackedInt32Array &p_influence_bone, const PackedFloat32Array &p_influence_bind, const PackedFloat32Array &p_influence_weight, const PackedVector3Array &p_normals) {
 	for (int f = 0; f < FINGERS; f++) {
 		per_finger[f].clear();
 	}
@@ -45,6 +47,9 @@ void HandContactNative::setup(const PackedVector3Array &p_vertices, const Packed
 		}
 		Vertex vertex;
 		vertex.rest = p_vertices[v];
+		if (p_normals.size() == n) {
+			vertex.normal = p_normals[v];
+		}
 		vertex.bone_of_finger = std::min(std::max(p_joint_of[v], 0), 2);
 		vertex.first = p_influence_start[v];
 		vertex.count = p_influence_start[v + 1] - p_influence_start[v];
@@ -82,6 +87,31 @@ PackedVector3Array HandContactNative::skinned(int p_finger, const Array &p_poses
 	return out;
 }
 
+PackedVector3Array HandContactNative::skinned_normals(int p_finger, const Array &p_poses) const {
+	PackedVector3Array out;
+	ERR_FAIL_INDEX_V(p_finger, FINGERS, out);
+	const std::vector<Vertex> &vertices = per_finger[p_finger];
+	out.resize(vertices.size());
+	const int64_t pose_count = p_poses.size();
+	std::vector<Basis> poses(pose_count);
+	for (int64_t i = 0; i < pose_count; i++) {
+		poses[i] = ((Transform3D)p_poses[i]).basis;
+	}
+	for (size_t v = 0; v < vertices.size(); v++) {
+		const Vertex &vertex = vertices[v];
+		Vector3 sum;
+		for (int k = 0; k < vertex.count; k++) {
+			const Influence &in = influences[vertex.first + k];
+			if (in.bone < 0 || in.bone >= pose_count) {
+				continue;
+			}
+			sum += poses[in.bone].xform(in.bind.basis.xform(vertex.normal)) * in.weight;
+		}
+		out.set(v, sum.normalized());
+	}
+	return out;
+}
+
 PackedInt32Array HandContactNative::bones(int p_finger) const {
 	PackedInt32Array out;
 	ERR_FAIL_INDEX_V(p_finger, FINGERS, out);
@@ -113,4 +143,108 @@ PackedFloat32Array HandContactNative::nearest_per_bone(int p_finger, const Packe
 int HandContactNative::vertex_count(int p_finger) const {
 	ERR_FAIL_INDEX_V(p_finger, FINGERS, 0);
 	return (int)per_finger[p_finger].size();
+}
+
+
+Dictionary HandContactNative::clip_pairs(const Dictionary &p_parts, const Array &p_pairs, double p_reach, double p_sideways) const {
+	Dictionary result;
+	result["worst"] = 0.0;
+	result["worst_pair"] = "";
+	const double reach_sq = p_reach * p_reach;
+	const double sideways_sq = p_sideways * p_sideways;
+	for (int pair_index = 0; pair_index < p_pairs.size(); pair_index++) {
+		const Array pair = p_pairs[pair_index];
+		for (int flip = 0; flip < 2; flip++) {
+			const String a_name = pair[flip];
+			const String b_name = pair[1 - flip];
+			if (a_name == "Palm") {
+				continue; // (the palm is the surface the fingers are measured against)
+			}
+			if (!p_parts.has(a_name) || !p_parts.has(b_name)) {
+				continue;
+			}
+			const Array a = p_parts[a_name];
+			const Array b = p_parts[b_name];
+			const PackedVector3Array a_pos = a[0];
+			const PackedVector3Array a_nrm = a[1];
+			const PackedInt32Array a_joint = a[2];
+			const PackedVector3Array b_pos = b[0];
+			const PackedVector3Array b_nrm = b[1];
+			const PackedInt32Array b_joint = b[2];
+			const bool a_is_thumb = a_name == "Thumb";
+			const bool b_keeps_base = b_name == "Thumb" || b_name == "Palm";
+			double deepest = 0.0;
+			int where_a = -1;
+			int where_b = -1;
+			Vector3 out;
+			const int64_t a_count = a_pos.size();
+			const int64_t b_count = b_pos.size();
+			if (b_count == 0) {
+				result[a_name + String(">") + b_name] = 0.0;
+				Array none;
+				none.push_back(-1);
+				none.push_back(-1);
+				result[a_name + String(">") + b_name + String("@")] = none;
+				result[a_name + String(">") + b_name + String("^")] = Vector3();
+				continue;
+			}
+			Vector3 b_low = b_pos[0]; // (b's bounds, `reach` wider: a point outside them has no neighbour within `reach`)
+			Vector3 b_high = b_pos[0];
+			for (int64_t j = 1; j < b_count; j++) {
+				b_low = b_low.min(b_pos[j]);
+				b_high = b_high.max(b_pos[j]);
+			}
+			b_low -= Vector3(p_reach, p_reach, p_reach);
+			b_high += Vector3(p_reach, p_reach, p_reach);
+			for (int64_t i = 0; i < a_count; i++) {
+				if (a_joint[i] < 1 && !a_is_thumb) {
+					continue; // (a finger's base bone lies in the hand and against its neighbours by itself)
+				}
+				double nearest = reach_sq;
+				int64_t at = -1;
+				const Vector3 point = a_pos[i];
+				if (point.x < b_low.x || point.y < b_low.y || point.z < b_low.z || point.x > b_high.x || point.y > b_high.y || point.z > b_high.z) {
+					continue;
+				}
+				for (int64_t j = 0; j < b_count; j++) {
+					if (b_joint[j] == 0 && !b_keeps_base) {
+						continue;
+					}
+					const double d = (double)point.distance_squared_to(b_pos[j]);
+					if (d < nearest) {
+						nearest = d;
+						at = j;
+					}
+				}
+				if (at < 0) {
+					continue;
+				}
+				if (a_nrm[i].dot(b_nrm[at]) > -0.2) { // (the two surfaces must face each other: side by side is not inside)
+					continue;
+				}
+				const double height = (double)(point - b_pos[at]).dot(b_nrm[at]);
+				if (height < 0.0 && nearest - height * height > sideways_sq) {
+					continue; // (off to the side of that vertex rather than under it)
+				}
+				if (height < 0.0 && -height > deepest) {
+					deepest = -height;
+					where_a = a_joint[i];
+					where_b = b_joint[at];
+					out = b_nrm[at]; // (the way out of b for a's skin)
+				}
+			}
+			const String key = a_name + String(">") + b_name;
+			result[key] = deepest * 1000.0;
+			Array where;
+			where.push_back(where_a);
+			where.push_back(where_b);
+			result[key + String("@")] = where;
+			result[key + String("^")] = out;
+			if (deepest * 1000.0 > (double)result["worst"]) {
+				result["worst"] = deepest * 1000.0;
+				result["worst_pair"] = key;
+			}
+		}
+	}
+	return result;
 }
