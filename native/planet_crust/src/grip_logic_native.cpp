@@ -1,0 +1,306 @@
+#include "grip_logic_native.h"
+
+#include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/packed_float64_array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+using namespace godot;
+
+namespace {
+
+const double kInf = std::numeric_limits<double>::infinity();
+
+double number(const Dictionary &d, const char *key) {
+	return (double)d[String(key)];
+}
+
+// Godot's is_equal_approx for floats
+bool equal_approx(double a, double b) {
+	if (a == b) {
+		return true;
+	}
+	double tolerance = 0.00001 * std::abs(a);
+	if (tolerance < 0.00001) {
+		tolerance = 0.00001;
+	}
+	return std::abs(a - b) < tolerance;
+}
+
+void read3(const Dictionary &d, const char *key, double *out) {
+	const PackedFloat64Array a = d[String(key)];
+	for (int i = 0; i < 3; i++) {
+		out[i] = a[i];
+	}
+}
+
+void read3_bool(const Dictionary &d, const char *key, bool *out) {
+	const PackedInt32Array a = d[String(key)];
+	for (int i = 0; i < 3; i++) {
+		out[i] = a[i] != 0;
+	}
+}
+
+PackedFloat64Array write3(const double *v) {
+	PackedFloat64Array a;
+	a.push_back(v[0]);
+	a.push_back(v[1]);
+	a.push_back(v[2]);
+	return a;
+}
+
+PackedInt32Array write3_bool(const bool *v) {
+	PackedInt32Array a;
+	a.push_back(v[0] ? 1 : 0);
+	a.push_back(v[1] ? 1 : 0);
+	a.push_back(v[2] ? 1 : 0);
+	return a;
+}
+
+} // namespace
+
+void GripLogicNative::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("refine_joints", "input"), &GripLogicNative::refine_joints);
+	ClassDB::bind_method(D_METHOD("shaft_search_step", "input"), &GripLogicNative::shaft_search_step);
+}
+
+Dictionary GripLogicNative::refine_joints(const Dictionary &p_input) const {
+	const Dictionary c = p_input["consts"];
+	const double press_max = number(c, "REFINE_PRESS_MAX");
+	const double press_min = number(c, "REFINE_PRESS_MIN");
+	const double fist_clip_end = number(c, "FIST_CLIP_END");
+	const double extra_max = number(c, "JOINT_EXTRA_MAX");
+	const double extra_max_end = number(c, "JOINT_EXTRA_MAX_END");
+	const int refine_frames = (int)number(c, "JOINT_REFINE_FRAMES");
+	const double unblock_gap = number(c, "JOINT_UNBLOCK_GAP");
+	const int max_reopens = (int)number(c, "JOINT_REOPENS");
+	const double limit_room = number(c, "JOINT_LIMIT_ROOM");
+	const double cup_from_knuckle = number(c, "CUP_FROM_KNUCKLE") * 3.14159265358979323846 / 180.0;
+	double max_flexion[3];
+	read3(c, "MAX_FLEXION", max_flexion);
+
+	double near[3], in_palm[3], extra[3], bends[3], flexion[3];
+	bool blocked[3];
+	read3(p_input, "near", near);
+	read3(p_input, "in_palm", in_palm);
+	read3(p_input, "extra", extra);
+	read3(p_input, "bends", bends);
+	read3(p_input, "flexion", flexion);
+	read3_bool(p_input, "blocked", blocked);
+	int spent = (int)number(p_input, "spent");
+	int last_closed = (int)number(p_input, "last_closed");
+	double cup = number(p_input, "cup");
+	const double cup_max = number(p_input, "cup_max");
+	const bool has_cup_kind = cup_max >= 0.0;
+	const bool no_cup = (bool)p_input["no_cup"];
+	bool cup_blocked = (bool)p_input["cup_blocked"];
+	bool cup_last = (bool)p_input["cup_last"];
+	int reopens = (int)number(p_input, "reopens");
+	const bool under_neighbour = (bool)p_input["under_neighbour"];
+	const bool is_middle = (bool)p_input["is_middle"];
+
+	bool set_cup = false, set_cup_blocked = false, set_cup_last = false, set_last_closed = false, set_reopens = false;
+
+	for (int k = 1; k < 3; k++) { // (the palm is in the way too)
+		const double depth = in_palm[k];
+		if (depth > 0.0 && near[k] != kInf) {
+			near[k] = std::min(near[k], -depth - (press_max - fist_clip_end));
+		}
+	}
+	const double step = number(c, "JOINT_EXTRA_STEP") * (1.0 - std::min((double)spent / (double)refine_frames, 1.0)) + 0.002;
+	const double big_step = std::max(step, 0.01);
+	bool changed = false;
+	if (cup > 0.0 && under_neighbour) {
+		cup = std::max(cup - 0.05, 0.0);
+		cup_blocked = true;
+		set_cup = set_cup_blocked = true;
+		changed = true;
+	}
+	for (int k = 0; k < 3; k++) {
+		if (near[k] != kInf && near[k] < -press_max) {
+			if (k == 0 && cup_last && cup > 0.0) {
+				cup = std::max(cup - big_step, 0.0);
+				cup_blocked = true;
+				set_cup = set_cup_blocked = true;
+				changed = true;
+				continue;
+			}
+			int culprit = k;
+			if (last_closed >= 0 && last_closed < k && near[last_closed] != kInf && near[last_closed] > -press_min) {
+				int giver = -1;
+				for (int j = k; j > last_closed; j--) {
+					const double bend_after = bends[j] - flexion[j] * big_step;
+					const double coupling = j == 2 ? number(c, "JOINT_COUPLING_END") : (is_middle ? number(c, "JOINT_COUPLING_MIDDLE_FINGER") : number(c, "JOINT_COUPLING"));
+					if (extra[j] > -extra_max && bend_after >= coupling * bends[j - 1]) {
+						giver = j;
+						break;
+					}
+				}
+				if (giver >= 0) {
+					extra[giver] = std::max(extra[giver] - big_step, -extra_max);
+					changed = true;
+					continue;
+				}
+			}
+			if (last_closed >= 0 && last_closed <= k && extra[last_closed] > -extra_max) {
+				culprit = last_closed;
+			} else {
+				for (int j = 0; j < k + 1; j++) {
+					if (extra[j] > extra[culprit]) {
+						culprit = j;
+					}
+				}
+			}
+			const double opened = std::max(extra[culprit] - big_step, -extra_max);
+			blocked[culprit] = true;
+			if (!equal_approx(opened, extra[culprit])) {
+				extra[culprit] = opened;
+				changed = true;
+			}
+		}
+	}
+	bool all_clear = true;
+	for (int k = 0; k < 3; k++) {
+		if (near[k] == kInf || near[k] <= unblock_gap) {
+			all_clear = false;
+		}
+	}
+	if (all_clear && !changed && reopens < max_reopens && (spent >= refine_frames || (blocked[0] && blocked[1] && blocked[2]))) {
+		blocked[0] = blocked[1] = blocked[2] = false;
+		cup_blocked = false;
+		set_cup_blocked = true;
+		spent = std::min(spent, refine_frames - 60);
+		reopens++;
+		set_reopens = true;
+	} else if (!changed && near[0] != kInf && near[0] > unblock_gap && blocked[0] && reopens < max_reopens && spent >= refine_frames) {
+		blocked[0] = false;
+		spent = refine_frames - 60;
+		reopens++;
+		set_reopens = true;
+	}
+	if (!changed && spent < refine_frames) {
+		for (int k = 0; k < 3; k++) {
+			const double bend_after = bends[k] + flexion[k] * step;
+			const bool cup_now = k == 0 && has_cup_kind && !no_cup && bend_after > cup_from_knuckle;
+			if (near[k] != kInf && near[k] > -press_min && extra[k] < (k == 2 ? extra_max_end : extra_max) && !blocked[k] && bend_after <= max_flexion[k] - limit_room && !(cup_now && cup < cup_max && !cup_blocked)) {
+				extra[k] += step;
+				last_closed = k;
+				set_last_closed = true;
+				cup_last = false;
+				set_cup_last = true;
+				changed = true;
+				spent++;
+				break;
+			}
+			if (k == 0 && near[0] != kInf && near[0] > -press_min && has_cup_kind && !no_cup && cup < cup_max && !cup_blocked) {
+				cup = std::min(cup + step, cup_max);
+				set_cup = true;
+				cup_last = true;
+				set_cup_last = true;
+				last_closed = 0;
+				set_last_closed = true;
+				changed = true;
+				spent++;
+				break;
+			}
+		}
+		if (!changed) {
+			spent = refine_frames;
+		}
+	}
+	Dictionary out;
+	out["near"] = write3(near);
+	out["extra"] = write3(extra);
+	out["blocked"] = write3_bool(blocked);
+	out["spent"] = spent;
+	out["last_closed"] = last_closed;
+	out["cup"] = cup;
+	out["cup_blocked"] = cup_blocked;
+	out["cup_last"] = cup_last;
+	out["reopens"] = reopens;
+	out["changed"] = changed;
+	out["has_cup"] = set_cup;
+	out["has_cup_blocked"] = set_cup_blocked;
+	out["has_cup_last"] = set_cup_last;
+	out["has_last_closed"] = set_last_closed;
+	out["has_reopens"] = set_reopens;
+	return out;
+}
+
+Dictionary GripLogicNative::shaft_search_step(const Dictionary &p_input) const {
+	const Dictionary c = p_input["consts"];
+	const double press_max = number(c, "REFINE_PRESS_MAX");
+	const double spread_press = number(c, "SPREAD_PRESS");
+	const double clip_thumb = number(c, "FIST_CLIP_THUMB");
+	const double thin_min = number(c, "SHAFT_THIN_MIN");
+	const double thin_max = number(c, "SHAFT_THIN_MAX");
+	const double thin_step = number(c, "SHAFT_THIN_STEP");
+	const double resolution = number(c, "SHAFT_THIN_RESOLUTION");
+	const double touch = number(c, "SHAFT_TOUCH");
+	const double base_step = number(c, "SHAFT_BASE_STEP");
+	const int refine_frames = (int)number(c, "THUMB_REFINE_FRAMES");
+	double near[3], in_index[3], thumb_palm[3], thin[3], ok[3], hi[3];
+	bool settled[3];
+	read3(p_input, "near", near);
+	read3(p_input, "in_index", in_index);
+	read3(p_input, "thumb_palm", thumb_palm);
+	read3(p_input, "thin", thin);
+	read3(p_input, "ok", ok);
+	read3(p_input, "hi", hi);
+	read3_bool(p_input, "settled", settled);
+	int spent = (int)number(p_input, "thumb_spent");
+	int state = 0;
+	if (thumb_palm[1] * 0.001 > clip_thumb && thin[0] > -thin_min) {
+		thin[0] = std::max(thin[0] - base_step, -thin_min);
+		for (int later = 1; later < 3; later++) {
+			ok[later] = -thin_min;
+			hi[later] = thin_max + 0.001;
+			settled[later] = false;
+		}
+		state = 1;
+	} else {
+		for (int k = 1; k < 3; k++) {
+			if (near[k] == kInf || settled[k]) {
+				continue;
+			}
+			if (near[k] < -press_max || in_index[k] > spread_press || thumb_palm[k] * 0.001 > clip_thumb) {
+				hi[k] = std::min(hi[k], thin[k]);
+			} else if (near[k] > touch) {
+				ok[k] = std::max(ok[k], thin[k]);
+			} else {
+				settled[k] = true;
+				continue;
+			}
+			if (hi[k] - ok[k] < resolution || spent >= refine_frames) {
+				thin[k] = ok[k];
+				settled[k] = true;
+			} else if (hi[k] > thin_max) {
+				thin[k] = std::min(thin[k] + thin_step, thin_max);
+				if (thin[k] >= thin_max) {
+					ok[k] = thin_max;
+					settled[k] = true;
+				}
+			} else {
+				thin[k] = (ok[k] + hi[k]) * 0.5;
+			}
+			spent++;
+			for (int later = k + 1; later < 3; later++) {
+				ok[later] = -thin_min;
+				hi[later] = thin_max + 0.001;
+				settled[later] = false;
+			}
+			state = 1;
+			break;
+		}
+	}
+	Dictionary out;
+	out["state"] = state;
+	out["thin"] = write3(thin);
+	out["ok"] = write3(ok);
+	out["hi"] = write3(hi);
+	out["settled"] = write3_bool(settled);
+	out["thumb_spent"] = spent;
+	return out;
+}

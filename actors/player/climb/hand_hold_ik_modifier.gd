@@ -871,6 +871,9 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 			_joint_stage["Index"] = mini(_joint_stage.get("Index", 0) as int, JOINT_REFINE_FRAMES - 60)
 	var palm := palm_clipping(skel, [finger]) # (the palm is in the way too: a fingertip that wraps round a handle meets it, and stops there as on the item)
 	var in_palm: Array = palm.get(finger + "_bones", [0.0, 0.0, 0.0])
+	var native_step := _refine_joints_native(skel, finger, near, in_palm)
+	if not native_step.is_empty() and OS.get_environment("LOGICCMP") == "":
+		return _refine_joints_apply(skel, finger, native_step)
 	for k in range(1, 3):
 		var depth: float = (in_palm[k] as float) * 0.001
 		if depth > 0.0 and near[k] != INF:
@@ -954,7 +957,105 @@ func _refine_joints(skel: Skeleton3D, finger: String, center: Vector3, half_axis
 	_joint_blocked[finger] = blocked
 	_joint_stage[finger] = spent
 	debug_bends[finger] = [rad_to_deg(_joint_bend(skel, finger, 0)), rad_to_deg(_joint_bend(skel, finger, 1)), rad_to_deg(_joint_bend(skel, finger, 2))]
+	if not native_step.is_empty(): # (the labs, LOGICCMP: the native step was worked out from the same state before the script's, and must have come to the same)
+		_compare_logic(finger, native_step, extra, blocked, spent, changed)
 	return changed
+
+
+var _logic_native: RefCounted
+var _logic_consts: Dictionary = {}
+var _logic_cmp_calls := 0
+var _logic_cmp_off := 0
+
+
+## The constants the native decision logic reads, from the same constants the script uses.
+func _logic_constants() -> Dictionary:
+	if _logic_consts.is_empty():
+		_logic_consts = {"REFINE_PRESS_MAX": REFINE_PRESS_MAX, "REFINE_PRESS_MIN": REFINE_PRESS_MIN, "FIST_CLIP_END": FIST_CLIP_END, "FIST_CLIP_THUMB": FIST_CLIP_THUMB, "JOINT_EXTRA_STEP": JOINT_EXTRA_STEP,
+			"JOINT_REFINE_FRAMES": JOINT_REFINE_FRAMES, "JOINT_EXTRA_MAX": JOINT_EXTRA_MAX, "JOINT_EXTRA_MAX_END": JOINT_EXTRA_MAX_END, "JOINT_COUPLING": JOINT_COUPLING,
+			"JOINT_COUPLING_MIDDLE_FINGER": JOINT_COUPLING_MIDDLE_FINGER, "JOINT_COUPLING_END": JOINT_COUPLING_END, "JOINT_UNBLOCK_GAP": JOINT_UNBLOCK_GAP, "JOINT_REOPENS": JOINT_REOPENS,
+			"JOINT_LIMIT_ROOM": JOINT_LIMIT_ROOM, "CUP_FROM_KNUCKLE": CUP_FROM_KNUCKLE, "MAX_FLEXION": PackedFloat64Array(MAX_FLEXION), "SPREAD_PRESS": SPREAD_PRESS,
+			"SHAFT_BASE_STEP": SHAFT_BASE_STEP, "SHAFT_THIN_MIN": SHAFT_THIN_MIN, "SHAFT_THIN_MAX": SHAFT_THIN_MAX, "SHAFT_THIN_STEP": SHAFT_THIN_STEP,
+			"SHAFT_THIN_RESOLUTION": SHAFT_THIN_RESOLUTION, "SHAFT_TOUCH": SHAFT_TOUCH, "THUMB_REFINE_FRAMES": THUMB_REFINE_FRAMES}
+	return _logic_consts
+
+
+func _logic_available() -> bool:
+	if _logic_native == null and ClassDB.class_exists(&"GripLogicNative") and OS.get_environment("NONATIVELOGIC") == "":
+		_logic_native = ClassDB.instantiate(&"GripLogicNative")
+	return _logic_native != null
+
+
+## One step of a finger's joints worked out in C++ (`GripLogicNative.refine_joints`) from the state the script keeps. Empty: not available (the script's own version runs). Changes nothing.
+func _refine_joints_native(skel: Skeleton3D, finger: String, near: Array[float], in_palm: Array) -> Dictionary:
+	if not _logic_available():
+		return {}
+	var cup_now: float = _cup.get(finger, 0.0)
+	var input := {
+		"consts": _logic_constants(),
+		"near": PackedFloat64Array(near),
+		"in_palm": PackedFloat64Array([(in_palm[0] as float) * 0.001, (in_palm[1] as float) * 0.001, (in_palm[2] as float) * 0.001]),
+		"spent": _joint_stage.get(finger, 0),
+		"extra": PackedFloat64Array(_joint_extra.get(finger, [0.0, 0.0, 0.0])),
+		"blocked": PackedInt32Array([1 if bool(_joint_blocked.get(finger, [false, false, false])[0]) else 0, 1 if bool(_joint_blocked.get(finger, [false, false, false])[1]) else 0, 1 if bool(_joint_blocked.get(finger, [false, false, false])[2]) else 0]),
+		"last_closed": _joint_last_closed.get(finger, -1),
+		"cup": cup_now,
+		"cup_max": PALM_CUP[finger] if PALM_CUP.has(finger) else -1.0,
+		"no_cup": _no_cup,
+		"cup_blocked": _cup_blocked.get(finger, false),
+		"cup_last": _cup_last.get(finger, false),
+		"reopens": _joint_reopens.get(finger, 0),
+		"under_neighbour": cup_now > 0.0 and _under_neighbour(skel, finger),
+		"bends": PackedFloat64Array([_joint_bend(skel, finger, 0), _joint_bend(skel, finger, 1), _joint_bend(skel, finger, 2)]),
+		"flexion": PackedFloat64Array(FIST_FLEXION[finger] as Array),
+		"is_middle": finger == "Middle",
+	}
+	return _logic_native.call("refine_joints", input)
+
+
+## Puts a native step's answer where the script keeps its state, as the script's own version does, and returns whether it changed anything.
+func _refine_joints_apply(skel: Skeleton3D, finger: String, step: Dictionary) -> bool:
+	var extra := Array(step["extra"] as PackedFloat64Array)
+	var blocked: Array = []
+	for flag in step["blocked"] as PackedInt32Array:
+		blocked.append(flag != 0)
+	var spent: int = step["spent"]
+	var changed: bool = step["changed"]
+	if step["has_cup"]:
+		_cup[finger] = step["cup"]
+	if step["has_cup_blocked"]:
+		_cup_blocked[finger] = step["cup_blocked"]
+	if step["has_cup_last"]:
+		_cup_last[finger] = step["cup_last"]
+	if step["has_last_closed"]:
+		_joint_last_closed[finger] = step["last_closed"]
+	if step["has_reopens"]:
+		_joint_reopens[finger] = step["reopens"]
+	if OS.get_environment("JOINTTRACE") == finger and changed:
+		print("JT %d near=%s extra=%s blocked=%s cup=%s last=%d spent=%d" % [Engine.get_physics_frames(), str((Array(step["near"] as PackedFloat64Array)).map(func(v): return snappedf((v as float) * 1000.0, 0.1) if v != INF else 99.0)), str(extra.map(func(v): return snappedf(v as float, 0.01))), str(blocked), str(_cup.get(finger, 0.0)), _joint_last_closed.get(finger, -1), spent])
+	_joint_extra[finger] = extra
+	_joint_blocked[finger] = blocked
+	_joint_stage[finger] = spent
+	debug_bends[finger] = [rad_to_deg(_joint_bend(skel, finger, 0)), rad_to_deg(_joint_bend(skel, finger, 1)), rad_to_deg(_joint_bend(skel, finger, 2))]
+	return changed
+
+
+func _compare_logic(finger: String, step: Dictionary, extra: Array, blocked: Array, spent: int, changed: bool) -> void:
+	var off := 0
+	var native_extra: PackedFloat64Array = step["extra"]
+	for k in 3:
+		if absf(native_extra[k] - (extra[k] as float)) > 0.0000001:
+			off += 1
+		if ((step["blocked"] as PackedInt32Array)[k] != 0) != (blocked[k] as bool):
+			off += 1
+	if (step["spent"] as int) != spent or (step["changed"] as bool) != changed:
+		off += 1
+	_logic_cmp_calls += 1
+	_logic_cmp_off += off
+	if off > 0:
+		print("LOGICCMP ", finger, " differs: native extra ", native_extra, " script ", extra, " spent ", step["spent"], "/", spent, " changed ", step["changed"], "/", changed)
+	if _logic_cmp_calls % 200 == 0:
+		print("LOGICCMP joints native against script: ", _logic_cmp_calls, " steps, differences ", _logic_cmp_off)
 
 
 const FINGER_INDEX := {"Index": 0, "Middle": 1, "Ring": 2, "Pinky": 3, "Thumb": 4}
@@ -1670,6 +1771,41 @@ func _shaft_search_step(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -
 			var bone: int = where[0] if key.begins_with("Thumb") else where[1]
 			if bone >= 0:
 				in_index[bone] = maxf(in_index[bone], (index_clip.get(key, 0.0) as float) * 0.001)
+	if _logic_available(): # (the decision in C++, from the same state)
+		var input := {"consts": _logic_constants(), "near": PackedFloat64Array(near), "in_index": PackedFloat64Array(in_index), "thumb_palm": PackedFloat64Array([thumb_palm[0] as float, thumb_palm[1] as float, thumb_palm[2] as float]),
+			"thin": PackedFloat64Array(_shaft_thin), "ok": PackedFloat64Array(_shaft_ok), "hi": PackedFloat64Array(_shaft_hi),
+			"settled": PackedInt32Array([1 if _shaft_settled[0] else 0, 1 if _shaft_settled[1] else 0, 1 if _shaft_settled[2] else 0]), "thumb_spent": _thumb_spent}
+		var answer: Dictionary = _logic_native.call("shaft_search_step", input)
+		if OS.get_environment("LOGICCMP") == "":
+			_apply_shaft_answer(answer)
+			return answer["state"]
+		var script_state := _shaft_search_decide(near, in_index, thumb_palm) # (the labs: the script's own, from the same state, and the two compared)
+		var shaft_off := int(script_state != (answer["state"] as int)) + int(_thumb_spent != (answer["thumb_spent"] as int))
+		for k in 3:
+			shaft_off += int(absf(_shaft_thin[k] - (answer["thin"] as PackedFloat64Array)[k]) > 0.0000001) + int(absf(_shaft_ok[k] - (answer["ok"] as PackedFloat64Array)[k]) > 0.0000001) + int(absf(_shaft_hi[k] - (answer["hi"] as PackedFloat64Array)[k]) > 0.0000001) + int(_shaft_settled[k] != ((answer["settled"] as PackedInt32Array)[k] != 0))
+		_logic_cmp_calls += 1
+		_logic_cmp_off += shaft_off
+		if shaft_off > 0:
+			print("LOGICCMP shaft step differs: ", shaft_off)
+		return script_state
+	return _shaft_search_decide(near, in_index, thumb_palm)
+
+
+func _apply_shaft_answer(answer: Dictionary) -> void:
+	var thin := answer["thin"] as PackedFloat64Array
+	var ok := answer["ok"] as PackedFloat64Array
+	var hi := answer["hi"] as PackedFloat64Array
+	var settled := answer["settled"] as PackedInt32Array
+	for k in 3:
+		_shaft_thin[k] = thin[k]
+		_shaft_ok[k] = ok[k]
+		_shaft_hi[k] = hi[k]
+		_shaft_settled[k] = settled[k] != 0
+	_thumb_spent = answer["thumb_spent"]
+
+
+## The decision of `_shaft_search_step` in script, from the gaps found: 0 when every bone is settled, 1 when a bone's distance from the shaft was changed.
+func _shaft_search_decide(near: Array[float], in_index: Array[float], thumb_palm: Array) -> int:
 	if (thumb_palm[1] as float) * 0.001 > FIST_CLIP_THUMB and _shaft_thin[0] > -SHAFT_THIN_MIN: # (the first bone in the palm: the base bone, the wrap's first turn, lies wider round the shaft; the outer bones are searched again from there)
 		_shaft_thin[0] = maxf(_shaft_thin[0] - SHAFT_BASE_STEP, -SHAFT_THIN_MIN)
 		for later in [1, 2]:
