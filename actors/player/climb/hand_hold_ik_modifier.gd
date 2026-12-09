@@ -57,6 +57,7 @@ const SHAFT_TOUCH := 0.0005 ## m: a thumb bone this near a shaft lies on it (rou
 const THUMB_ROUND_CLEAR := 0.012 ## m: how far out the thumb stays (beyond where it goes) while it is still on its way round a shaft, over the fingers there
 const THUMB_SEARCH_FROM := 0.85 ## the grip from which the thumb is searched onto the item (round a shaft the search takes one frame: early, it is never seen through the index)
 const SHAFT_BASE_STEP := 0.002 ## m: how much wider the thumb's base bone lies round a shaft each time its first bone is found in the palm
+const SHAFT_FRAME_BUDGET_US := 8000 ## the most the thumb search takes of one frame; what is left waits for the next frame (windowed runs)
 const SHAFT_STEPS_PER_FRAME := 24 ## search steps round a shaft within one frame (the thumb is laid again after each)
 const SHAFT_THIN_RESOLUTION := 0.0006 ## m: the finest the halving goes
 const SHAFT_THIN_MAX := 0.012 ## m: the most a thumb bone lies nearer to a shaft than `THUMB_SHAFT_THICKNESS`
@@ -1794,7 +1795,10 @@ func _thumb_open_sunk(near: Array[float], speed: float) -> bool:
 func _refine_thumb(skel: Skeleton3D, center: Vector3, half_axis: Vector3) -> bool:
 	var near := _bone_gaps(skel, "Thumb", center, half_axis)
 	if _thumb_on_shaft: # (round a shaft each bone's distance from it is found by halving: nearer while its skin has not met the shaft, farther when it is in; a bone is settled before the next one is looked at, as the next one hangs on it)
+		var search_start := Time.get_ticks_usec()
 		for step_index in SHAFT_STEPS_PER_FRAME: # (the search runs within the frame, the thumb laid round the shaft again after each step: it is settled before it is drawn, never seen through the index)
+			if step_index > 0 and _refine_budget_on and Time.get_ticks_usec() - search_start > SHAFT_FRAME_BUDGET_US: # (a long search is shared out over a few frames rather than one long one; headless runs are not limited)
+				break
 			var state := _shaft_search_step(skel, center, half_axis)
 			if state == 0:
 				_thumb_refining = false
