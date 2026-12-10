@@ -6,6 +6,9 @@ extends SkeletonModifier3D
 ## Every finger joint is one finger-radius off the surface it lies on (the skin touches it: no gap, no clipping). `amount` (0..1) fades it in and out; `plane_y` is the top's height (world),
 ## `normal` the horizontal direction out of the wall (toward the player), `lip` a point on the lip (the wall's face plane goes through it).
 
+const TOE_TIP_CLEARANCE := 0.012 ## m the toe tip's bone is kept off the wall's face (the skin is about that round it)
+const TOE_BASE_CLEARANCE := 0.02
+const PITCH_UP_RATE := 0.35 ## rad a pass the foot may pitch up (and half that back down)
 const FINGERS := ["Index", "Middle", "Ring", "Pinky", "Thumb"]
 const SKIN_GAP := 0.001 ## m kept between the skin and the surface (a touch, not a push)
 const MAX_TURN := 0.6 ## rad a hand may turn between two passes (the arm's elbow can flip when a hand is dragged: the hand does not follow in one frame)
@@ -25,6 +28,8 @@ var _last_hand_frame := {}
 var _last_hand := {} ## side -> the hand's basis (skeleton space) this modifier left last pass
 var debug_gap := {} ## "side/finger" -> the lowest skin-to-surface distance of that finger after the pass (m; negative: inside the ledge)
 var debug_pose := {} ## "side/finger" -> the chain's joints [world position] after the pass
+var debug_toe := {} ## side -> [pitch applied (rad), the toe tip's distance to the wall face after (m)]
+var _foot_pitch := {} ## side -> the pitch applied last pass (rad)
 var debug_palm := {} ## side -> the palm's distance to the wall's face (hooked) (m)
 
 
@@ -41,6 +46,7 @@ func _process_modification_with_delta(_delta: float) -> void:
 	for side in sides:
 		if hold._bones.has(side):
 			_hand(skel, side)
+		_foot(skel, side)
 
 
 ## Modifiers added later (the item hand IK, which relaxes the fingers) would run after this one and undo the fingers: this one moves itself to the end of the list.
@@ -159,3 +165,55 @@ func _lowest(skel: Skeleton3D, chain: Array[int], n: Vector3, plane: float, radi
 			continue # (a joint in front of the wall's face is below the lip, in the air: only what is over the top is held to its surface)
 		lowest = minf(lowest, at.dot(n) - radius - plane)
 	return lowest
+
+
+## The foot pitched up about the ankle (toes toward the sky) by the least that keeps the toe bones off the wall's face: with the toes pointing at the wall a flat foot has its tip a few centimetres in it.
+func _foot(skel: Skeleton3D, side: StringName) -> void:
+	var prefix := "Right" if side == &"right" else "Left"
+	var foot := skel.find_bone(player_body.resolve_bone_name(StringName(prefix + "Foot")))
+	var toe := skel.find_bone(player_body.resolve_bone_name(StringName(prefix + "ToeBase")))
+	if foot < 0 or toe < 0:
+		return
+	var to_skeleton := skel.global_transform.basis.inverse()
+	var from_skeleton := skel.global_transform.affine_inverse()
+	var up := (to_skeleton * Vector3.UP).normalized()
+	var toward := (to_skeleton * normal).normalized()
+	var face := (from_skeleton * lip).dot(toward)
+	var top := (from_skeleton * Vector3(0.0, plane_y, 0.0)).dot(up)
+	var pose := skel.get_bone_global_pose(foot)
+	var ankle := pose.origin
+	var toe_at := skel.get_bone_global_pose(toe).origin
+	var tip_bone := skel.find_bone(player_body.resolve_bone_name(StringName(prefix + "Toe_End")))
+	var tip_at := skel.get_bone_global_pose(tip_bone).origin if tip_bone >= 0 else toe_at + (toe_at - ankle) * 0.4
+	var wanted := 0.0
+	if ankle.dot(up) < top - 0.02: # (a foot above the lip is on the top, not against the face)
+		var axis := toward.cross(up).normalized()
+		var best := INF # (the smallest turn, either way about the axis, that keeps the toes off the wall)
+		var chosen := 0.0
+		for sign in [1.0, -1.0]:
+			var angle := 0.0
+			while angle <= 1.5:
+				var turned_tip := ankle + _rotated(tip_at - ankle, axis, angle * sign)
+				var turned_toe := ankle + _rotated(toe_at - ankle, axis, angle * sign)
+				if turned_tip.dot(toward) - face >= TOE_TIP_CLEARANCE and turned_toe.dot(toward) - face >= TOE_BASE_CLEARANCE:
+					break
+				angle += 0.04
+			if angle <= 1.5 and angle < best:
+				best = angle
+				chosen = angle * sign
+		wanted = chosen
+		var before: float = _foot_pitch.get(side, 0.0)
+		var step := PITCH_UP_RATE if absf(wanted) > absf(before) else PITCH_UP_RATE * 0.5
+		wanted = move_toward(before, wanted * amount, step)
+		if absf(wanted) > 0.001:
+			pose.basis = Basis(axis, wanted) * pose.basis
+			skel.set_bone_global_pose(foot, pose)
+	else:
+		wanted = move_toward(float(_foot_pitch.get(side, 0.0)), 0.0, PITCH_UP_RATE * 0.5)
+	_foot_pitch[side] = wanted
+	var after_tip := skel.get_bone_global_pose(tip_bone).origin if tip_bone >= 0 else skel.get_bone_global_pose(toe).origin
+	debug_toe[side] = [wanted, after_tip.dot(toward) - face]
+
+
+func _rotated(v: Vector3, axis: Vector3, angle: float) -> Vector3:
+	return v.rotated(axis, angle)
