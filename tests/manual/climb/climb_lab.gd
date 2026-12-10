@@ -37,6 +37,7 @@ var _shimmy_start := 0.0
 var _shimmy_moved := 0.0
 var _checking := false
 var _shots := false
+var _demo := false
 var _follow_camera := false
 var _follow_focus := Vector3.ZERO
 var _shot_camera: Camera3D
@@ -74,7 +75,8 @@ var _step_worst: Dictionary = {} ## phase -> the biggest move of the body in one
 
 
 func _ready() -> void:
-	_checking = "--climb-check" in OS.get_cmdline_user_args()
+	_demo = "--demo" in OS.get_cmdline_user_args() # (a scripted run for a video: grab, shimmy right / left / right, pull up, lower from the edge, let go)
+	_checking = "--climb-check" in OS.get_cmdline_user_args() or _demo
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
 	add_child(light)
@@ -179,10 +181,52 @@ func _physics_process(_delta: float) -> void:
 						climb.state, player.global_position.z, player.global_position.y])
 		"hang":
 			player.movement_input_override = Vector2.ZERO
-			if _phase_frame == 30:
+			if _demo and _phase_frame == 45:
+				_next("demo_right")
+			elif not _demo and _phase_frame == 30:
 				_hang_hand_error = _last_hand_error
 				_shimmy_start = player.global_position.x
 				_next("shimmy")
+		"demo_right":
+			player.movement_input_override = Vector2(1.0, 0.0)
+			if _phase_frame >= 80:
+				_next("demo_left")
+		"demo_left":
+			player.movement_input_override = Vector2(-1.0, 0.0)
+			if _phase_frame >= 170:
+				_next("demo_right2")
+		"demo_right2":
+			player.movement_input_override = Vector2(1.0, 0.0)
+			if _phase_frame >= 70:
+				_next("demo_pause")
+		"demo_pause":
+			player.movement_input_override = Vector2.ZERO
+			if _phase_frame >= 50:
+				_next("demo_up")
+		"demo_up":
+			player.movement_input_override = Vector2(0.0, -1.0)
+			if climb.state == PlayerClimb.State.FREE and _phase_frame > 20:
+				_next("demo_stand")
+		"demo_stand":
+			player.movement_input_override = Vector2.ZERO
+			if _phase_frame > 60:
+				_next("demo_edge")
+		"demo_edge": # at the edge facing off it: crouch lowers into a hang, a pause, then crouch lets go
+			if _phase_frame == 1:
+				_place(Vector3(0.0, WALL_TOP, -0.3))
+				player.velocity = Vector3.ZERO
+				climb.face(Vector3(0.0, 0.0, 1.0), 1.0)
+			elif _phase_frame == 10:
+				_press(&"crouch")
+			elif _phase_frame > 20 and climb.state == PlayerClimb.State.HANG:
+				_next("demo_hang")
+			elif _phase_frame > 300:
+				_fail("the demo's lowering did not hang")
+		"demo_hang":
+			if _phase_frame == 100:
+				_press(&"crouch")
+			elif _phase_frame > 220:
+				_finish()
 		"shimmy":
 			player.movement_input_override = Vector2(1.0, 0.0)
 			if _phase_frame >= SHIMMY_FRAMES:
@@ -313,7 +357,7 @@ func _process(_delta: float) -> void:
 	if _follow_camera and player != null:
 		var focus := player.global_position + Vector3(0.0, 1.2, 0.0)
 		_follow_focus = focus if _follow_focus == Vector3.ZERO else _follow_focus.lerp(focus, clampf(_delta * 4.0, 0.0, 1.0))
-		_shot_camera.look_at_from_position(_follow_focus + Vector3(3.0, 0.4, 1.9), _follow_focus)
+		_shot_camera.look_at_from_position(_follow_focus + (Vector3(2.5, 0.5, 2.2) if _demo else Vector3(3.0, 0.4, 1.9)), _follow_focus)
 	_last_hand_error = _hand_error() # the skeleton is posed by now (the physics tick runs before it)
 	_measure_clipping()
 	if _shots and ((_phase == "hang" and _phase_frame in [2, 5, 8, 11, 15, 20, 25, 35])
