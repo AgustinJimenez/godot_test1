@@ -10,6 +10,7 @@ const TORSO_HALF_THICKNESS := 0.08 ## m: the wrist, the middle of the forearm an
 const ITEMS := ["apple", "medikit", "stone", "metal_bar"]
 const FLOOR_ITEM_AT := Vector3(1.6, 0.0, 0.2) ## a stone on the floor, away from the table
 
+var _joint_log: Node
 var player: Player
 var _pickups := {}
 var _step := 0
@@ -77,6 +78,10 @@ func _ready() -> void:
 	player.third_person_start = _third
 	add_child(player)
 	player.skeleton.skeleton_updated.connect(_on_skeleton_final)
+	for arg in args: # (`--joint-log`: every joint of the final pose watched for a snap, `--joint-log=trace` also writes user://skeleton_joints.jsonl: tests/manual/animation/skeleton_joint_recorder.gd)
+		if arg == "--joint-log" or arg == "--joint-log=trace":
+			_joint_log = preload("res://tests/manual/animation/skeleton_joint_recorder.gd").new().setup(player.skeleton, "item_lab", arg == "--joint-log=trace")
+			add_child(_joint_log)
 	player.global_position = Vector3(0.0, 0.05, 0.6)
 	if side: # a fixed camera beside the table: the whole body reaching
 		_side_camera = Camera3D.new()
@@ -297,6 +302,8 @@ func _process(delta: float) -> void:
 			_failures.append("could not start taking " + id)
 		else:
 			_log.append("take " + id)
+			if _joint_log != null:
+				_joint_log.mark("take " + id)
 	if _shots and player.item_hands != null and (player.item_hands.is_busy() and Engine.get_process_frames() % 4 == 0 or (player.item_hands.carried != null and Engine.get_process_frames() % 20 == 0)):
 		get_viewport().get_texture().get_image().save_png("%s/item_%03d.png" % [_shot_dir, _shot_index])
 		_shot_index += 1
@@ -313,6 +320,8 @@ func _on_thrown(body: RigidBody3D) -> void:
 
 func _expect(ok: bool, what: String) -> void:
 	_log.append(("ok " if ok else "FAIL ") + what)
+	if _joint_log != null:
+		_joint_log.mark(what)
 	if not ok:
 		_failures.append(what)
 

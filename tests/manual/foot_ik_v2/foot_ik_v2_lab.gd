@@ -552,6 +552,9 @@ func _ready() -> void:
 				child.active = false
 	_v2 = INSTALL.install(player.body, player.skeleton)
 	add_child(JOINT_FLASH.new().setup(_v2, player.skeleton)) # red flash on a joint snap
+	for arg: String in SESSION.user_args(): # (`--joint-log`: every joint of the final pose watched for a snap, `--joint-log=trace` also writes user://skeleton_joints.jsonl: tests/manual/animation/skeleton_joint_recorder.gd)
+		if arg == "--joint-log" or arg == "--joint-log=trace":
+			add_child(preload("res://tests/manual/animation/skeleton_joint_recorder.gd").new().setup(player.skeleton, "foot_ik_v2_lab", arg == "--joint-log=trace"))
 	_v2.enabled = not ("--foot-ik-v2-off" in SESSION.user_args())
 	if "--foot-lock" in SESSION.user_args():
 		_v2.foot_lock = true
