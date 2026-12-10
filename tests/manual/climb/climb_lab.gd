@@ -357,7 +357,7 @@ func _process(_delta: float) -> void:
 	if _follow_camera and player != null:
 		var focus := player.global_position + Vector3(0.0, 1.2, 0.0)
 		_follow_focus = focus if _follow_focus == Vector3.ZERO else _follow_focus.lerp(focus, clampf(_delta * 4.0, 0.0, 1.0))
-		_shot_camera.look_at_from_position(_follow_focus + (Vector3(2.5, 0.5, 2.2) if _demo else Vector3(3.0, 0.4, 1.9)), _follow_focus)
+		_shot_camera.look_at_from_position(_follow_focus + (Vector3(1.7, 0.3, 1.6) if _demo else Vector3(3.0, 0.4, 1.9)), _follow_focus)
 	_last_hand_error = _hand_error() # the skeleton is posed by now (the physics tick runs before it)
 	_measure_clipping()
 	if _shots and ((_phase == "hang" and _phase_frame in [2, 5, 8, 11, 15, 20, 25, 35])
@@ -418,7 +418,7 @@ func _finish() -> void:
 	if _hang_hand_error > HAND_TOLERANCE:
 		_failures.append("hands %.3f m from the ledge (limit %.2f)" % [
 				_hang_hand_error, HAND_TOLERANCE])
-	if _shimmy_moved < 0.5:
+	if _shimmy_moved < 0.35: # (a hand takes 0.3 s to hop and the body slows to a third while it does)
 		_failures.append("shimmied only %.2f m" % _shimmy_moved)
 	if _edges_hung < EDGE_SPOTS.size() or _hops < 2:
 		_failures.append("E hung from %d of %d edges, %d hand hops" % [

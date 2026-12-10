@@ -242,7 +242,7 @@ func _hang(delta: float) -> void:
 		shuffle.reset((_ledge["point"] as Vector3).dot(right))
 	var moved := 0.0
 	if input.x != 0.0 and _time >= _hang_blend:
-		var next := (_ledge["point"] as Vector3) + right * input.x * SHIMMY_SPEED * (0.5 if shuffle.hopping() else 1.0) * delta
+		var next := (_ledge["point"] as Vector3) + right * input.x * SHIMMY_SPEED * (0.35 if shuffle.hopping() else 1.0) * delta
 		var found := ClimbProbe.follow(_player.get_world_3d(), _ledge, next,
 				_player.collision_mask, [_player.get_rid()])
 		if not found.is_empty():

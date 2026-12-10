@@ -8,7 +8,7 @@ extends RefCounted
 const HOME := 0.22 # m each hand sits from the body when it is still
 const LIMIT := 0.07 # m a hand may trail the body before it hops (the arms are nearly straight: past that the wrist is pulled off the ledge)
 const AHEAD := 0.14 # m in front of the body a hop lands
-const HOP_TIME := 0.14 # s
+const HOP_TIME := 0.3 # s (a hand takes its time: 0.14 read as a flick)
 const LIFT := 0.08 # m a hopping hand rises off the ledge
 const IDLE_RETURN := 0.3 # s of standing still before the hands settle back
 
