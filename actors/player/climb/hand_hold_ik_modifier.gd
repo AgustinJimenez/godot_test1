@@ -96,6 +96,10 @@ var weight := 0.0
 var foot_targets: Dictionary = {}
 var foot_weight := 0.0
 var knee_way := Vector3.BACK # world direction the knees point
+var elbow_step := 0.0 ## m: the most an elbow (knee) may move between two passes while the IK has the limb (0: unlimited). It keeps a dragged arm from flipping its bend in one frame
+var turn_step := 0.0 ## rad: the most an arm / leg bone the IK has may turn between two passes (0: unlimited): the clip's own twist can flip in a frame and the IK keeps it
+var _last_basis: Dictionary = {} ## bone -> [basis last pass (skeleton space), frame]
+var _last_middle: Dictionary = {} ## bone -> [the joint's place relative to its root last pass, frame]
 var shoulders: Dictionary = {} ## side -> where the shoulder joint was in the last pass (world), for the climb's reach correction
 var knee_ways: Dictionary = {} ## side -> world direction for that knee (overrides `knee_way`): a knee bends the way the toes point, so on a wall it goes sideways and up, not out from it
 var debug_bones: Dictionary = {} # role -> bone (world) as this pass left it (labs: the skeleton is posed again after the modifiers, so it cannot be read back later)
@@ -428,8 +432,18 @@ func _reach(skel: Skeleton3D, bones: Array, target: Vector3, amount: float, way:
 	# the elbow (knee) is blended with where the animation has it by the same weight as the hand's target: only the target was, and the elbow went to the IK's place as soon as the weight was above
 	# zero (and back to the animation's when it was zero again): a 0.27 m jump in one frame every time the IK took over or let go
 	var middle: Vector3 = mid.lerp(solved["knee"] as Vector3, clampf(amount, 0.0, 1.0))
+	if elbow_step > 0.0:
+		var last: Array = _last_middle.get(bones[1], [])
+		if not last.is_empty() and Engine.get_physics_frames() - int(last[1]) <= 2:
+			var offset := middle - root
+			var before: Vector3 = last[0]
+			if offset.distance_to(before) > elbow_step:
+				middle = root + before + (offset - before).normalized() * elbow_step
+		_last_middle[bones[1]] = [middle - root, Engine.get_physics_frames()]
 	_aim(skel, bones[0], bones[1], middle)
+	_limit_turn(skel, bones[0])
 	_aim(skel, bones[1], bones[2], solved["ankle"] as Vector3)
+	_limit_turn(skel, bones[1])
 	return skel.global_transform * skel.get_bone_global_pose(bones[2]).origin
 
 
@@ -3305,6 +3319,22 @@ func _thumb_tip(skel: Skeleton3D, chain: Array[int]) -> Vector3:
 	if chain.size() == 4:
 		return skel.get_bone_global_pose(chain[3]).origin
 	return _virtual_tip(skel, chain)
+
+
+## The bone's orientation held within `turn_step` of where this pass left it last time (its children follow it).
+func _limit_turn(skel: Skeleton3D, bone: int) -> void:
+	if turn_step <= 0.0:
+		return
+	var pose := skel.get_bone_global_pose(bone)
+	var last: Array = _last_basis.get(bone, [])
+	if not last.is_empty() and Engine.get_physics_frames() - int(last[1]) <= 2:
+		var before: Quaternion = (last[0] as Basis).get_rotation_quaternion()
+		var wanted := pose.basis.get_rotation_quaternion()
+		var angle := before.angle_to(wanted)
+		if angle > turn_step:
+			pose.basis = Basis(before.slerp(wanted, turn_step / angle))
+			skel.set_bone_global_pose(bone, pose)
+	_last_basis[bone] = [pose.basis, Engine.get_physics_frames()]
 
 
 func _aim(skel: Skeleton3D, bone: int, child: int, target: Vector3) -> void:

@@ -15,6 +15,9 @@ var active_until_frame := 0
 var plane_y := 0.0
 var normal := Vector3.BACK
 var sides: Array[StringName] = [&"left", &"right"]
+const MAX_TURN := 0.6 ## rad a hand may turn between two passes (the arm's elbow can flip when a hand is dragged: the hand does not follow in one frame)
+var _last_hand_frame := {}
+var _last_hand := {} ## side -> the hand's basis (skeleton space) this modifier left last pass
 var debug_gap := {} ## "side/finger" -> the lowest skin-to-plane distance of that finger after the pass (m; negative: inside the ledge)
 
 
@@ -69,6 +72,14 @@ func _orient_hand(skel: Skeleton3D, side: StringName, up: Vector3, away: Vector3
 	var turn := Basis(palm_wanted, aim, palm_wanted.cross(aim)) * Basis(palm_now, fingers, palm_now.cross(fingers)).inverse()
 	var pose := skel.get_bone_global_pose(hand)
 	pose.basis = Basis(Quaternion.IDENTITY.slerp(turn.get_rotation_quaternion(), amount)) * pose.basis
+	if _last_hand.has(side) and Engine.get_physics_frames() - int(_last_hand_frame.get(side, -99)) <= 2: # (it turns on from where it was last pass, not in one jump)
+		var before: Quaternion = (_last_hand[side] as Basis).get_rotation_quaternion()
+		var wanted := pose.basis.get_rotation_quaternion()
+		var angle := before.angle_to(wanted)
+		if angle > MAX_TURN:
+			pose.basis = Basis(before.slerp(wanted, MAX_TURN / angle))
+	_last_hand[side] = pose.basis
+	_last_hand_frame[side] = Engine.get_physics_frames()
 	skel.set_bone_global_pose(hand, pose)
 
 

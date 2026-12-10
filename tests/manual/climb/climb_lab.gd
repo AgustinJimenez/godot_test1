@@ -418,7 +418,7 @@ func _measure_camera() -> void:
 
 
 func _measure_knees() -> void:
-	if "--ledge-debug" in OS.get_cmdline_user_args() and _phase == "mantle" and climb != null and climb.hands.targets.has(&"right") and _phase_frame % 6 == 0:
+	if "--ledge-debug" in OS.get_cmdline_user_args() and _phase == "mantle" and climb != null and climb.hands.targets.has(&"right") and (_phase_frame % 6 == 0 or (_phase_frame > 40 and _phase_frame < 56)):
 		var bone := player.skeleton.find_bone(player.body.resolve_bone_name(&"RightHand"))
 		var wrist: Vector3 = player.skeleton.global_transform * player.skeleton.get_bone_global_pose(bone).origin
 		print("MANTLE_R ", _phase_frame, " w ", snappedf(climb.hands.weight, 0.01), " body_y ", snappedf(player.global_position.y, 0.01), " wrist-target ", snappedf((climb.hands.debug_wrist[&"right"] as Vector3).distance_to(climb.hands.targets[&"right"]), 0.001), " wrist_y ", snappedf((climb.hands.debug_wrist[&"right"] as Vector3).y, 0.01), " shoulder-target ", climb.hands.targets[&"right"] - climb.hands.debug_bones[&"RightArm"], " arm ", snappedf(climb.hands.debug_bones[&"RightArm"].distance_to(climb.hands.targets[&"right"]), 0.01))

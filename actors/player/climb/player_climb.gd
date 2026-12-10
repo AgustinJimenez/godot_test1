@@ -43,9 +43,9 @@ const STAND_HANG_BLEND := 0.45 # s the body takes to rise from the reach to the 
 const PUSH_RELEASE_FROM := 0.4 ## of the pull-up clip: the planted hands let go of the top (the shoulders are over them by then)
 const PUSH_RELEASE_TO := 0.7
 const PULL_MAX := 0.2 ## m the pull-up draws the body toward the wall to keep the shoulders within the arms' reach of the planted hands (the clip's body swings out to 0.7 m, its arms are longer than this rig's)
-const PULL_FOLLOW := 0.7 ## of the reach excess corrected each frame
+const PULL_FOLLOW := 1.0 ## of the reach excess corrected each frame
 const PULL_RELAX := 0.02 ## m a frame the correction relaxes while the arms have slack
-const MANTLE_BULGE := 0.10 # m the pull-up and the lowering keep the body out from the wall at their middle
+const MANTLE_BULGE := 0.0 # m the pull-up and the lowering keep the body out from the wall at their middle
 const IK_FADE := 0.18 # s the hands' and feet's IK takes to come in and to go out (the pose snapped 40-135 deg at each grab, let-go and leap when it stepped from 0 to 1)
 const UP_SPEED := 2.0 # the pull-up clip plays this much faster than authored
 
@@ -414,6 +414,8 @@ func _place_hands(weight: float) -> void:
 		ledge_hands.plane_y = (_ledge["point"] as Vector3).y
 		ledge_hands.normal = normal
 		ledge_hands.active_until_frame = Engine.get_physics_frames() + 15
+	hands.turn_step = 0.5 # (an arm bone turns 29 degrees a frame at most: the clip's own twist of the arm flips in one frame at the top of the pull-up)
+	hands.elbow_step = 0.05 # (an elbow moves 5 cm a frame at most: the arm flipped its bend in one frame when the shoulders came above the hands in the pull-up)
 	hands.weight = weight
 	hands.foot_targets.clear()
 	hands.foot_weight = 0.0
