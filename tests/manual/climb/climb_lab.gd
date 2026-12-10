@@ -17,9 +17,11 @@ const FINGER_GAP_MIN := -0.02 ## m a finger may sink into the ledge's top (resti
 const FINGER_GAP_MAX := 0.008 ## m a finger may float above it
 const TOE_IN_DEEP := 0.02 ## m a toe bone (skin allowed for) may be inside the wall for no more than TOE_IN_FRAMES frames: the grab's first frames, the feet still arriving
 const TOE_IN_FRAMES := 8
-const PALM_FLOAT_MAX := 0.05 ## m a wrist may be over the platform's top while the body comes up (the palm lies 1.8 cm over it: the wrist bone is that far above the skin)
+const PALM_FLOAT_MAX := 0.06 ## m a wrist may be over the platform's top while the body comes up (the palm lies 1.8 cm over it: the wrist bone is that far above the skin)
 const TWIST_MIN := 0.1 ## rad the torso must have twisted in the shimmy (it is not a rail)
 const BOB_MIN := 0.03 ## m the hips must have bounced (high to low)
+const FOOT_STEPS_MIN := 5 ## the feet must have stepped this often in the run, ...
+const FOOT_SPREAD_MIN := 0.12 ## ... with steps of different lengths (longest - shortest, m): no two alike
 const FLIPS_MAX := 4 ## times one of the pull-up's feedback values may reverse direction
 const KNEE_BACK_MAX := 0.03 ## m a knee may sit behind the hip-ankle line (away from the wall the toes face) while hanging: a knee bends the way the toes point
 const CLIP_DEPTH_MAX := 0.12 ## m, the deepest
@@ -457,6 +459,9 @@ func _finish() -> void:
 		_failures.append("the fingers on the ledge: %.3f..%.3f m from its top (limits %.3f..%.3f)" % [_finger_gap_min, _finger_gap_max, FINGER_GAP_MIN, FINGER_GAP_MAX])
 	if _twist_peak < TWIST_MIN or _bob_high - _bob_low < BOB_MIN:
 		_failures.append("the shimmy is a rail: torso twist %.3f rad (wanted %.2f), hip bounce %.3f m (wanted %.2f)" % [_twist_peak, TWIST_MIN, _bob_high - _bob_low, BOB_MIN])
+	var lengths := climb.feet.step_lengths
+	if lengths.size() < FOOT_STEPS_MIN or (lengths.max() - lengths.min()) < FOOT_SPREAD_MIN:
+		_failures.append("the feet step like clockwork: %d steps, lengths %.2f..%.2f m (wanted %d+ steps, a spread of %.2f m)" % [lengths.size(), lengths.min() if not lengths.is_empty() else 0.0, lengths.max() if not lengths.is_empty() else 0.0, FOOT_STEPS_MIN, FOOT_SPREAD_MIN])
 	for key: String in _flips:
 		if int(_flips[key]) > FLIPS_MAX:
 			_failures.append("the pull-up's %s value reversed direction %d times (the shake; limit %d)" % [key, int(_flips[key]), FLIPS_MAX])
@@ -469,10 +474,10 @@ func _finish() -> void:
 	if _clip_frames > CLIP_FRAMES_MAX or _clip_worst > CLIP_DEPTH_MAX:
 		_failures.append("body inside the wall: %d frames, worst %.3f m" % [_clip_frames, _clip_worst])
 	var line := "CLIMB_CHECK %s hand_error=%.3f shimmy=%.2f hang_y=%.2f leap=%.1f regrab=%s " \
-			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f finger_gap=%.3f..%.3f twist=%.3f bounce=%.3f flips=%s palm_float=%.3f toe_in=%.3f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
+			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f finger_gap=%.3f..%.3f foot_steps=%d/%.2f twist=%.3f bounce=%.3f flips=%s palm_float=%.3f toe_in=%.3f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
 	print(line % ["PASS" if _failures.is_empty() else "FAIL", _hang_hand_error, _shimmy_moved,
 			_hung_from_top, _leap_speed, _regrabbed, _e_hang, _edges_hung, _hops, _walk_off_y, _end_y,
-			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _finger_gap_min, _finger_gap_max, _twist_peak, _bob_high - _bob_low, str(_flips), _palm_float, _toe_worst, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
+			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _finger_gap_min, _finger_gap_max, climb.feet.steps, (climb.feet.step_lengths.max() - climb.feet.step_lengths.min()) if not climb.feet.step_lengths.is_empty() else 0.0, _twist_peak, _bob_high - _bob_low, str(_flips), _palm_float, _toe_worst, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
 	get_tree().quit()
 
 

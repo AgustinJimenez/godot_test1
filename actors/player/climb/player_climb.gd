@@ -134,6 +134,7 @@ var _foot_weight := 0.0
 func setup(player: Player, hand_modifier: PlayerHandHoldIKModifier) -> PlayerClimb:
 	_player = player
 	hands = hand_modifier
+	feet.rng = shuffle.rng # (one source of chance: a seed repeats the shimmy and the legs)
 	_wall = ClimbWall.new().setup(self, player)
 	balance = PlayerBalance.new().setup(player, hands)
 	var reach := hands.arm_reach() * REACH_FRACTION
@@ -558,12 +559,13 @@ func _place_hands(weight: float, hook := 1.0, drop := 0.0, slide := 0.0) -> void
 			var hang_lift := feet.height(side) # (the raised foot is the one on the side the body goes)
 			var lift := hang_lift if in_hang else lerpf(0.14, hang_lift, _hang_mix)
 			var stepped := feet.along(side) - wall_point.dot(right) # (the feet stand on the wall: they are not carried with the body, they step, re-seat and sway; the pull-up keeps them where they were)
-			var sway := feet.sway(side, _time) if in_hang else Vector2.ZERO
+			var sway := feet.sway(side, _time, 1.0 if shuffle.phase() == ClimbHandShuffle.READY else 2.5) if in_hang else Vector2.ZERO # (the legs swing more while the body works)
 			var feet_y := base_y - _shimmy_lift # (the feet stay put as the body rises for the shimmy: the knees bend)
 			hands.foot_targets[side] = Vector3(wall_point.x, feet_y + lift + sway.x, wall_point.z) + right * stepped + normal * (HANG_FOOT_OUT + feet.out(side) + sway.y)
 		hands.knee_way = (-normal * 0.3 + Vector3.UP * 0.3).normalized()
 		for side: StringName in [&"left", &"right"]: # (the knee bends the way the toes point: toward the wall, so out to the side and up to keep it clear of it; the old pole put the knees out from the wall, backwards)
-			hands.knee_ways[side] = (right * (-1.0 if side == &"left" else 1.0) * KNEE_SIDE - normal * KNEE_INTO + Vector3.UP * 0.5).normalized()
+			var knee := feet.knee(side, _time) # (the knees drift, not parallel)
+			hands.knee_ways[side] = (right * (-1.0 if side == &"left" else 1.0) * KNEE_SIDE * knee.x - normal * KNEE_INTO + Vector3.UP * knee.y).normalized()
 		if in_hang:
 			hands.foot_weight = HANG_FOOT_WEIGHT * smoothstep(0.0, 0.3, _time + _foot_head)
 		elif _stand_grab: # (the reach: the toes come to the wall as the body springs up it)
