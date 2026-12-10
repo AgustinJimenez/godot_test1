@@ -26,7 +26,7 @@ const ANTIC_FRAMES_MIN := 10 ## frames the arms must have been reaching before t
 const ANTIC_WEIGHT_MIN := 0.25 ## and how far up the hands' IK must have been at the catch
 const DEMO_HANG_FRAMES := 420 ## the demo hangs this long (7 s) after being lowered over the edge
 const HEAD_MIN := 0.2 ## rad the head must have turned toward the reaching hand (third person; none in first person)
-const ADAPT_BOUNDS := Vector2(0.25, 1.2) ## s: what a catch's adaptation time may be (0.25-0.8 drawn, up to 0.35 more for a hard catch)
+const ADAPT_BOUNDS := Vector2(0.5, 2.4) ## s: what a catch's adaptation time may be (0.5-1.6 drawn, up to 0.7 more for a hard catch)
 const FLIPS_MAX := 4 ## times one of the pull-up's feedback values may reverse direction
 const KNEE_BACK_MAX := 0.03 ## m a knee may sit behind the hip-ankle line (away from the wall the toes face) while hanging: a knee bends the way the toes point
 const CLIP_DEPTH_MAX := 0.12 ## m, the deepest
@@ -83,6 +83,7 @@ var _antic_weight := -1.0 ## the hands' IK weight on the frame of the catch
 var _open_jump_predicted := 0 ## frames a catch was predicted in the jump into open air (none should be)
 var _head_peak := 0.0 ## the most the head turned toward a hand in the shimmy (rad; third person)
 var _head_seen := false
+var _leap_at := -1 ## the phase frame the leap was pressed (it waits for the body to be ready)
 var _adapt_seen := -1.0 ## the adaptation time the first catch drew (s)
 var _twist_peak := 0.0
 var _bob_low := 0.0
@@ -308,14 +309,16 @@ func _physics_process(_delta: float) -> void:
 				elif _phase_frame > 300:
 					_fail("crouch at the edge did not hang (state %d)" % climb.state)
 		"leap": # jump from the hang: up, then the ledge is caught again
-			if _phase_frame == 30:
-				if "--grab-key" in OS.get_cmdline_user_args():
-					Input.action_press(&"jump") # (the key mode catches only while the key is held: the leap keeps it down)
-				else:
-					_press(&"jump")
-			elif _phase_frame == 32:
+			if _leap_at < 0:
+				if _phase_frame >= 30 and climb.ready_for_input(): # (the body has adapted to the hang: the leap is accepted)
+					_leap_at = _phase_frame
+					if "--grab-key" in OS.get_cmdline_user_args():
+						Input.action_press(&"jump") # (the key mode catches only while the key is held: the leap keeps it down)
+					else:
+						_press(&"jump")
+			elif _phase_frame == _leap_at + 2:
 				_leap_speed = player.velocity.y
-			elif _phase_frame > 32 and climb.state == PlayerClimb.State.HANG:
+			elif _phase_frame > _leap_at + 2 and climb.state == PlayerClimb.State.HANG:
 				Input.action_release(&"jump")
 				_regrabbed = true
 				_next("drop")
@@ -427,6 +430,7 @@ func _process(_delta: float) -> void:
 
 func _next(phase: String) -> void:
 	_phase = phase
+	_leap_at = -1
 	_phase_frame = 0
 	if _joint_log != null:
 		_joint_log.phase = phase
