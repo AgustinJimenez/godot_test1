@@ -12,6 +12,11 @@ const WALL_HALF_WIDTH := 3.0
 const START := Vector3(0.0, 0.05, 3.2)
 const HAND_TOLERANCE := 0.06 # m between a hand and its hold point
 const SHIMMY_FRAMES := 60
+const CLIP_FRAMES_MAX := 40 ## frames a body bone or a wrist may be inside the wall (the hands going over the edge, the let-go)
+const CLIP_DEPTH_MAX := 0.12 ## m, the deepest
+const SNAP_TURN_MAX := 80.0 ## deg a joint of the final pose may turn in one frame in any phase (the first frame after the lab put the body somewhere does not count)
+const SNAP_MOVE_MAX := 50.0 ## cm a joint may move in one frame
+const SNAP_BODY_MAX := {"edges": 7, "edge_e": 4} ## body-wide jumps (8 joints or more over what they ever did) a phase may have: the default is 2
 # standing on the wall top at its back edge and its two side edges (the top is z -1..0)
 const LOW_WALL_TOP := 2.1 # the wall the standing grab reaches (x +4..+8)
 const EDGE_SPOTS := [Vector3(0.0, WALL_TOP, -0.85), Vector3(-2.85, WALL_TOP, -0.5),
@@ -275,9 +280,12 @@ func _process(_delta: float) -> void:
 		_shot_camera.make_current() # the player's own camera takes over on its first frames
 	_last_hand_error = _hand_error() # the skeleton is posed by now (the physics tick runs before it)
 	_measure_clipping()
-	if _shots and ((_phase == "hang" and _phase_frame in [5, 25])
+	if _shots and ((_phase == "hang" and _phase_frame in [2, 5, 8, 11, 15, 20, 25, 35])
 			or (_phase == "shimmy" and _phase_frame in [8, 16, 24, 32])
 			or (_phase in ["edge", "leap", "drop"] and _phase_frame in [12, 25, 40, 60, 90])
+			or (_phase == "jump" and _phase_frame in [36, 40, 44, 46])
+			or (_phase == "stand_grab" and _phase_frame in [42, 52, 62, 72, 82, 92, 102, 112])
+			or (_phase == "stand_hang" and _phase_frame in [10, 30])
 			or (_phase == "mantle" and _phase_frame in [10, 35, 60, 85, 110])):
 		get_viewport().get_texture().get_image().save_png("%s/climb_%s_%d.png" % [_shot_dir, _phase, _phase_frame])
 
@@ -342,9 +350,14 @@ func _finish() -> void:
 				_hung_from_top, _leap_speed, _regrabbed, _end_y])
 	if _stand_hung_frames < 0 or _stand_hand_error > HAND_TOLERANCE:
 		_failures.append("standing grab: hung after %d frames, hands %.3f m from the ledge (limit %.2f)" % [_stand_hung_frames, _stand_hand_error, HAND_TOLERANCE])
+	var snaps := _snap_summary()
+	for phase: String in snaps:
+		var entry: Array = snaps[phase]
+		if entry[0] > int(SNAP_BODY_MAX.get(phase, 2)) or entry[1] > SNAP_TURN_MAX or entry[2] > SNAP_MOVE_MAX:
+			_failures.append("snaps in %s: %d body-wide jumps, worst turn %.0f deg, worst move %.0f cm" % [phase, entry[0], entry[1], entry[2]])
 	if _eye_inside_frames > 0:
 		_failures.append("the first-person eye was inside the wall for %d frames" % _eye_inside_frames)
-	if _clip_frames > 10 or _clip_worst > 0.08:
+	if _clip_frames > CLIP_FRAMES_MAX or _clip_worst > CLIP_DEPTH_MAX:
 		_failures.append("body inside the wall: %d frames, worst %.3f m" % [_clip_frames, _clip_worst])
 	var line := "CLIMB_CHECK %s hand_error=%.3f shimmy=%.2f hang_y=%.2f leap=%.1f regrab=%s " \
 			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"

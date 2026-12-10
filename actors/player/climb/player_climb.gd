@@ -38,6 +38,7 @@ const STAND_GRAB_MAX := 2.6 # m: the highest
 const STAND_GRAB_SPEED := 1.0 # the reach clip plays at this rate
 const STAND_GRAB_MAX_SPEED := 2.0 # m/s the body may be moving over the floor for the reach (faster: the jump takes it)
 const STAND_HANG_BLEND := 0.45 # s the body takes to rise from the reach to the hang
+const MANTLE_BULGE := 0.10 # m the pull-up and the lowering keep the body out from the wall at their middle
 const IK_FADE := 0.18 # s the hands' and feet's IK takes to come in and to go out (the pose snapped 40-135 deg at each grab, let-go and leap when it stepped from 0 to 1)
 const UP_SPEED := 2.0 # the pull-up clip plays this much faster than authored
 
@@ -209,7 +210,7 @@ func _try_grab() -> bool:
 	_time = 0.0
 	_foot_head = 0.0
 	_hands_ready = false
-	_hang_blend = GRAB_BLEND
+	_hang_blend = clampf(_from.distance_to(_hang_position()) / 1.5, GRAB_BLEND, STAND_HANG_BLEND) # (a catch far from the hang place takes longer to settle: 2 m/s at most)
 	_stand_grab = false
 	_grab_pending = true
 	state = State.HANG
@@ -549,6 +550,7 @@ func _mantle_clip(delta: float) -> void:
 	var normal: Vector3 = _ledge["normal"]
 	var off := ClimbClips.path(ClimbClips.UP, at)
 	var held := _origin + Basis(Vector3.UP, atan2(normal.x, normal.z)) * off
+	held += normal * MANTLE_BULGE * sin(PI * at / length) # (the legs swing against the wall in the clip: the body goes a little out from it between the hang and the top)
 	var pos := _from.lerp(held, smoothstep(0.0, 0.25, _time))
 	_player.global_position = pos.lerp(_top_position(), smoothstep(length - 0.35, length - 0.05, at))
 	face(-normal, delta)
