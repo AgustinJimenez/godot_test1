@@ -1350,6 +1350,12 @@ func stop_turn_action() -> void:
 		_action_animation = &""
 
 
+## Ends a one-shot action clip at once (the locomotion takes over instead of waiting for it to finish).
+func stop_action(animation_name: StringName) -> void:
+	if _action_animation == StringName("moves/" + String(animation_name)):
+		_action_animation = &""
+
+
 ## The foot IK is switched off while the roll plays: it plants feet on the ground under a body that is upside down, and the legs flipped 90-175 degrees in one frame
 ## (found by tests/manual/locomotion/transition_snap_lab.gd: the clip itself turns 26-31 degrees there). It starts again clean afterwards.
 func _foot_ik_follow_roll(delta: float) -> void:

@@ -498,6 +498,32 @@ func _catch_up_body_yaw(input_dir: Vector2, sprinting: bool, delta: float) -> vo
 
 var _turning_in_place := false
 
+## Stopping from a run: letting go of the keys at sprint pace plays the pack's run-to-stop clip while the body slides to a halt at RUN_STOP_DECEL (the clip is in place);
+## pressing a direction again ends it at once. Needs a sprint in the last frames, so a walk or a slow-down does not trigger it.
+const RUN_STOP_MIN_SPEED := 4.2
+const RUN_STOP_DECEL := 7.0
+const RUN_STOP_KEY_RELEASE := 0.25 ## the smoothed input below this reads as "let go"
+var run_stop_enabled := true
+var _run_stop_left := 0.0
+var _sprint_recent := 0.0 ## seconds since the last frame that sprinted
+
+
+func _update_run_stop(sprinting: bool, delta: float) -> void:
+	_sprint_recent = 0.0 if sprinting else _sprint_recent + delta
+	if _run_stop_left > 0.0:
+		_run_stop_left -= delta
+		if _smoothed_input_dir.length() > 0.5 or not is_on_floor() or _run_stop_left <= 0.0:
+			_run_stop_left = 0.0
+			if _smoothed_input_dir.length() > 0.5 or not is_on_floor():
+				body.stop_action(&"unarmed_run_stop")
+		return
+	var flat := Vector2(velocity.x, velocity.z).length()
+	if (run_stop_enabled and _smoothed_input_dir.length() < RUN_STOP_KEY_RELEASE and flat >= RUN_STOP_MIN_SPEED and _sprint_recent < 0.4
+			and is_on_floor() and not _crouched and not free_mode_enabled and not detached_cam_active and _roll_time_left <= 0.0
+			and not body.is_action_active() and (climb == null or not climb.is_active())):
+		if body.play_action_animation(&"unarmed_run_stop", 1.0, 0.12):
+			_run_stop_left = 0.8
+
 
 ## Standing still on the ground with no key held (the turn clips play only then; walking turns the body by the catch-up above).
 func _can_turn_in_place() -> bool:
@@ -569,6 +595,7 @@ func _physics_process(delta: float) -> void:
 	var sprinting := _update_stamina(delta, _smoothed_input_dir)
 	_catch_up_body_yaw(_smoothed_input_dir, sprinting, delta)
 	_update_turn_in_place(delta)
+	_update_run_stop(sprinting, delta)
 	_update_capsule(delta)
 	_roll_cooldown_left = maxf(_roll_cooldown_left - delta, 0.0)
 	_punch_cooldown_left = maxf(_punch_cooldown_left - delta, 0.0)
@@ -662,8 +689,9 @@ func _physics_process(delta: float) -> void:
 			velocity.x = direction.x * speed
 			velocity.z = direction.z * speed
 	elif is_on_floor() or (velocity.y <= 0.0 and _airborne_time < AIRBORNE_ANIMATION_GRACE):
-		velocity.x = move_toward(velocity.x, direction.x * speed, acceleration * delta)
-		velocity.z = move_toward(velocity.z, direction.z * speed, acceleration * delta)
+		var accel := RUN_STOP_DECEL if _run_stop_left > 0.0 else acceleration
+		velocity.x = move_toward(velocity.x, direction.x * speed, accel * delta)
+		velocity.z = move_toward(velocity.z, direction.z * speed, accel * delta)
 	if not is_on_floor():
 		velocity += get_gravity() * delta
 	PlayerSteepSlope.block_uphill(self) # a slope past floor_max_angle stops the walk

@@ -29,6 +29,9 @@ var _check := false
 var _lean_peak: Dictionary = {} ## leg name -> the largest lean (deg)
 var _speed_peak: Dictionary = {}
 var _no_lean := false
+var _no_stop := false
+var _stop_frames := 0 ## physics frames the run-stop clip played
+var _stop_end_speed := -1.0
 var _failures: Array[String] = []
 var _shots := false
 var _camera: Camera3D
@@ -39,6 +42,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	_check = "--direction-check" in args
 	_no_lean = "--no-lean" in args
+	_no_stop = "--no-stop" in args
 	var floor_body := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -56,6 +60,7 @@ func _ready() -> void:
 	player.global_position = Vector3(0.0, 0.05, 0.0)
 	INSTALL_V2.install(player.body, player.skeleton)
 	player.inertia_lean_enabled = not _no_lean
+	player.run_stop_enabled = not _no_stop
 	_log = RECORDER.new().setup(player.skeleton, "direction", "--joint-log=trace" in args, player.body.anim_player)
 	_log.print_each = "--joint-log" in args or "--joint-log=trace" in args
 	add_child(_log)
@@ -82,6 +87,10 @@ func _physics_process(_delta: float) -> void:
 	var name: String = leg[0]
 	if player._inertia_lean != null:
 		_lean_peak[name] = maxf(float(_lean_peak.get(name, 0.0)), player._inertia_lean.lean_deg)
+	if name == "stop" and player.body.is_action_active():
+		_stop_frames += 1
+	if name == "stop" and _leg_frame == 60:
+		_stop_end_speed = Vector3(player.velocity.x, 0.0, player.velocity.z).length()
 	_speed_peak[name] = maxf(float(_speed_peak.get(name, 0.0)), Vector3(player.velocity.x, 0.0, player.velocity.z).length())
 	if _leg_frame >= int(leg[3]):
 		_leg += 1
@@ -117,11 +126,15 @@ func _finish() -> void:
 		for name: String in _lean_peak:
 			if _lean_peak[name] > LEAN_MAX:
 				_failures.append("%s leaned %.1f deg (limit %.0f)" % [name, _lean_peak[name], LEAN_MAX])
+	if not _no_stop and _stop_frames < 20:
+		_failures.append("the run stop clip played %d frames (wanted 20+)" % _stop_frames)
+	if _stop_end_speed > 0.3:
+		_failures.append("still moving %.1f m/s 1 s after letting go" % _stop_end_speed)
 	if worst_turn > SNAP_TURN_MAX:
 		_failures.append("a joint turned %.0f deg in one frame (limit %.0f)" % [worst_turn, SNAP_TURN_MAX])
 	for phase: String in body_wide:
 		if body_wide[phase] > SNAP_BODY_MAX:
 			_failures.append("%d body-wide jumps in %s" % [body_wide[phase], phase])
-	print("DIRECTION_CHECK %s lean=%s speed=%s worst_turn=%.0f body_wide=%s %s" % ["PASS" if _failures.is_empty() else "FAIL",
+	print("DIRECTION_CHECK %s stop_frames=%d lean=%s speed=%s worst_turn=%.0f body_wide=%s %s" % ["PASS" if _failures.is_empty() else "FAIL", _stop_frames,
 			str(_lean_peak.keys().map(func(k): return "%s:%.1f" % [k, _lean_peak[k]])), str(_speed_peak.keys().map(func(k): return "%s:%.1f" % [k, _speed_peak[k]])), worst_turn, str(body_wide), "; ".join(_failures)])
 	get_tree().quit()

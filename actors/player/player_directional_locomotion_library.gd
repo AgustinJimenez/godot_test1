@@ -13,6 +13,10 @@ const ACTION_PACK_TURN_CLIPS := {
 	&"unarmed_turn_left": "res://assets/models/action_adventure_pack/left turn.fbx",
 	&"unarmed_turn_right": "res://assets/models/action_adventure_pack/right turn.fbx",
 }
+## The pack's stop from a run (one shot): played when a sprint is released (Player._update_run_stop); the player's own deceleration carries the body, the clip is in place.
+const ACTION_PACK_STOP_CLIPS := {
+	&"unarmed_run_stop": "res://assets/models/action_adventure_pack/run to stop.fbx",
+}
 const ACTION_PACK_STAND_CLIPS := {
 	&"unarmed_walk_left": "res://assets/models/imported_animations/left_strafe_walking.fbx",
 	&"unarmed_walk_right": "res://assets/models/imported_animations/right_strafe_walking.fbx",
@@ -60,6 +64,10 @@ static func add_directional_crouch_clips(lib: AnimationLibrary, target_skeleton:
 				target_humanoid_map, true)
 	for gameplay_name: StringName in ACTION_PACK_TURN_CLIPS:
 		_retarget_action_clip(lib, gameplay_name, ACTION_PACK_TURN_CLIPS[gameplay_name],
+				source_skeleton, target_skeleton, config, forward_walk, false,
+				target_humanoid_map, false)
+	for gameplay_name: StringName in ACTION_PACK_STOP_CLIPS:
+		_retarget_action_clip(lib, gameplay_name, ACTION_PACK_STOP_CLIPS[gameplay_name],
 				source_skeleton, target_skeleton, config, forward_walk, false,
 				target_humanoid_map, false)
 	if lib.has_animation(&"unarmed_walk") and lib.has_animation(&"unarmed_walk_left"):
