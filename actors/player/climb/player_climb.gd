@@ -37,6 +37,8 @@ const WRIST_UP := 2.0 # the same at the start of the pull-up clip
 const SHIMMY_LIFT := 0.2 ## m the body hangs higher while it shimmies (the elbows bend): a hand then reaches 0.4 m to the side of its shoulder, straight down the arms reach 0.17
 const SHIMMY_LIFT_RATE := 1.0 ## m/s
 const STANCE_RATE := 2.0 ## 1/s: how fast the legs go from dangling to the climbing stance and back
+const HEAD_LOOK := 0.6 ## rad the head turns toward the reaching hand (third person)
+const HEAD_NOD := 0.12 ## rad it lifts to see the hand on the ledge
 const MOTION_TWIST := 0.22 ## rad the torso twists toward the reaching hand
 const MOTION_ROLL := 0.10 ## rad it tilts toward the way it goes
 const MOTION_BOB_DIP := 0.025 ## m the hips dip as the weight goes onto the planted hand
@@ -94,7 +96,7 @@ const UP_SPEED := 2.0 # the pull-up clip plays this much faster than authored
 var state := State.FREE
 var enabled := true
 var hands: PlayerHandHoldIKModifier
-var _motion := {"twist": 0.0, "roll": 0.0, "bob": 0.0, "yaw": 0.0, "depth": 0.0, "lateral": 0.0} # the body's human movement while it hangs and shimmies (`_hang_motion`), smoothed
+var _motion := {"twist": 0.0, "roll": 0.0, "bob": 0.0, "yaw": 0.0, "depth": 0.0, "lateral": 0.0, "head": 0.0, "nod": 0.0} # the body's human movement while it hangs and shimmies (`_hang_motion`), smoothed
 var _motion_phases: Array[float] = [] # the idle sway's own phases, drawn once: no two climbs sway alike
 var motion_enabled := true
 enum GrabMode { AUTO, KEY }
@@ -409,7 +411,7 @@ func _hang_motion(delta: float, want: float, right: Vector3, active: bool) -> vo
 	if _motion_phases.is_empty():
 		for i in 6:
 			_motion_phases.append(shuffle.rng.randf() * TAU)
-	var target := {"twist": 0.0, "roll": 0.0, "bob": 0.0, "yaw": 0.0, "depth": 0.0, "lateral": 0.0}
+	var target := {"twist": 0.0, "roll": 0.0, "bob": 0.0, "yaw": 0.0, "depth": 0.0, "lateral": 0.0, "head": 0.0, "nod": 0.0}
 	if active and motion_enabled:
 		var body_u := (_ledge["point"] as Vector3).dot(right)
 		var d := shuffle.direction()
@@ -419,18 +421,24 @@ func _hang_motion(delta: float, want: float, right: Vector3, active: bool) -> vo
 		var k := smoothstep(0.0, 1.0, p)
 		match shuffle.phase():
 			ClimbHandShuffle.REACH:
+				target["head"] = -d * HEAD_LOOK * e * smoothstep(0.0, 0.6, p) # (the head looks at the hand that reaches, a little before the body: it leads)
+				target["nod"] = HEAD_NOD * e * smoothstep(0.0, 0.6, p)
 				target["twist"] = -d * MOTION_TWIST * e * k
 				target["roll"] = MOTION_ROLL * e * k
 				target["bob"] = -MOTION_BOB_DIP * e * s
 				target["yaw"] = -d * MOTION_YAW * e * k
 				target["depth"] = -MOTION_DEPTH * 0.5 * e * s
 			ClimbHandShuffle.SHIFT:
+				target["head"] = -d * HEAD_LOOK * e * (1.0 - 0.45 * k) # (and keeps looking the way it goes)
+				target["nod"] = HEAD_NOD * e * (1.0 - 0.5 * k)
 				target["twist"] = -d * MOTION_TWIST * e * (1.0 - k)
 				target["roll"] = MOTION_ROLL * e * (1.0 - k)
 				target["bob"] = MOTION_BOB_RISE * e * s
 				target["yaw"] = -d * MOTION_YAW * e * (1.0 - k)
 				target["depth"] = MOTION_DEPTH * e * s
 			ClimbHandShuffle.CATCH:
+				target["head"] = -d * HEAD_LOOK * 0.55 * e * (1.0 - k) # (the other hand comes up: the look eases back)
+				target["nod"] = HEAD_NOD * 0.5 * e * (1.0 - k)
 				target["twist"] = d * MOTION_TWIST * 0.45 * e * s
 				target["bob"] = -MOTION_BOB_DIP * 0.5 * e * s
 				target["yaw"] = d * MOTION_YAW * 0.6 * e * s
@@ -441,6 +449,7 @@ func _hang_motion(delta: float, want: float, right: Vector3, active: bool) -> vo
 		target["bob"] = float(target["bob"]) + calm * 0.007 * sin(_time * 1.15 + _motion_phases[3])
 		target["lateral"] = calm * 0.012 * sin(_time * 0.53 + _motion_phases[4])
 		target["roll"] = float(target["roll"]) + calm * 0.02 * (0.5 + 0.5 * sin(_time * 0.71 + _motion_phases[5]))
+		target["head"] = float(target["head"]) + calm * 0.12 * sin(_time * 0.37 + _motion_phases[2] + 1.0) * clampf(sin(_time * 0.21 + _motion_phases[4]) * 3.0, 0.0, 1.0) # (a glance now and then while hanging still)
 	var settled := smoothstep(_hang_blend, _hang_blend + 0.5, _time) if state == State.HANG else 1.0 # (nothing sways while the grab is still settling)
 	for key: String in target:
 		target[key] = float(target[key]) * settled
@@ -448,6 +457,10 @@ func _hang_motion(delta: float, want: float, right: Vector3, active: bool) -> vo
 	for key: String in _motion:
 		_motion[key] = lerpf(float(_motion[key]), float(target[key]), follow)
 	hands.torso_turn = float(_motion["twist"])
+	var third_person := is_instance_valid(_player.camera) and not _player.camera.current # (the head only turns for the hand in third person: in first person the view is the head)
+	if ledge_hands != null:
+		ledge_hands.head_yaw = float(_motion["head"]) if third_person else 0.0
+		ledge_hands.head_pitch = float(_motion["nod"]) if third_person else 0.0
 	if state == State.HANG:
 		hands.hinge = false
 		hands.lean = absf(float(_motion["roll"]))
@@ -566,6 +579,9 @@ func _finish(velocity: Vector3) -> void:
 	_clear_lean()
 	for key: String in _motion:
 		_motion[key] = 0.0
+	if ledge_hands != null:
+		ledge_hands.head_yaw = 0.0
+		ledge_hands.head_pitch = 0.0
 	if hands != null:
 		hands.torso_turn = 0.0
 	_stand_grab = false

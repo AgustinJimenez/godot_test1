@@ -25,6 +25,7 @@ const FOOT_SPREAD_MIN := 0.12 ## ... with steps of different lengths (longest - 
 const ANTIC_FRAMES_MIN := 10 ## frames the arms must have been reaching before the catch (the jump predicts it)
 const ANTIC_WEIGHT_MIN := 0.25 ## and how far up the hands' IK must have been at the catch
 const DEMO_HANG_FRAMES := 420 ## the demo hangs this long (7 s) after being lowered over the edge
+const HEAD_MIN := 0.2 ## rad the head must have turned toward the reaching hand (third person; none in first person)
 const FLIPS_MAX := 4 ## times one of the pull-up's feedback values may reverse direction
 const KNEE_BACK_MAX := 0.03 ## m a knee may sit behind the hip-ankle line (away from the wall the toes face) while hanging: a knee bends the way the toes point
 const CLIP_DEPTH_MAX := 0.12 ## m, the deepest
@@ -79,6 +80,8 @@ var _finger_gap_max := -1.0 ## and the highest any finger rode (a gap)
 var _antic_frames := -1 ## frames the arms were reaching for the ledge before the catch
 var _antic_weight := -1.0 ## the hands' IK weight on the frame of the catch
 var _open_jump_predicted := 0 ## frames a catch was predicted in the jump into open air (none should be)
+var _head_peak := 0.0 ## the most the head turned toward a hand in the shimmy (rad; third person)
+var _head_seen := false
 var _twist_peak := 0.0
 var _bob_low := 0.0
 var _bob_high := 0.0
@@ -496,6 +499,11 @@ func _finish() -> void:
 		_failures.append("the jump did not prepare for the catch: %d frames of reach, hands at %.2f at the catch (wanted %d+, %.2f+)" % [_antic_frames, _antic_weight, ANTIC_FRAMES_MIN, ANTIC_WEIGHT_MIN])
 	if _open_jump_predicted > 0:
 		_failures.append("a catch was predicted %d frames in a jump into open air" % _open_jump_predicted)
+	var third := not player.camera.current
+	if third and _head_peak < HEAD_MIN:
+		_failures.append("the head never turned toward the reaching hand in third person (%.3f rad, wanted %.2f)" % [_head_peak, HEAD_MIN])
+	if not third and _head_peak > 0.001:
+		_failures.append("the head turned in first person (%.3f rad)" % _head_peak)
 	for key: String in _flips:
 		if int(_flips[key]) > FLIPS_MAX:
 			_failures.append("the pull-up's %s value reversed direction %d times (the shake; limit %d)" % [key, int(_flips[key]), FLIPS_MAX])
@@ -508,10 +516,10 @@ func _finish() -> void:
 	if _clip_frames > CLIP_FRAMES_MAX or _clip_worst > CLIP_DEPTH_MAX:
 		_failures.append("body inside the wall: %d frames, worst %.3f m" % [_clip_frames, _clip_worst])
 	var line := "CLIMB_CHECK %s hand_error=%.3f shimmy=%.2f hang_y=%.2f leap=%.1f regrab=%s " \
-			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f finger_gap=%.3f..%.3f antic=%d/%.2f open_jump_predicted=%d foot_steps=%d/%.2f twist=%.3f bounce=%.3f flips=%s palm_float=%.3f toe_in=%.3f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
+			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f finger_gap=%.3f..%.3f antic=%d/%.2f open_jump_predicted=%d foot_steps=%d/%.2f head=%.3f twist=%.3f bounce=%.3f flips=%s palm_float=%.3f toe_in=%.3f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
 	print(line % ["PASS" if _failures.is_empty() else "FAIL", _hang_hand_error, _shimmy_moved,
 			_hung_from_top, _leap_speed, _regrabbed, _e_hang, _edges_hung, _hops, _walk_off_y, _end_y,
-			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _finger_gap_min, _finger_gap_max, _antic_frames, _antic_weight, _open_jump_predicted, climb.feet.steps, (climb.feet.step_lengths.max() - climb.feet.step_lengths.min()) if not climb.feet.step_lengths.is_empty() else 0.0, _twist_peak, _bob_high - _bob_low, str(_flips), _palm_float, _toe_worst, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
+			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _finger_gap_min, _finger_gap_max, _antic_frames, _antic_weight, _open_jump_predicted, climb.feet.steps, (climb.feet.step_lengths.max() - climb.feet.step_lengths.min()) if not climb.feet.step_lengths.is_empty() else 0.0, _head_peak, _twist_peak, _bob_high - _bob_low, str(_flips), _palm_float, _toe_worst, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
 	get_tree().quit()
 
 
@@ -593,6 +601,8 @@ func _motion_peaks() -> void: ## the shimmy's human movement is there: the torso
 	if climb == null or climb.state != PlayerClimb.State.HANG:
 		return
 	_twist_peak = maxf(_twist_peak, absf(float(climb._motion["twist"])))
+	_head_peak = maxf(_head_peak, absf(climb.ledge_hands.head_yaw))
+	_head_seen = true
 	_bob_low = minf(_bob_low, float(climb._motion["bob"]))
 	_bob_high = maxf(_bob_high, float(climb._motion["bob"]))
 

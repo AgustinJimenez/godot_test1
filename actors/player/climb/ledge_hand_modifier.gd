@@ -23,6 +23,8 @@ var plane_y := 0.0
 var normal := Vector3.BACK
 var lip := Vector3.ZERO
 var hook := 1.0
+var head_yaw := 0.0 ## rad the head and neck are turned about the vertical (positive to the left): the look toward the reaching hand, third person only (set by the climb)
+var head_pitch := 0.0 ## rad the head is lifted (positive up)
 var dangle := 0.0 ## 0..1, set by the climb: how much the legs dangle (hanging still) rather than stand on the wall
 var sides: Array[StringName] = [&"left", &"right"]
 const FINGER_TURN := 0.5 ## rad a finger bone may turn between two passes (a hand arriving at the ledge brings its fingers over in a few frames)
@@ -50,6 +52,7 @@ func _process_modification_with_delta(_delta: float) -> void:
 		if hold._bones.has(side):
 			_hand(skel, side)
 		_foot(skel, side)
+	_head(skel)
 
 
 ## Modifiers added later (the item hand IK, which relaxes the fingers) would run after this one and undo the fingers: this one moves itself to the end of the list.
@@ -57,6 +60,26 @@ func _stay_last(skel: Skeleton3D) -> void:
 	var count := skel.get_child_count()
 	if count > 0 and skel.get_child(count - 1) != self and skel.get_child(count - 1) is SkeletonModifier3D:
 		skel.move_child.call_deferred(self, count - 1)
+
+
+## The neck and head turned about the vertical by `head_yaw` (the neck a share, the head the rest) and lifted by `head_pitch`: the look at the hand that reaches.
+func _head(skel: Skeleton3D) -> void:
+	if absf(head_yaw) < 0.002 and absf(head_pitch) < 0.002:
+		return
+	var up := (skel.global_transform.basis.inverse() * Vector3.UP).normalized()
+	var neck := skel.find_bone(player_body.resolve_bone_name(&"Neck"))
+	var head := skel.find_bone(player_body.resolve_bone_name(&"Head"))
+	for entry in [[neck, 0.4], [head, 0.6]]:
+		var bone: int = entry[0]
+		if bone < 0:
+			continue
+		var share: float = entry[1]
+		var pose := skel.get_bone_global_pose(bone)
+		var sideways := up.cross(pose.basis.y).normalized() # (the head's own side axis for the lift: a nod about the way the face points is not wanted here)
+		pose.basis = Basis(up, head_yaw * share * amount) * pose.basis
+		if sideways.length_squared() > 0.5:
+			pose.basis = Basis(pose.basis.x.normalized(), -head_pitch * share * amount) * pose.basis
+		skel.set_bone_global_pose(bone, pose)
 
 
 func _hand(skel: Skeleton3D, side: StringName) -> void:
