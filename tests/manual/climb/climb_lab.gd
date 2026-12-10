@@ -24,6 +24,7 @@ const FOOT_STEPS_MIN := 5 ## the feet must have stepped this often in the run, .
 const FOOT_SPREAD_MIN := 0.12 ## ... with steps of different lengths (longest - shortest, m): no two alike
 const ANTIC_FRAMES_MIN := 10 ## frames the arms must have been reaching before the catch (the jump predicts it)
 const ANTIC_WEIGHT_MIN := 0.25 ## and how far up the hands' IK must have been at the catch
+const DEMO_HANG_FRAMES := 420 ## the demo hangs this long (7 s) after being lowered over the edge
 const FLIPS_MAX := 4 ## times one of the pull-up's feedback values may reverse direction
 const KNEE_BACK_MAX := 0.03 ## m a knee may sit behind the hip-ankle line (away from the wall the toes face) while hanging: a knee bends the way the toes point
 const CLIP_DEPTH_MAX := 0.12 ## m, the deepest
@@ -263,10 +264,12 @@ func _physics_process(_delta: float) -> void:
 				_next("demo_hang")
 			elif _phase_frame > 300:
 				_fail("the demo's lowering did not hang")
-		"demo_hang":
-			if _phase_frame == 100:
+		"demo_hang": # hanging from the edge it was lowered over: a long idle (the feet should stay put for seconds), then let go
+			if "--ledge-debug" in OS.get_cmdline_user_args() and _phase_frame % 60 == 1:
+				print("DEMO_HANG f", _phase_frame, " feet steps ", climb.feet.steps)
+			if _phase_frame == DEMO_HANG_FRAMES:
 				_press(&"crouch")
-			elif _phase_frame > 220:
+			elif _phase_frame > DEMO_HANG_FRAMES + 120:
 				_finish()
 		"shimmy":
 			player.movement_input_override = Vector2(1.0, 0.0)

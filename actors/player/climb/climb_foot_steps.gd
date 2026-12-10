@@ -19,8 +19,9 @@ const MIN_TIME := 0.28 # s
 const SWING_OUT := Vector2(0.05, 0.17) # m a stepping foot swings out from the wall
 const SWING_UP := Vector2(0.02, 0.09) # m and up
 const FIDGET_PER_SECOND := 0.35 # chance a second, while the hands work, that a foot makes a small adjustment
-const RESEAT_AFTER := Vector2(1.6, 3.4) # s of standing still before a foot re-seats
-const RESEAT_RISE := 0.07 # m the re-seated foot's height changes (up, then back down the next time)
+const RESEAT_AFTER := Vector2(4.5, 9.0) # s of hanging still before a foot re-seats (a person hangs a while before shifting a foot)
+const RESEAT_SKIP := 0.35 # the chance a re-seat is skipped
+const RESEAT_RISE := 0.05 # m the re-seated foot's height changes (up, then back down the next time)
 const SWAY := 0.012 # m the feet's idle sway
 
 var steps := 0 # counted for the lab checks
@@ -35,7 +36,8 @@ var _wait := {&"left": -1.0, &"right": -1.0} # s: the reaction delay of a foot t
 var _raised := &"left" # the side of the raised foot: the side the body last went to
 var _hop := {} # side -> {from, to, from_h, to_h, t, time, out, up}
 var _idle := 0.0
-var _reseat_in := 2.4
+var _reseat_in := 6.0
+var _raised_applied := &"" # the raised side the feet's heights were last set for
 var _phases := {&"left": [0.0, 1.0, 2.0], &"right": [3.0, 4.0, 5.0]} # the idle sway's own phases
 
 
@@ -44,6 +46,8 @@ func reset(body_u: float) -> void:
 	_lat = {&"left": 0.0, &"right": 0.0}
 	_hj = {&"left": 0.0, &"right": 0.0}
 	_h = {&"left": _height_of(&"left"), &"right": _height_of(&"right")}
+	_raised_applied = _raised
+	_reseat_in = rng.randf_range(RESEAT_AFTER.x, RESEAT_AFTER.y)
 	_wait = {&"left": -1.0, &"right": -1.0}
 	_hop.clear()
 	_idle = 0.0
@@ -95,10 +99,12 @@ func update(body_u: float, want: float, shifting: bool, delta: float) -> void:
 		_wait[side] = -1.0
 		_start(side, place + toward * rng.randf_range(AHEAD.x, AHEAD.y), _height_of(side) + _rolled_height(side))
 		return
-	for side: StringName in _u: # (a foot whose height is not the one it should have: it steps to it, in place)
-		if absf(float(_h[side]) - _height_of(side)) > 0.09:
-			_start(side, float(_u[side]), _height_of(side) + _rolled_height(side))
-			return
+	if _raised != _raised_applied: # (the body turned round: each foot steps to its new height, in place, one after the other)
+		for side: StringName in _u:
+			if absf(float(_h[side]) - (_height_of(side) + float(_hj[side]))) > 0.02:
+				_start(side, float(_u[side]), _height_of(side) + _rolled_height(side))
+				return
+		_raised_applied = _raised
 	if want != 0.0:
 		if rng.randf() < FIDGET_PER_SECOND * delta: # (a small adjustment while the hands work)
 			var side: StringName = &"left" if rng.randf() < 0.5 else &"right"
@@ -107,8 +113,11 @@ func update(body_u: float, want: float, shifting: bool, delta: float) -> void:
 	if _idle >= _reseat_in:
 		_idle = 0.0
 		_reseat_in = rng.randf_range(RESEAT_AFTER.x, RESEAT_AFTER.y)
+		if rng.randf() < RESEAT_SKIP:
+			return
 		var side: StringName = &"left" if rng.randf() < 0.5 else &"right"
-		_start(side, float(_u[side]) + rng.randf_range(-0.03, 0.03), _height_of(side) + (0.0 if absf(float(_h[side]) - _height_of(side)) > 0.05 else RESEAT_RISE * rng.randf_range(0.6, 1.3) * (1.0 if rng.randf() < 0.6 else -0.6)))
+		var rise := RESEAT_RISE * rng.randf_range(0.6, 1.3) * (1.0 if rng.randf() < 0.5 else -1.0)
+		_start(side, float(_u[side]) + rng.randf_range(-0.03, 0.03), _height_of(side) + float(_hj[side]) + rise)
 
 
 func along(side: StringName) -> float:
