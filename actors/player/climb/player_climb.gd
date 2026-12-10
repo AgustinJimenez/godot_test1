@@ -47,13 +47,16 @@ const HOOK_RELEASE_TO := 0.4
 const LEAN_MAX := 1.4 ## rad the chest leans over the ledge toward the hands during the pull-up (the shoulders come down and forward, the planted hands stay in reach longer)
 const SIDE_REACH := 0.85 ## of the arm: how far under the shoulder the hand hangs at the body's side
 const SIDE_OUT := 0.1 ## m out to the side of the shoulder
-const DROP_FROM := 0.12 ## m the arms are short of the edge (with the lean spent) before the hands go to the sides
+const SLIDE_FROM := 0.04 ## m the arms are short of the hold before the palms slide on the floor toward the body
+const SLIDE_SPAN := 0.06
+const SLIDE_MAX := 0.45 ## m a palm slides at most
+const SIDE_FLOOR_REACH := 0.97 ## of the arm: the shoulders higher over the floor than this, the hands leave the platform
 const DROP_SPAN := 0.1
 const DROP_RATE := 4.0 ## 1/s
 const DROP_BACK_RATE := 3.0
 const LEAN_SLACK := 0.92 ## of the arm: the lean begins when a hold is further than this from its shoulder
-const LEAN_SHORT_FULL := 0.18 ## m of shortfall for the whole lean
-const LEAN_UP_RATE := 4.0 ## rad/s
+const LEAN_SHORT_FULL := 0.05 ## m of shortfall for the whole lean
+const LEAN_UP_RATE := 6.0 ## rad/s
 const LEAN_DOWN_RATE := 1.5
 const LEAN_HIPS_HEIGHT := 0.95 ## m the hips are above the capsule's base
 const LEAN_CLEARANCE := 0.14 ## m the leaned chest stays above the ledge's top
@@ -74,6 +77,7 @@ var hands: PlayerHandHoldIKModifier
 var feet := ClimbFootSteps.new() ## the feet of the hang: they step on the wall as the body shimmies
 var _shimmy_lift := 0.0 # m the body is above its hang place while it shimmies
 var _hold_targets := {} # side -> where the ledge holds the hand this frame (before the drop to the sides)
+var _slide_asked := 0.0 # 0..1: how far the planted hands have slid on the platform toward the body (`_update_pull`)
 var _drop_asked := 0.0 # 0..1: how far the hands have gone from the ledge to the body's sides (`_update_pull`: when the arms cannot reach the edge any more)
 var _last_delta := 0.016
 var _lean_asked := 0.0 # rad the arms ask the chest to lean over the ledge (`_update_pull`)
@@ -431,7 +435,7 @@ func _top_position() -> Vector3:
 	return Vector3(point.x, point.y, point.z) - normal * 0.45
 
 
-func _place_hands(weight: float, hook := 1.0, drop := 0.0) -> void:
+func _place_hands(weight: float, hook := 1.0, drop := 0.0, slide := 0.0) -> void:
 	if hands == null:
 		return
 	var normal: Vector3 = _ledge["normal"]
@@ -442,9 +446,15 @@ func _place_hands(weight: float, hook := 1.0, drop := 0.0) -> void:
 	for side: StringName in [&"left", &"right"]:
 		var flat_wrist := on_top + right * (shuffle.along(side) - base) + Vector3.UP * PlayerHandHoldIKModifier.PALM_SKIN # (palm down on the top: the wrist bone is a palm's thickness above the surface)
 		var hooked_wrist := flat_wrist + normal * (HAND_BACK + PlayerHandHoldIKModifier.PALM_SKIN + HOOK_GAP) + Vector3.UP * (HOOK_KNUCKLE_UP - PlayerHandHoldIKModifier.PALM_SKIN - hands.palm_length()) # (hooked: the palm against the face, the knuckles at the lip, the wrist a palm's length under it)
-		hands.targets[side] = flat_wrist.lerp(hooked_wrist, hook) + Vector3.UP * shuffle.lift(side)
+		hands.targets[side] = flat_wrist.lerp(hooked_wrist, hook) + Vector3.UP * (shuffle.lift(side) if state == State.HANG else 0.0) # (a hop frozen half-way when the pull-up began held the hand 7 cm above the platform the whole way up: the lift is only for the hang, where the hops are advanced)
 		_hold_targets[side] = hands.targets[side] # (where the ledge holds the hand: the reach and the lean are worked out against this, not the dropped target)
-		if drop > 0.0 and hands.shoulders.has(side): # (the arms cannot reach the edge any more, the body is over it: the hands go down to the body's sides, hanging from the shoulders, not clamped in the air short of the edge)
+		if slide > 0.0 and hands.shoulders.has(side): # (the arms fall short of the hold: the palm slides on the platform toward the body, flat on the floor, to where it can be reached)
+			var shoulder: Vector3 = hands.shoulders[side]
+			var along := (shoulder - (hands.targets[side] as Vector3)).dot(-normal) # (how far the shoulder is past the hand toward the roof; negative: it is still out over the edge)
+			var floor_hand: Vector3 = (hands.targets[side] as Vector3) - normal * clampf(along, 0.0, SLIDE_MAX) * slide
+			hands.targets[side] = floor_hand
+		_hold_targets[side] = hands.targets[side] if slide <= 0.0 else _hold_targets[side]
+		if drop > 0.0 and hands.shoulders.has(side): # (the arms cannot reach the floor any more, the body is standing up over it: the hands go down to the body's sides, hanging from the shoulders)
 			var down: Vector3 = (hands.shoulders[side] as Vector3) + Vector3.DOWN * hands.arm_reach() * SIDE_REACH + right * (-1.0 if side == &"left" else 1.0) * SIDE_OUT
 			hands.targets[side] = (hands.targets[side] as Vector3).lerp(down, smoothstep(0.0, 1.0, drop))
 	if ledge_hands != null:
@@ -568,6 +578,7 @@ func _play(clip: StringName, blend: float, speed: float, reverse := false) -> vo
 
 func _clear_lean() -> void:
 	_lean_asked = 0.0
+	_slide_asked = 0.0
 	_drop_asked = 0.0
 	if hands != null:
 		hands.lean = 0.0
@@ -627,9 +638,11 @@ func _update_pull(normal: Vector3) -> void:
 		_mantle_pull = move_toward(_mantle_pull, 0.0, PULL_RELAX)
 		_lean_asked = move_toward(_lean_asked, 0.0, LEAN_DOWN_RATE * _last_delta)
 		_drop_asked = move_toward(_drop_asked, 0.0, DROP_BACK_RATE * _last_delta)
+		_slide_asked = move_toward(_slide_asked, 0.0, DROP_BACK_RATE * _last_delta)
 		return
 	var reach := hands.arm_reach() * 0.97
 	var worst := -1.0
+	var vertical := 0.0 # (how far the shoulders are above what the arms reach from the floor, straight down: past that the hands cannot be on the platform at all)
 	var shortfall := 0.0 # (how far the arms are from reaching their holds, the most of the two: the chest leans over the ledge by as much as that asks)
 	for side: StringName in [&"left", &"right"]:
 		if not hands.shoulders.has(side) or not hands.targets.has(side):
@@ -638,13 +651,15 @@ func _update_pull(normal: Vector3) -> void:
 		var flat := Vector3(gap.x, 0.0, gap.z)
 		var excess := gap.length() - reach
 		shortfall = maxf(shortfall, gap.length() - reach * LEAN_SLACK)
+		vertical = maxf(vertical, ((hands.shoulders[side] as Vector3).y - ((_ledge["point"] as Vector3).y + PlayerHandHoldIKModifier.PALM_SKIN)) - reach * SIDE_FLOOR_REACH)
 		if excess > 0.0 and flat.length() > 0.01:
 			worst = maxf(worst, excess * gap.length() / flat.length() * flat.dot(-normal) / flat.length()) # (the part of it along the wall's normal, the way the body is drawn)
 	if worst > 0.0:
 		_mantle_pull = minf(_mantle_pull + worst * PULL_FOLLOW, PULL_MAX)
 	else:
 		_mantle_pull = move_toward(_mantle_pull, 0.0, PULL_RELAX)
-	_drop_asked = move_toward(_drop_asked, clampf((shortfall - DROP_FROM) / DROP_SPAN, 0.0, 1.0), (DROP_RATE if shortfall > DROP_FROM else DROP_BACK_RATE) * _last_delta)
+	_slide_asked = move_toward(_slide_asked, clampf((shortfall - SLIDE_FROM) / SLIDE_SPAN, 0.0, 1.0), (DROP_RATE if shortfall > SLIDE_FROM else DROP_BACK_RATE) * _last_delta)
+	_drop_asked = move_toward(_drop_asked, clampf(vertical / DROP_SPAN, 0.0, 1.0), (DROP_RATE if vertical > 0.0 else DROP_BACK_RATE) * _last_delta)
 	_lean_asked = move_toward(_lean_asked, LEAN_MAX * clampf(shortfall / LEAN_SHORT_FULL, 0.0, 1.0), (LEAN_UP_RATE if shortfall > 0.0 else LEAN_DOWN_RATE) * _last_delta)
 
 
@@ -677,7 +692,7 @@ func _mantle_clip(delta: float) -> void:
 	var room := ((_ledge["point"] as Vector3).y + LEAN_CLEARANCE - hips_y) / chest
 	var allowed := acos(clampf(room, -1.0, 1.0)) if room < 1.0 else 0.0
 	hands.lean = 0.0 if _reverse else minf(_lean_asked * upright, allowed) # (the lowering does not lean: the chest over a ledge it is lowering itself over took the wrists into the wall)
-	_place_hands(1.0 - smoothstep(PUSH_RELEASE_FROM, PUSH_RELEASE_TO, at / length), 1.0 - smoothstep(HOOK_RELEASE_FROM, HOOK_RELEASE_TO, at / length), _drop_asked)
+	_place_hands(1.0 - smoothstep(PUSH_RELEASE_FROM, PUSH_RELEASE_TO, at / length), 1.0 - smoothstep(HOOK_RELEASE_FROM, HOOK_RELEASE_TO, at / length), _drop_asked, _slide_asked)
 	_play(ClimbClips.DOWN if _reverse else ClimbClips.UP, 0.1, UP_SPEED)
 	if clip_time >= length - 0.05:
 		if _reverse:

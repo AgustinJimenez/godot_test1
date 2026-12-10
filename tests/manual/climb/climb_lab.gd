@@ -17,6 +17,7 @@ const FINGER_GAP_MIN := -0.02 ## m a finger may sink into the ledge's top (resti
 const FINGER_GAP_MAX := 0.008 ## m a finger may float above it
 const TOE_IN_DEEP := 0.02 ## m a toe bone (skin allowed for) may be inside the wall for no more than TOE_IN_FRAMES frames: the grab's first frames, the feet still arriving
 const TOE_IN_FRAMES := 8
+const PALM_FLOAT_MAX := 0.05 ## m a wrist may be over the platform's top while the body comes up (the palm lies 1.8 cm over it: the wrist bone is that far above the skin)
 const KNEE_BACK_MAX := 0.03 ## m a knee may sit behind the hip-ankle line (away from the wall the toes face) while hanging: a knee bends the way the toes point
 const CLIP_DEPTH_MAX := 0.12 ## m, the deepest
 const SNAP_TURN_MAX := 80.0 ## deg a joint of the final pose may turn in one frame in any phase (the first frame after the lab put the body somewhere does not count)
@@ -67,6 +68,7 @@ var _eye_inside_frames := 0
 var _clip_frames := 0 ## frames in which a body bone or a wrist is inside the wall volume
 var _finger_gap_min := 1.0 ## the lowest a finger's skin got above the ledge's top (m; negative: in it) while the hands lay on it
 var _finger_gap_max := -1.0 ## and the highest any finger rode (a gap)
+var _palm_float := -1.0 ## the highest a wrist was over the platform's top in the pull-up (m)
 var _toe_frames := 0 ## frames a toe bone was deeper than TOE_IN_DEEP
 var _toe_worst := -1.0 ## the deepest a toe bone went into the wall (m, skin allowed for)
 var _knee_back := 0.0 ## the farthest a knee was behind its leg's line while hanging or shimmying (m)
@@ -443,6 +445,8 @@ func _finish() -> void:
 		_failures.append("the first-person eye was inside the wall for %d frames" % _eye_inside_frames)
 	if _finger_gap_min < FINGER_GAP_MIN or _finger_gap_max > FINGER_GAP_MAX:
 		_failures.append("the fingers on the ledge: %.3f..%.3f m from its top (limits %.3f..%.3f)" % [_finger_gap_min, _finger_gap_max, FINGER_GAP_MIN, FINGER_GAP_MAX])
+	if _palm_float > PALM_FLOAT_MAX:
+		_failures.append("the palms floated %.3f m over the platform in the pull-up (limit %.2f)" % [_palm_float, PALM_FLOAT_MAX])
 	if _toe_frames > TOE_IN_FRAMES:
 		_failures.append("the toes were in the wall %d frames (worst %.3f m)" % [_toe_frames, _toe_worst])
 	if _knee_back > KNEE_BACK_MAX:
@@ -450,10 +454,10 @@ func _finish() -> void:
 	if _clip_frames > CLIP_FRAMES_MAX or _clip_worst > CLIP_DEPTH_MAX:
 		_failures.append("body inside the wall: %d frames, worst %.3f m" % [_clip_frames, _clip_worst])
 	var line := "CLIMB_CHECK %s hand_error=%.3f shimmy=%.2f hang_y=%.2f leap=%.1f regrab=%s " \
-			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f finger_gap=%.3f..%.3f toe_in=%.3f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
+			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f finger_gap=%.3f..%.3f palm_float=%.3f toe_in=%.3f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
 	print(line % ["PASS" if _failures.is_empty() else "FAIL", _hang_hand_error, _shimmy_moved,
 			_hung_from_top, _leap_speed, _regrabbed, _e_hang, _edges_hung, _hops, _walk_off_y, _end_y,
-			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _finger_gap_min, _finger_gap_max, _toe_worst, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
+			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _finger_gap_min, _finger_gap_max, _palm_float, _toe_worst, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
 	get_tree().quit()
 
 
@@ -478,11 +482,31 @@ func _measure_camera() -> void:
 var final_bones: Dictionary = {} ## role -> world position after every modifier ran (the skeleton read back later is the animation again)
 
 func _record_final() -> void:
-	for role in ["LeftHand", "RightHand", "LeftHandIndex1", "LeftHandIndex2", "LeftHandIndex3", "LeftHandThumb1", "LeftHandThumb3", "LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase", "LeftToe_End", "RightToe_End"]:
+	for role in ["LeftHand", "RightHand", "LeftHandIndex1", "LeftHandIndex2", "LeftHandIndex3", "LeftHandThumb1", "LeftHandThumb3", "LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase", "LeftToe_End", "RightToe_End", "RightHandIndex1", "RightHandIndex2", "RightHandIndex3", "RightHandMiddle3", "RightHandPinky3", "RightHandThumb3"]:
 		var index := player.skeleton.find_bone(player.body.resolve_bone_name(StringName(role)))
 		if index >= 0:
 			final_bones[role] = player.skeleton.global_transform * player.skeleton.get_bone_global_pose(index).origin
 	_toe_depth()
+	_palm_floor()
+	_palm_report()
+
+
+func _palm_floor() -> void: ## the hands on the platform's top through the pull-up: how high the wrists were above it while the body was still coming up (before the swing-over)
+	if climb == null or not (_phase == "mantle" or _phase == "demo_up") or _phase_frame < 40 or player.global_position.y > WALL_TOP - 0.55:
+		return
+	for role in ["LeftHand", "RightHand"]:
+		if final_bones.has(role):
+			_palm_float = maxf(_palm_float, (final_bones[role] as Vector3).y - WALL_TOP)
+
+
+func _palm_report() -> void: ## the right hand's height over the platform's top in the pull-up: the wrist bone, the knuckle, the fingertips (m)
+	if not ("--ledge-debug" in OS.get_cmdline_user_args()) or not (_phase == "mantle" or _phase == "demo_up") or _phase_frame % 3 != 0:
+		return
+	var line := "PALM f%d body_y %.2f" % [_phase_frame, player.global_position.y]
+	for role in ["RightHand", "RightHandIndex1", "RightHandIndex2", "RightHandIndex3", "RightHandMiddle3", "RightHandPinky3", "RightHandThumb3"]:
+		if final_bones.has(role):
+			line += " %s %.3f" % [role.replace("RightHand", ""), (final_bones[role] as Vector3).y - WALL_TOP]
+	print(line, " lean ", snappedf(climb.hands.lean, 0.01), " drop ", snappedf(climb._drop_asked, 0.01), " target_y ", snappedf((climb.hands.targets[&"right"] as Vector3).y - WALL_TOP, 0.001), " ledge_y ", snappedf((climb._ledge["point"] as Vector3).y, 0.001), " hold_y ", snappedf((climb._hold_targets[&"right"] as Vector3).y - WALL_TOP, 0.001), " debug_wrist_y ", snappedf((climb.hands.debug_wrist[&"right"] as Vector3).y - WALL_TOP, 0.001))
 
 
 func _toe_depth() -> void: ## how far the toes are inside the wall (m, positive: inside): the wall's face is the plane z = 0 and its top is WALL_TOP
