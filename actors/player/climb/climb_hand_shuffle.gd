@@ -5,9 +5,9 @@ extends RefCounted
 ## ledge (the body's "right") the hand is.
 
 const HOME := 0.22 # m each hand sits from the body when it is still
-const STEP := 0.15 # m a cycle moves: the leading hand reaches this far past its place, the body follows by this much, the trailing hand catches up (the arms reach about 0.17 m sideways from their shoulders)
+const STEP := 0.375 # m a cycle moves: the leading hand reaches this far past its place, the body follows by this much, the trailing hand catches up (the arms reach about 0.17 m sideways from their shoulders)
 const BODY_SPEED := 1.3 # of the shimmy speed while the body shifts between two reaches
-const HOP_TIME := 0.24 # s a hand takes to reach
+const HOP_TIME := 0.45 # s a hand takes to reach
 const LIFT := 0.08 # m a hopping hand rises off the ledge
 const IDLE_RETURN := 0.3 # s of standing still before the hands settle back
 
@@ -66,7 +66,7 @@ func update(body_u: float, want: float, delta: float) -> void:
 			_phase = REACH
 		elif _phase == SHIFT and (body_u - _shift_from) * _dir >= STEP * 0.99:
 			var trail := &"left" if _dir > 0.0 else &"right"
-			_start(trail, body_u + _dir * (STEP - home)) # (the body has shifted over the planted hand: the other hand catches up)
+			_start(trail, body_u - _dir * home) # (the body has shifted over the planted hand: the other hand catches up to its place)
 			_phase = CATCH
 		return
 	_idle += delta
@@ -78,6 +78,11 @@ func update(body_u: float, want: float, delta: float) -> void:
 		if absf(float(_u[side]) - rest) > 0.03:
 			_start(side, rest)
 			return
+
+
+## True while a shimmy cycle is going on (keys held, or one still finishing): the body hangs higher then.
+func cycling(want: float) -> bool:
+	return want != 0.0 or _phase != READY
 
 
 ## A hand is in the air: the body slows (the other arm is at its stretch).

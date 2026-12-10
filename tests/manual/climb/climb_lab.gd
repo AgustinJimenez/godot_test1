@@ -189,15 +189,15 @@ func _physics_process(_delta: float) -> void:
 				_next("shimmy")
 		"demo_right":
 			player.movement_input_override = Vector2(1.0, 0.0)
-			if _phase_frame >= 130:
+			if _phase_frame >= 200:
 				_next("demo_left")
 		"demo_left":
 			player.movement_input_override = Vector2(-1.0, 0.0)
-			if _phase_frame >= 260:
+			if _phase_frame >= 400:
 				_next("demo_right2")
 		"demo_right2":
 			player.movement_input_override = Vector2(1.0, 0.0)
-			if _phase_frame >= 110:
+			if _phase_frame >= 180:
 				_next("demo_pause")
 		"demo_pause":
 			player.movement_input_override = Vector2.ZERO

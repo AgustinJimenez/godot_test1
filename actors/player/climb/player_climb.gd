@@ -30,6 +30,8 @@ const LEAP_UP := 6.5 # m/s a leap off a hold goes up
 const LEAP_OUT := 3.0 # m/s it goes toward / away from the wall or sideways
 const WRIST_HANG := 1.78 # m the wrists are above the capsule in the hang clip (measured)
 const WRIST_UP := 2.0 # the same at the start of the pull-up clip
+const SHIMMY_LIFT := 0.2 ## m the body hangs higher while it shimmies (the elbows bend): a hand then reaches 0.4 m to the side of its shoulder, straight down the arms reach 0.17
+const SHIMMY_LIFT_RATE := 1.0 ## m/s
 const KNEE_SIDE := 0.9 ## the sideways part of the knee pole while the feet are on the wall
 const KNEE_INTO := 0.25 ## and the part toward the wall
 const HANG_BACK := 0.24 # m out from the wall face the capsule hangs with the clips
@@ -56,6 +58,7 @@ const UP_SPEED := 2.0 # the pull-up clip plays this much faster than authored
 var state := State.FREE
 var enabled := true
 var hands: PlayerHandHoldIKModifier
+var _shimmy_lift := 0.0 # m the body is above its hang place while it shimmies
 var _mantle_pull := 0.0 # m the pull-up draws the body toward the wall (`_update_pull`)
 var ledge_hands: PlayerLedgeHandModifier ## the hands lying on the ledge's top (palms down, fingers on the surface); fed by `_place_hands`
 
@@ -251,6 +254,7 @@ func _hang(delta: float) -> void:
 			_ledge = found
 			moved = input.x
 	shuffle.update((_ledge["point"] as Vector3).dot(right), want, delta)
+	_shimmy_lift = move_toward(_shimmy_lift, SHIMMY_LIFT if shuffle.cycling(want) else 0.0, SHIMMY_LIFT_RATE * delta)
 	if _time >= _hang_blend and input.y < -0.5 and _start_mantle():
 		return
 	if _time >= _hang_blend and Input.is_action_just_pressed(&"jump"):
@@ -259,7 +263,7 @@ func _hang(delta: float) -> void:
 	if _time >= _hang_blend and Input.is_action_just_pressed(&"crouch"):
 		_finish(Vector3.ZERO)
 		return
-	var held := _hang_position()
+	var held := _hang_position() + Vector3.UP * _shimmy_lift
 	_player.global_position = _from.lerp(held, smoothstep(0.0, _hang_blend, _time))
 	face(-normal, delta)
 	_place_hands(1.0)
@@ -537,6 +541,7 @@ func _play(clip: StringName, blend: float, speed: float, reverse := false) -> vo
 func _begin_clip(reverse: bool) -> void:
 	_reverse = reverse
 	_mantle_pull = 0.0
+	_shimmy_lift = 0.0
 	_stand_grab = false
 	if reverse:
 		var right := (-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized()
