@@ -11,8 +11,6 @@ extends RefCounted
 enum State { FREE, HANG, MANTLE, WALL }
 
 const GRAB_SPEED_Y := 3.5 # m/s: faster upward than this the jump is still launching
-const HANG_FOOT_HIGH := 0.62 # m above the capsule's base: the toes on the wall face
-const HANG_FOOT_LOW := 0.36
 const HANG_FOOT_OUT := 0.12 # m the ankle is out from the wall face (the foot's thickness)
 const HANG_FOOT_WEIGHT := 0.9
 const GRAB_BLEND := 0.2 # s to settle into the hang
@@ -442,12 +440,12 @@ func _place_hands(weight: float, hook := 1.0) -> void:
 		var in_hang := state == State.HANG
 		for side: StringName in [&"left", &"right"]:
 			var lateral := (-0.17 if side == &"left" else 0.17)
-			var hang_lift := HANG_FOOT_HIGH if side == &"left" else HANG_FOOT_LOW
+			var hang_lift := feet.height(side) # (the raised foot is the one on the side the body goes)
 			var lift := hang_lift if in_hang else lerpf(0.14, hang_lift, _hang_mix)
 			var stepped := feet.along(side) - wall_point.dot(right) # (the feet stand on the wall: they are not carried with the body, they step, re-seat and sway; the pull-up keeps them where they were)
 			var sway := feet.sway(side, _time) if in_hang else Vector2.ZERO
 			var feet_y := base_y - _shimmy_lift # (the feet stay put as the body rises for the shimmy: the knees bend)
-			hands.foot_targets[side] = Vector3(wall_point.x, feet_y + lift + feet.height(side) + sway.x, wall_point.z) + right * stepped + normal * (HANG_FOOT_OUT + feet.out(side) + sway.y)
+			hands.foot_targets[side] = Vector3(wall_point.x, feet_y + lift + sway.x, wall_point.z) + right * stepped + normal * (HANG_FOOT_OUT + feet.out(side) + sway.y)
 		hands.knee_way = (-normal * 0.3 + Vector3.UP * 0.3).normalized()
 		for side: StringName in [&"left", &"right"]: # (the knee bends the way the toes point: toward the wall, so out to the side and up to keep it clear of it; the old pole put the knees out from the wall, backwards)
 			hands.knee_ways[side] = (right * (-1.0 if side == &"left" else 1.0) * KNEE_SIDE - normal * KNEE_INTO + Vector3.UP * 0.5).normalized()

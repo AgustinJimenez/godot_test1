@@ -4,6 +4,8 @@ extends RefCounted
 ## the wall, a little up, and lands at its place again); while the hands are still hanging a foot now and then re-seats (lifts, lands a hand's width higher or lower); a hanging body sways a little.
 ## Positions are one number each, as the hands' (`ClimbHandShuffle`): how far along the ledge (the body's "right") the foot is.
 
+const HIGH := 0.62 # m above the capsule's base: the raised foot (the one on the side the body goes)
+const LOW := 0.36 # and the other
 const LATERAL := 0.17 # m each foot's place is from the body's middle
 const LIMIT := 0.26 # m a foot may be from its place before it steps
 const AHEAD := 0.06 # m past its place a step lands (the body keeps going)
@@ -17,7 +19,8 @@ const SWAY := 0.012 # m the feet's idle sway
 
 var steps := 0 # counted for the lab checks
 var _u := {&"left": 0.0, &"right": 0.0}
-var _h := {&"left": 0.0, &"right": 0.0} # m above the foot's usual height
+var _h := {&"left": HIGH, &"right": LOW} # m above the capsule's base: where each foot stands on the wall
+var _raised := &"left" # the side of the raised foot: the side the body last went to
 var _hop := {} # side -> {from, to, from_h, to_h, t}
 var _idle := 0.0
 var _next := &"left"
@@ -25,7 +28,7 @@ var _next := &"left"
 
 func reset(body_u: float) -> void:
 	_u = {&"left": body_u - LATERAL, &"right": body_u + LATERAL}
-	_h = {&"left": 0.0, &"right": 0.0}
+	_h = {&"left": _height_of(&"left"), &"right": _height_of(&"right")}
 	_hop.clear()
 	_idle = 0.0
 
@@ -40,6 +43,8 @@ func update(body_u: float, want: float, shifting: bool, delta: float) -> void:
 		_h[side] = lerpf(hop["from_h"], hop["to_h"], k)
 		if float(hop["t"]) >= 1.0:
 			_hop.erase(side)
+	if want != 0.0 and _raised != (&"right" if want > 0.0 else &"left"): # (it turned round: the foot on the side it goes to is the raised one now)
+		_raised = &"right" if want > 0.0 else &"left"
 	if not _hop.is_empty() or shifting:
 		return
 	_idle = 0.0 if want != 0.0 else _idle + delta
@@ -54,20 +59,24 @@ func update(body_u: float, want: float, shifting: bool, delta: float) -> void:
 	if worst != &"":
 		var place := body_u + (-LATERAL if worst == &"left" else LATERAL)
 		var toward := signf(place - float(_u[worst]))
-		_start(worst, place + toward * AHEAD, float(_h[worst]))
+		_start(worst, place + toward * AHEAD, _height_of(worst))
 		return
+	for side: StringName in _u: # (a foot whose height is not the one it should have: it steps to it, in place)
+		if absf(float(_h[side]) - _height_of(side)) > 0.02:
+			_start(side, float(_u[side]), _height_of(side))
+			return
 	if want == 0.0 and _idle >= RESEAT_AFTER:
 		_idle = 0.0
 		var side := _next
 		_next = &"right" if side == &"left" else &"left"
-		_start(side, float(_u[side]), 0.0 if float(_h[side]) > 0.01 else RESEAT_RISE)
+		_start(side, float(_u[side]), _height_of(side) + (0.0 if absf(float(_h[side]) - _height_of(side)) > 0.01 else RESEAT_RISE))
 
 
 func along(side: StringName) -> float:
 	return float(_u[side])
 
 
-## The foot's height above its usual place (m), a step's lift on top.
+## The foot's height above the capsule's base (m), a step's lift on top.
 func height(side: StringName) -> float:
 	return float(_h[side]) + SWING_UP * _arc(side)
 
@@ -81,6 +90,10 @@ func out(side: StringName) -> float:
 func sway(side: StringName, time: float) -> Vector2:
 	var phase := 0.0 if side == &"left" else PI
 	return Vector2(sin(time * 1.7 + phase), sin(time * 1.1 + phase + 1.0)) * SWAY
+
+
+func _height_of(side: StringName) -> float:
+	return HIGH if side == _raised else LOW
 
 
 func stepping() -> bool:
