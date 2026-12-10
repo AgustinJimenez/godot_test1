@@ -39,7 +39,7 @@ const PALM_CUP := {"Ring": 0.3, "Pinky": 0.5} ## rad: the most the ring and litt
 const CUP_FROM_KNUCKLE := 70.0 ## degrees: the knuckle closes on the item by itself up to this bend, then the palm's cup comes first (round a thin rod a cup at once brings the knuckle down beside it and the finger hooks over it)
 const METACARPAL_BASE := 0.35 ## where the ring and little fingers' metacarpals turn: this share of the way from the wrist (level with it, on the finger's side) to the knuckle (a real metacarpal's base joint; PALM_CUP's ranges, 11 and 20 degrees, are real ones about it)
 const METACARPAL_SKIN := 1.0 ## the share of the hand bone's hold on the palm's skin over the ring and little fingers' metacarpals that moves to those bones (`_add_metacarpals`)
-const REFINE_BUDGET_US := 5000 ## the time the grip's search may spend in a frame, past the first finger it looks at: with more it needs it goes on the next frame (the physics ticks take longer than a tick and the game stalls: a hand closing on an item cost 40 ms a tick)
+const REFINE_BUDGET_US := 4000 ## the time the grip's search may spend in a frame, past the first finger it looks at: with more it needs it goes on the next frame (the physics ticks take longer than a tick and the game stalls: a hand closing on an item cost 40 ms a tick)
 const PALM_SHIFT := 0.02 ## m the item's centre sits towards the fingers from the middle of the palm
 const FINGER_RADIUS := {"Index": 0.0115, "Middle": 0.0115, "Ring": 0.011, "Pinky": 0.0095, "Thumb": 0.015} ## m: the flesh round each finger's bones (the hand mesh's skin is this far from the bone line: median 8-14 mm, p90 11-20; `hand_grab_lab --skin-radii`)
 const CLOSE_LIKE_A_FIST := true ## the fingers close together like a fist until they meet the item (false: one joint after the other, the knuckle first, laying each bone on the item)
@@ -57,7 +57,8 @@ const SHAFT_TOUCH := 0.0005 ## m: a thumb bone this near a shaft lies on it (rou
 const THUMB_ROUND_CLEAR := 0.012 ## m: how far out the thumb stays (beyond where it goes) while it is still on its way round a shaft, over the fingers there
 const THUMB_SEARCH_FROM := 0.85 ## the grip from which the thumb is searched onto the item (round a shaft the search takes one frame: early, it is never seen through the index)
 const SHAFT_BASE_STEP := 0.002 ## m: how much wider the thumb's base bone lies round a shaft each time its first bone is found in the palm
-const SHAFT_FRAME_BUDGET_US := 8000 ## the most the thumb search takes of one frame; what is left waits for the next frame (windowed runs)
+const CONTACT_VIEW_AFTER_US := 3000 ## the labs' contact view (5 ms a look) waits for a frame in which the pass is not already this long: it showed on the frames that had the search, the closures and the thumb too, 12 ms a tick, and with the editor's debugger over it the ticks fell behind (6 fps at a grab)
+const SHAFT_FRAME_BUDGET_US := 2500 ## the most the thumb search takes of one frame; what is left waits for the next frame (windowed runs)
 const SHAFT_STEPS_PER_FRAME := 24 ## search steps round a shaft within one frame (the thumb is laid again after each)
 const SHAFT_THIN_RESOLUTION := 0.0006 ## m: the finest the halving goes
 const SHAFT_THIN_MAX := 0.012 ## m: the most a thumb bone lies nearer to a shaft than `THUMB_SHAFT_THICKNESS`
@@ -299,7 +300,26 @@ func _find_bones() -> void:
 				(pair[1] as Dictionary)[side] = found
 
 
+var _contact_view_late := false ## the contact view was due and waits for a shorter pass
+var _pass_start_us := 0 ## when this modification pass began
+var pass_us := 0 ## the labs' timing: the microseconds the last modification pass took
+var pass_us_max := 0 ## ...the longest since the lab last reset it
+var phase_now := {} ## the labs' timing: microseconds by phase in this pass
+var phase_worst := {} ## ...in the longest pass
+
+
 func _process_modification_with_delta(delta: float) -> void:
+	var started := Time.get_ticks_usec()
+	_pass_start_us = started
+	phase_now = {}
+	_modify(delta)
+	pass_us = Time.get_ticks_usec() - started
+	if pass_us > pass_us_max:
+		pass_us_max = pass_us
+		phase_worst = phase_now
+
+
+func _modify(delta: float) -> void:
 	var skel := get_skeleton()
 	if skel == null:
 		return
@@ -329,8 +349,12 @@ func _process_modification_with_delta(delta: float) -> void:
 		_relax_amount = 0.0
 	for relax_side: StringName in [&"right", &"left"]:
 		if _relax_amount > 0.0 and _bones.has(relax_side) and (_grip_amount < 1.0 or (relax_side == &"right" and grip_radius > 0.0 and close_amount < 0.0 and item_closure > 0.0)): # (with a closure the relax pass IS the grip: it keeps running at full grip, or the hand reopens)
+			var phase_t := Time.get_ticks_usec()
 			var closures: Dictionary = _item_closures(skel, relax_side) if (relax_side == &"right" and grip_radius > 0.0 and close_amount < 0.0) else {} # (an item to grip: the fingers close on it by the closure each one has found)
+			phase_now["closures"] = Time.get_ticks_usec() - phase_t
+			phase_t = Time.get_ticks_usec()
 			_relax_hand(skel, relax_side, _relax_amount * (1.0 if grip_radius > 0.0 else 1.0 - _grip_amount), closures)
+			phase_now["relax_hand"] = Time.get_ticks_usec() - phase_t
 			if close_amount > 0.0 and closures.is_empty():
 				_close_thumb(skel, relax_side, clampf((close_amount - FIST_THUMB_START) / (1.0 - FIST_THUMB_START), 0.0, 1.0) * _relax_amount * (1.0 - _grip_amount)) # (the fingers curl first, then the thumb comes over them: it is never inside their curl)
 			if relax_side == &"right" and close_amount > 0.0 and closures.is_empty() and Engine.get_physics_frames() % FIST_CHECK_EVERY == 0:
@@ -369,7 +393,9 @@ func _process_modification_with_delta(delta: float) -> void:
 					weight, way, outward + Vector3.DOWN * 0.2, side == &"right" and arm_limits)
 			_turn_palm_to(skel, side)
 	if _grip_amount > 0.0 and _bones.has(&"right"): # (the fingers close whether the IK or an animation has the arm)
+		var grip_t := Time.get_ticks_usec()
 		_grip_fingers(skel, &"right")
+		phase_now["grip_fingers"] = Time.get_ticks_usec() - grip_t
 	for side: StringName in foot_targets:
 		if foot_weight > 0.0 and _leg_bones.has(side):
 			var way := (to_local.basis * knee_way).normalized()
@@ -640,7 +666,9 @@ func _grip_fingers(skel: Skeleton3D, side: StringName) -> void:
 		if chain.size() == 3: # (no leaf bone: the tip is a little past the last joint)
 			points.append(_virtual_tip(skel, chain))
 		if finger == "Thumb": # (the thumb opposes the fingers: a few passes of CCD put its tip on the item's surface, nearest point first)
+			var _p_thumb_surface := Time.get_ticks_usec()
 			_thumb_to_surface(skel, chain, center, half_axis, skel.get_bone_global_pose(hand))
+			phase_now["thumb_surface"] = phase_now.get("thumb_surface", 0) + Time.get_ticks_usec() - _p_thumb_surface
 			for joint in points.size():
 				if joint < chain.size():
 					points[joint] = skel.get_bone_global_pose(chain[joint]).origin
@@ -709,15 +737,31 @@ func _grip_fingers(skel: Skeleton3D, side: StringName) -> void:
 		debug_clip[finger] = _skin_penetration(skel, chain, finger, center, half_axis)
 		debug_segments[finger] = _segment_gaps(skel, chain, finger, center, half_axis)
 	if not _closures.is_empty():
+		var _p_refine_closures := Time.get_ticks_usec()
 		_refine_closures(skel, center, half_axis)
+		phase_now["refine_closures"] = phase_now.get("refine_closures", 0) + Time.get_ticks_usec() - _p_refine_closures
+	var _p_thumb_step := Time.get_ticks_usec()
 	_thumb_step(skel, center, half_axis)
+	phase_now["thumb_step"] = phase_now.get("thumb_step", 0) + Time.get_ticks_usec() - _p_thumb_step
+	var _p_spread_apart := Time.get_ticks_usec()
 	_spread_apart(skel)
+	phase_now["spread_apart"] = phase_now.get("spread_apart", 0) + Time.get_ticks_usec() - _p_spread_apart
 	if palm_check_on and Engine.get_physics_frames() % 6 == 0:
+		var _p_palm_clipping := Time.get_ticks_usec()
 		debug_palm_clip = palm_clipping(skel) # (the hand holding an item)
+		phase_now["palm_clipping"] = phase_now.get("palm_clipping", 0) + Time.get_ticks_usec() - _p_palm_clipping
 	if palm_check_on and Engine.get_physics_frames() % 6 == 3:
+		var _p_grip_coverage := Time.get_ticks_usec()
 		debug_coverage = grip_coverage(skel, center, half_axis)
-	if contact_view_touch > 0.0 and Engine.get_physics_frames() % 3 == 0: # (the labs' contact view: measured here, where the pose is final)
-		debug_contacts = contact_report(skel, contact_view_touch)
+		phase_now["grip_coverage"] = phase_now.get("grip_coverage", 0) + Time.get_ticks_usec() - _p_grip_coverage
+	if contact_view_touch > 0.0 and (Engine.get_physics_frames() % 10 == 0 or _contact_view_late): # (the labs' contact view: measured here, where the pose is final; a frame whose pass is long already leaves it to the next one)
+		if _refine_budget_on and Time.get_ticks_usec() - _pass_start_us > CONTACT_VIEW_AFTER_US:
+			_contact_view_late = true
+		else:
+			_contact_view_late = false
+			var _p_contact_report := Time.get_ticks_usec()
+			debug_contacts = contact_report(skel, contact_view_touch)
+			phase_now["contact_report"] = phase_now.get("contact_report", 0) + Time.get_ticks_usec() - _p_contact_report
 
 
 ## The share of a fist each finger closes to on the item in the hand. It starts from the item's own closure (`Item.grip_closure`, the largest at which the hand's real skin touches the item's real mesh without

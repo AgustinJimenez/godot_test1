@@ -376,7 +376,9 @@ func _physics_process(_delta: float) -> void:
 		_clip_fingers_report()
 	_frame += 1
 	if OS.get_environment("FPSLOG") != "" and _frame % 120 == 0:
-		print("FPS ", _frame, " ", Engine.get_frames_per_second(), " process ", snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.1), " ms physics ", snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.1), " ms")
+		print("FPS ", _frame, " ", Engine.get_frames_per_second(), " process ", snappedf(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.1), " ms physics ", snappedf(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, 0.1), " ms hand pass max ", (player.item_hands.modifier.pass_us_max / 1000.0 if player.item_hands != null and player.item_hands.modifier != null else 0.0), " ms ", player.item_hands.modifier.phase_worst if player.item_hands != null and player.item_hands.modifier != null else {})
+		if player.item_hands != null and player.item_hands.modifier != null:
+			player.item_hands.modifier.pass_us_max = 0
 	if player.item_hands != null and player.item_hands.modifier == null and _frame >= 20:
 		player.item_hands._ready_skeleton() # (the hand IK is made the first time the hands are used)
 	if player.item_hands != null and player.item_hands.modifier != null and player.item_hands.modifier.hand_mesh_version != _hand_mesh_seen: # (the modifier rebuilt the hand's meshes with its metacarpals: the copies here are read again)
