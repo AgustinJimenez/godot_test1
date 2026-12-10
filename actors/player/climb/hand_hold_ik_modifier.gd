@@ -96,6 +96,7 @@ var weight := 0.0
 var foot_targets: Dictionary = {}
 var foot_weight := 0.0
 var knee_way := Vector3.BACK # world direction the knees point
+var shoulders: Dictionary = {} ## side -> where the shoulder joint was in the last pass (world), for the climb's reach correction
 var knee_ways: Dictionary = {} ## side -> world direction for that knee (overrides `knee_way`): a knee bends the way the toes point, so on a wall it goes sideways and up, not out from it
 var debug_bones: Dictionary = {} # role -> bone (world) as this pass left it (labs: the skeleton is posed again after the modifiers, so it cannot be read back later)
 var anim_wrist := Vector3.ZERO ## the right wrist, elbow and shoulder (world) as the animation alone has them: recorded at the start of each pass, before this modifier changes anything (a script reading the skeleton gets the last frame's final pose, this modifier's own result included)
@@ -389,6 +390,7 @@ func _modify(delta: float) -> void:
 			var outward := Vector3(signf(skel.get_bone_global_pose(_bones[side][0]).origin.x), 0.0, 0.0)
 			if is_zero_approx(outward.x):
 				outward.x = 1.0 if side == &"right" else -1.0
+			shoulders[side] = skel.global_transform * skel.get_bone_global_pose(_bones[side][0]).origin
 			var way := (outward * elbow_out + Vector3.DOWN * (1.0 - elbow_out) + skel.global_transform.basis.inverse() * elbow_pull).normalized()
 			debug_wrist[side] = _reach(skel, _bones[side], to_local * (targets[side] as Vector3),
 					weight, way, outward + Vector3.DOWN * 0.2, side == &"right" and arm_limits)

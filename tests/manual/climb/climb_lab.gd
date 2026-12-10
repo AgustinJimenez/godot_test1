@@ -418,6 +418,10 @@ func _measure_camera() -> void:
 
 
 func _measure_knees() -> void:
+	if "--ledge-debug" in OS.get_cmdline_user_args() and _phase == "mantle" and climb != null and climb.hands.targets.has(&"right") and _phase_frame % 6 == 0:
+		var bone := player.skeleton.find_bone(player.body.resolve_bone_name(&"RightHand"))
+		var wrist: Vector3 = player.skeleton.global_transform * player.skeleton.get_bone_global_pose(bone).origin
+		print("MANTLE_R ", _phase_frame, " w ", snappedf(climb.hands.weight, 0.01), " body_y ", snappedf(player.global_position.y, 0.01), " wrist-target ", snappedf((climb.hands.debug_wrist[&"right"] as Vector3).distance_to(climb.hands.targets[&"right"]), 0.001), " wrist_y ", snappedf((climb.hands.debug_wrist[&"right"] as Vector3).y, 0.01), " shoulder-target ", climb.hands.targets[&"right"] - climb.hands.debug_bones[&"RightArm"], " arm ", snappedf(climb.hands.debug_bones[&"RightArm"].distance_to(climb.hands.targets[&"right"]), 0.01))
 	if climb != null and climb.ledge_hands != null and climb.ledge_hands.amount > 0.95 and _phase in ["hang", "shimmy"] and climb._time > 0.4: # (the first 0.4 s the hands are still arriving from below the lip)
 		for key in climb.ledge_hands.debug_gap:
 			if climb.shuffle.lift(StringName(String(key).get_slice("/", 0))) > 0.004:

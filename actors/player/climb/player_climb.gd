@@ -40,6 +40,11 @@ const STAND_GRAB_MAX := 2.6 # m: the highest
 const STAND_GRAB_SPEED := 1.0 # the reach clip plays at this rate
 const STAND_GRAB_MAX_SPEED := 2.0 # m/s the body may be moving over the floor for the reach (faster: the jump takes it)
 const STAND_HANG_BLEND := 0.45 # s the body takes to rise from the reach to the hang
+const PUSH_RELEASE_FROM := 0.4 ## of the pull-up clip: the planted hands let go of the top (the shoulders are over them by then)
+const PUSH_RELEASE_TO := 0.7
+const PULL_MAX := 0.2 ## m the pull-up draws the body toward the wall to keep the shoulders within the arms' reach of the planted hands (the clip's body swings out to 0.7 m, its arms are longer than this rig's)
+const PULL_FOLLOW := 0.7 ## of the reach excess corrected each frame
+const PULL_RELAX := 0.02 ## m a frame the correction relaxes while the arms have slack
 const MANTLE_BULGE := 0.10 # m the pull-up and the lowering keep the body out from the wall at their middle
 const IK_FADE := 0.18 # s the hands' and feet's IK takes to come in and to go out (the pose snapped 40-135 deg at each grab, let-go and leap when it stepped from 0 to 1)
 const UP_SPEED := 2.0 # the pull-up clip plays this much faster than authored
@@ -47,6 +52,7 @@ const UP_SPEED := 2.0 # the pull-up clip plays this much faster than authored
 var state := State.FREE
 var enabled := true
 var hands: PlayerHandHoldIKModifier
+var _mantle_pull := 0.0 # m the pull-up draws the body toward the wall (`_update_pull`)
 var ledge_hands: PlayerLedgeHandModifier ## the hands lying on the ledge's top (palms down, fingers on the surface); fed by `_place_hands`
 
 var _player: Player
@@ -519,6 +525,7 @@ func _play(clip: StringName, blend: float, speed: float, reverse := false) -> vo
 ## Starts the pull-up clip (or, `reverse`, its lowering into a hang).
 func _begin_clip(reverse: bool) -> void:
 	_reverse = reverse
+	_mantle_pull = 0.0
 	_stand_grab = false
 	if reverse:
 		var right := (-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized()
@@ -556,6 +563,28 @@ func _stand_grab_clip(delta: float) -> void:
 		state = State.HANG
 
 
+## The body drawn toward the wall as far as the shoulders need to stay within the arms' reach of the planted hands: how far the arms fall short last frame (the hands' IK reads the shoulders)
+## is corrected a share at a time, and relaxes while the arms have slack.
+func _update_pull(normal: Vector3) -> void:
+	if hands == null or hands.weight < 0.3 or hands.targets.is_empty():
+		_mantle_pull = move_toward(_mantle_pull, 0.0, PULL_RELAX)
+		return
+	var reach := hands.arm_reach() * 0.97
+	var worst := -1.0
+	for side: StringName in [&"left", &"right"]:
+		if not hands.shoulders.has(side) or not hands.targets.has(side):
+			continue
+		var gap: Vector3 = (hands.targets[side] as Vector3) - (hands.shoulders[side] as Vector3)
+		var flat := Vector3(gap.x, 0.0, gap.z)
+		var excess := gap.length() - reach
+		if excess > 0.0 and flat.length() > 0.01:
+			worst = maxf(worst, excess * gap.length() / flat.length() * flat.dot(-normal) / flat.length()) # (the part of it along the wall's normal, the way the body is drawn)
+	if worst > 0.0:
+		_mantle_pull = minf(_mantle_pull + worst * PULL_FOLLOW, PULL_MAX)
+	else:
+		_mantle_pull = move_toward(_mantle_pull, 0.0, PULL_RELAX)
+
+
 func _mantle_clip(delta: float) -> void:
 	_time += delta
 	var length := ClimbClips.length(ClimbClips.UP)
@@ -566,11 +595,14 @@ func _mantle_clip(delta: float) -> void:
 	var held := _origin + Basis(Vector3.UP, atan2(normal.x, normal.z)) * off
 	held += normal * MANTLE_BULGE * sin(PI * at / length) # (the legs swing against the wall in the clip: the body goes a little out from it between the hang and the top)
 	var pos := _from.lerp(held, smoothstep(0.0, 0.25, _time))
+	if not _reverse:
+		_update_pull(normal)
+	pos -= normal * _mantle_pull
 	_player.global_position = pos.lerp(_top_position(), smoothstep(length - 0.35, length - 0.05, at))
 	face(-normal, delta)
 	var progress := clip_time / length
 	_hang_mix = smoothstep(0.55, 0.95, progress) if _reverse else 1.0 - smoothstep(0.0, 0.3, _time)
-	_place_hands(1.0 - smoothstep(0.1, 0.4, at / length))
+	_place_hands(1.0 - smoothstep(PUSH_RELEASE_FROM, PUSH_RELEASE_TO, at / length))
 	_play(ClimbClips.DOWN if _reverse else ClimbClips.UP, 0.1, UP_SPEED)
 	if clip_time >= length - 0.05:
 		if _reverse:
