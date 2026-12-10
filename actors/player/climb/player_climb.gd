@@ -30,9 +30,15 @@ const LEAP_UP := 6.5 # m/s a leap off a hold goes up
 const LEAP_OUT := 3.0 # m/s it goes toward / away from the wall or sideways
 const WRIST_HANG := 1.78 # m the wrists are above the capsule in the hang clip (measured)
 const WRIST_UP := 2.0 # the same at the start of the pull-up clip
-const HANG_BACK := 0.18 # m out from the wall face the capsule hangs with the clips
+const HANG_BACK := 0.24 # m out from the wall face the capsule hangs with the clips
 const GRAB_CLIP_SPEED := 3.0 # the jump-to-hang clip plays this much faster than authored
 const GRAB_CLIP_TIME := 0.5 # s before the hang idle takes over
+const STAND_GRAB_MIN := 1.7 # m above the feet: the lowest ledge a standing body reaches up to (the clip is for about 2.2 m)
+const STAND_GRAB_MAX := 2.6 # m: the highest
+const STAND_GRAB_SPEED := 1.0 # the reach clip plays at this rate
+const STAND_GRAB_MAX_SPEED := 2.0 # m/s the body may be moving over the floor for the reach (faster: the jump takes it)
+const STAND_HANG_BLEND := 0.45 # s the body takes to rise from the reach to the hang
+const IK_FADE := 0.18 # s the hands' and feet's IK takes to come in and to go out (the pose snapped 40-135 deg at each grab, let-go and leap when it stepped from 0 to 1)
 const UP_SPEED := 2.0 # the pull-up clip plays this much faster than authored
 
 var state := State.FREE
@@ -52,11 +58,21 @@ var _down_time := 0.0 # s the stick has asked for DOWN with no hold below
 var clips_ok := false # the hang clips are in the animation library
 var _hang_back := SHOULDER_BACK
 var _wrist_up := WRIST_UP
+var _foot_ik_drops: Array = [0.0, 0.0] # the foot IK's pelvis drop limits to give back after the climb
 var _foot_ik_weight := -1.0 # the foot IK weight to give back after the climb (-1 = not held)
 var _clip: StringName = &""
 var _grab_pending := false
 var _reverse := false # the pull-up clip plays backwards: lowering into a hang
 var _origin := Vector3.ZERO # capsule position when the pull-up clip is at its start
+var _stand_grab := false # the MANTLE state is the reach from standing (not the pull-up or the lowering)
+var _hang_blend := GRAB_BLEND # s the capsule takes to settle into the hang place
+var _hands_ready := false # the hands' places along the ledge are set already (a lowering sets them: the hang does not put them back to either side of the body)
+var _foot_head := 0.0 # s of the hang's foot ramp already done when the hang starts (after a lowering the feet are on the wall already: the ramp does not start again from nothing)
+var _hang_mix := 0.0 # in a pull-up or a lowering: 1 = the feet where a hang has them, 0 = where a pull-up has them (they move from one to the other, not in one frame)
+var _ik_blend := 0.0 # how much of the climb's hand and foot IK is on (it fades in and out, never steps)
+var _fade_out := false # the climb is over and its IK is still fading out
+var _hand_weight := 0.0 # what the climb asked of the hands / feet before the fade scaled it
+var _foot_weight := 0.0
 
 
 func setup(player: Player, hand_modifier: PlayerHandHoldIKModifier) -> PlayerClimb:
@@ -75,31 +91,101 @@ func update(delta: float) -> bool:
 	if not enabled or _player == null:
 		return false
 	_cooldown = maxf(_cooldown - delta, 0.0)
-	_foot_ik_hold(state != State.FREE)
+	_foot_ik_hold(state != State.FREE or _fade_out)
 	match state:
 		State.FREE:
 			balance.update(delta)
-			return _try_drop_to_hang() or _try_grab()
+			if _try_drop_to_hang() or _try_stand_grab() or _try_grab():
+				return true
+			_fade_out_step(delta)
+			return false
 		State.HANG:
 			_hang(delta)
 		State.MANTLE:
 			_mantle(delta)
 		State.WALL:
 			_on_wall(delta)
+	if state != State.FREE: # (a handler may have let go in this very frame: its fade-out is next frame's)
+		_fade_in_step(delta)
 	return true
 
 
-## The foot IK plants feet on whatever is under them (the ledge top, the floor): off while the climb owns the legs.
+## The foot IK plants feet on whatever is under them (the ledge top, the floor): it gives way to the climb's own IK as that fades in and comes back as it fades out (a step from one to the other was a 40-60 deg snap of both legs). Its pelvis drop is held at zero meanwhile: a weight of 0 still lowers the pelvis towards a floor that is far below the feet, a 0.4 m drop of the whole body in a standing grab (the body rises, the floor stays); the pelvis settles back by the foot IK's own release speed.
 func _foot_ik_hold(hold: bool) -> void:
 	var v2 := _player.skeleton.get_node_or_null("FootIKV2")
-	if v2 == null or hold == (_foot_ik_weight >= 0.0):
+	if v2 == null:
 		return
-	if hold:
+	if hold and _foot_ik_weight < 0.0:
 		_foot_ik_weight = v2.weight
-		v2.weight = 0.0
-	else:
+		_foot_ik_drops = [v2.max_pelvis_drop, v2.moving_pelvis_drop]
+	if _foot_ik_weight < 0.0:
+		return
+	v2.weight = _foot_ik_weight * (1.0 - _ik_blend)
+	if hold:
+		v2.max_pelvis_drop = 0.0
+		v2.moving_pelvis_drop = 0.0
+	if not hold and _ik_blend <= 0.0:
 		v2.weight = _foot_ik_weight
+		v2.max_pelvis_drop = _foot_ik_drops[0]
+		v2.moving_pelvis_drop = _foot_ik_drops[1]
 		_foot_ik_weight = -1.0
+
+
+## The climb's own frame is done: what it asked of the IK is scaled by how far the fade has come.
+func _fade_in_step(delta: float) -> void:
+	_fade_out = false
+	_ik_blend = move_toward(_ik_blend, 1.0, delta / IK_FADE)
+	if hands == null:
+		return
+	_hand_weight = hands.weight
+	_foot_weight = hands.foot_weight
+	hands.weight = _hand_weight * _ik_blend
+	hands.foot_weight = _foot_weight * _ik_blend
+
+
+## After the climb: the hands and feet let go over IK_FADE instead of in one frame.
+func _fade_out_step(delta: float) -> void:
+	if not _fade_out or hands == null:
+		return
+	_ik_blend = move_toward(_ik_blend, 0.0, delta / IK_FADE)
+	hands.weight = _hand_weight * _ik_blend
+	hands.foot_weight = _foot_weight * _ik_blend
+	if _ik_blend <= 0.0:
+		_fade_out = false
+		hands.weight = 0.0
+		hands.targets.clear()
+		hands.foot_weight = 0.0
+		hands.foot_targets.clear()
+
+
+## Jump at a wall while standing, the ledge in reach of the arms: the body crouches, springs and catches it (the reach clip), then rises into the hang.
+func _try_stand_grab() -> bool:
+	if not clips_ok or _cooldown > 0.0 or not _player.is_on_floor() or not Input.is_action_just_pressed(&"jump"):
+		return false
+	if Vector3(_player.velocity.x, 0.0, _player.velocity.z).length() > STAND_GRAB_MAX_SPEED:
+		return false
+	var ledge := ClimbProbe.find(_player.get_world_3d(), _player.global_position, -_player.global_basis.z,
+			_player.collision_mask, [_player.get_rid()])
+	if ledge.is_empty():
+		return false
+	var rise: float = (ledge["top"] as float) - _player.global_position.y
+	if rise < STAND_GRAB_MIN or rise > STAND_GRAB_MAX:
+		return false
+	_ledge = ledge
+	_from = _player.global_position
+	_time = 0.0
+	_foot_head = 0.0
+	_hands_ready = false
+	_hang_blend = STAND_HANG_BLEND
+	_stand_grab = true
+	_hang_mix = 0.0
+	shuffle.reset((_ledge["point"] as Vector3).dot((-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized()))
+	_reverse = false
+	_grab_pending = false
+	_clip = &""
+	state = State.MANTLE
+	_player.velocity = Vector3.ZERO
+	return true
 
 
 func _try_grab() -> bool:
@@ -121,6 +207,10 @@ func _try_grab() -> bool:
 	_ledge = ledge
 	_from = _player.global_position
 	_time = 0.0
+	_foot_head = 0.0
+	_hands_ready = false
+	_hang_blend = GRAB_BLEND
+	_stand_grab = false
 	_grab_pending = true
 	state = State.HANG
 	_player.velocity = Vector3.ZERO
@@ -134,10 +224,10 @@ func _hang(delta: float) -> void:
 	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
 	if movement_override() is Vector2:
 		input = movement_override()
-	if _time <= delta * 1.5: # just grabbed: the hands start either side of the body
+	if _time <= delta * 1.5 and not _hands_ready: # just grabbed: the hands start either side of the body
 		shuffle.reset((_ledge["point"] as Vector3).dot(right))
 	var moved := 0.0
-	if input.x != 0.0 and _time >= GRAB_BLEND:
+	if input.x != 0.0 and _time >= _hang_blend:
 		var next := (_ledge["point"] as Vector3) + right * input.x * SHIMMY_SPEED * delta
 		var found := ClimbProbe.follow(_player.get_world_3d(), _ledge, next,
 				_player.collision_mask, [_player.get_rid()])
@@ -145,16 +235,16 @@ func _hang(delta: float) -> void:
 			_ledge = found
 			moved = input.x
 	shuffle.update((_ledge["point"] as Vector3).dot(right), signf(moved), delta)
-	if _time >= GRAB_BLEND and input.y < -0.5 and _start_mantle():
+	if _time >= _hang_blend and input.y < -0.5 and _start_mantle():
 		return
-	if _time >= GRAB_BLEND and Input.is_action_just_pressed(&"jump"):
+	if _time >= _hang_blend and Input.is_action_just_pressed(&"jump"):
 		_leap(_ledge["normal"], input)
 		return
-	if _time >= GRAB_BLEND and Input.is_action_just_pressed(&"crouch"):
+	if _time >= _hang_blend and Input.is_action_just_pressed(&"crouch"):
 		_finish(Vector3.ZERO)
 		return
 	var held := _hang_position()
-	_player.global_position = _from.lerp(held, smoothstep(0.0, GRAB_BLEND, _time))
+	_player.global_position = _from.lerp(held, smoothstep(0.0, _hang_blend, _time))
 	face(-normal, delta)
 	_place_hands(1.0)
 	_animate_hang(delta)
@@ -172,11 +262,15 @@ func _start_mantle() -> bool:
 		return true
 	_from = _player.global_position
 	_time = 0.0
+	_hang_mix = 0.0
 	state = State.MANTLE
 	return normal != Vector3.ZERO
 
 
 func _mantle(delta: float) -> void:
+	if _stand_grab:
+		_stand_grab_clip(delta)
+		return
 	if clips_ok:
 		_mantle_clip(delta)
 		return
@@ -251,6 +345,8 @@ func _try_drop_to_hang() -> bool:
 	if clips_ok:
 		_begin_clip(true)
 		return true
+	_foot_head = 0.0
+	_hands_ready = false
 	state = State.HANG
 	_player.velocity = Vector3.ZERO
 	return true
@@ -258,16 +354,20 @@ func _try_drop_to_hang() -> bool:
 
 func _finish(velocity: Vector3) -> void:
 	state = State.FREE
+	_stand_grab = false
 	_cooldown = COOLDOWN
 	_player.velocity = velocity
 	if clips_ok:
 		_clip = &""
+		_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 600
 		_player.body._airborne = false # the next update_motion starts the jump or the idle
 	if hands != null:
-		hands.weight = 0.0
-		hands.targets.clear()
-		hands.foot_weight = 0.0
-		hands.foot_targets.clear()
+		_fade_out = _ik_blend > 0.0 # (the IK fades out in the next frames, FREE's update)
+		if not _fade_out:
+			hands.weight = 0.0
+			hands.targets.clear()
+			hands.foot_weight = 0.0
+			hands.foot_targets.clear()
 
 
 ## Where the body hangs: against the wall, the hands the arm's length under the edge.
@@ -304,11 +404,14 @@ func _place_hands(weight: float) -> void:
 		var in_hang := state == State.HANG
 		for side: StringName in [&"left", &"right"]:
 			var lateral := (-0.17 if side == &"left" else 0.17)
-			var lift := ((HANG_FOOT_HIGH if side == &"left" else HANG_FOOT_LOW) if in_hang else 0.14)
+			var hang_lift := HANG_FOOT_HIGH if side == &"left" else HANG_FOOT_LOW
+			var lift := hang_lift if in_hang else lerpf(0.14, hang_lift, _hang_mix)
 			hands.foot_targets[side] = Vector3(wall_point.x, base_y + lift, wall_point.z) + right * lateral + normal * HANG_FOOT_OUT
 		hands.knee_way = (normal + Vector3.UP * 0.3).normalized()
 		if in_hang:
-			hands.foot_weight = HANG_FOOT_WEIGHT * smoothstep(0.0, 0.3, _time)
+			hands.foot_weight = HANG_FOOT_WEIGHT * smoothstep(0.0, 0.3, _time + _foot_head)
+		elif _stand_grab: # (the reach: the toes come to the wall as the body springs up it)
+			hands.foot_weight = HANG_FOOT_WEIGHT * _hang_mix
 		else: # (pulling up: the feet stay on the wall face until the ankle reaches the top edge)
 			var ankle_y := base_y + 0.14
 			hands.foot_weight = HANG_FOOT_WEIGHT * (1.0 - smoothstep(wall_point.y - 0.35, wall_point.y + 0.05, ankle_y))
@@ -353,6 +456,8 @@ func _on_wall(delta: float) -> void:
 			_ledge = ledge
 			_from = _player.global_position
 			_time = 0.0
+			_foot_head = 0.0
+			_hands_ready = false
 			state = State.HANG
 			return
 	_wall.update(delta, input)
@@ -399,6 +504,11 @@ func _play(clip: StringName, blend: float, speed: float, reverse := false) -> vo
 ## Starts the pull-up clip (or, `reverse`, its lowering into a hang).
 func _begin_clip(reverse: bool) -> void:
 	_reverse = reverse
+	_stand_grab = false
+	if reverse:
+		var right := (-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized()
+		shuffle.reset((_ledge["point"] as Vector3).dot(right))
+	_hands_ready = reverse
 	_from = _player.global_position
 	_time = 0.0
 	_origin = _hang_position()
@@ -406,6 +516,29 @@ func _begin_clip(reverse: bool) -> void:
 	state = State.MANTLE
 	_player.velocity = Vector3.ZERO
 	_clip = &""
+
+
+## The reach clip: the body stays where it stood (the clip's own crouch and spring move the pose), slides in to the wall, the hands come onto the ledge for the last part, and the hang takes over.
+func _stand_grab_clip(delta: float) -> void:
+	_time += delta
+	var length := ClimbClips.length(ClimbClips.BRACED)
+	var clip_time := _time * STAND_GRAB_SPEED
+	var progress := clampf(clip_time / length, 0.0, 1.0)
+	var normal: Vector3 = _ledge["normal"]
+	var held := _hang_position()
+	var in_to := Vector3(held.x, _from.y, held.z)
+	_player.global_position = _from.lerp(in_to, smoothstep(0.15, 0.85, progress))
+	face(-normal, delta)
+	_hang_mix = smoothstep(0.55, 0.95, progress)
+	_place_hands(smoothstep(0.5, 0.9, progress))
+	_play(ClimbClips.BRACED, 0.15, STAND_GRAB_SPEED)
+	if clip_time >= length:
+		_from = _player.global_position
+		_time = 0.0
+		_foot_head = 0.3
+		_hands_ready = false
+		_stand_grab = false
+		state = State.HANG
 
 
 func _mantle_clip(delta: float) -> void:
@@ -419,13 +552,16 @@ func _mantle_clip(delta: float) -> void:
 	var pos := _from.lerp(held, smoothstep(0.0, 0.25, _time))
 	_player.global_position = pos.lerp(_top_position(), smoothstep(length - 0.35, length - 0.05, at))
 	face(-normal, delta)
+	var progress := clip_time / length
+	_hang_mix = smoothstep(0.55, 0.95, progress) if _reverse else 1.0 - smoothstep(0.0, 0.3, _time)
 	_place_hands(1.0 - smoothstep(0.1, 0.4, at / length))
-	_play(ClimbClips.UP, 0.1, UP_SPEED, _reverse)
+	_play(ClimbClips.DOWN if _reverse else ClimbClips.UP, 0.1, UP_SPEED)
 	if clip_time >= length - 0.05:
 		if _reverse:
 			_from = _player.global_position
 			_time = 0.0
 			_grab_pending = false
+			_foot_head = 0.3
 			state = State.HANG
 		else:
 			_finish(Vector3.ZERO)

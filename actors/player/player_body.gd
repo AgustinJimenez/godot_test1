@@ -984,7 +984,14 @@ func _slope_walk(target: StringName, delta: float) -> StringName:
 	return target
 
 
+## The climb hands the body back: for a moment every clip it starts blends in over at least CLIMB_EXIT_BLEND (a jump off a hang snapped the legs 100 deg in three frames).
+const CLIMB_EXIT_BLEND := 0.3
+var climb_exit_blend_until_msec := 0
+
+
 func _play_motion(target: StringName, blend_time: float, speed: float = 1.0) -> void:
+	if Time.get_ticks_msec() < climb_exit_blend_until_msec:
+		blend_time = maxf(blend_time, CLIMB_EXIT_BLEND)
 	var from_name := String(anim_player.current_animation)
 	var to_name := "moves/" + String(target)
 	var sync_phase := -1.0

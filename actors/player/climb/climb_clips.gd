@@ -12,7 +12,9 @@ const DIR := "res://assets/models/imported_animations/"
 const IDLE := &"climb_hang_idle"
 const GRAB := &"climb_hang_grab"
 const UP := &"climb_up"
-const FILES := {IDLE: "hanging_idle", GRAB: "jumping_to_hanging", UP: "freehang_climb"}
+const DOWN := &"climb_down" ## `UP` reversed key by key: the lowering into a hang (AnimationPlayer's own backwards play (from_end) lost the blend from the clip before it: a 48-joint snap at each lowering)
+const BRACED := &"climb_stand_grab" ## standing at a wall, reaching up: the crouch, the spring and the hands on a ledge about 2.2 m up with the feet on the wall (`idle_to_braced_hang`)
+const FILES := {IDLE: "hanging_idle", GRAB: "jumping_to_hanging", UP: "freehang_climb", BRACED: "idle_to_braced_hang"}
 ## Where in the clip (0..1) the pose hips settle from the hanging height to the standing height.
 const SETTLE_FROM := 0.45
 const SETTLE_TO := 0.95
@@ -46,7 +48,29 @@ static func add_to(library: AnimationLibrary, skeleton: Skeleton3D, humanoid_map
 		if library.has_animation(clip):
 			library.remove_animation(clip)
 		library.add_animation(clip, anim)
+		if clip == UP:
+			if library.has_animation(DOWN):
+				library.remove_animation(DOWN)
+			library.add_animation(DOWN, _reversed(anim))
 	return true
+
+
+## The animation played backwards, as an animation of its own (every track's keys in the opposite order).
+static func _reversed(anim: Animation) -> Animation:
+	var result := Animation.new()
+	result.length = anim.length
+	result.loop_mode = Animation.LOOP_NONE
+	result.step = anim.step
+	for track in anim.get_track_count():
+		var type := anim.track_get_type(track)
+		var index := result.add_track(type)
+		result.track_set_path(index, anim.track_get_path(track))
+		result.track_set_interpolation_type(index, anim.track_get_interpolation_type(track))
+		result.track_set_interpolation_loop_wrap(index, anim.track_get_interpolation_loop_wrap(track))
+		result.track_set_enabled(index, anim.track_is_enabled(track))
+		for key in range(anim.track_get_key_count(track) - 1, -1, -1):
+			result.track_insert_key(index, anim.length - anim.track_get_key_time(track, key), anim.track_get_key_value(track, key))
+	return result
 
 
 static func _retarget(path: String, skeleton: Skeleton3D, humanoid_map: Dictionary,
@@ -70,7 +94,7 @@ static func hips_track(anim: Animation) -> int:
 	for track in anim.get_track_count():
 		var path := String(anim.track_get_path(track))
 		if anim.track_get_type(track) == Animation.TYPE_POSITION_3D \
-				and (path.ends_with(":Hips") or path.ends_with(":pelvis")):
+				and (path.ends_with(":Hips") or path.ends_with(":pelvis") or path.ends_with("_Hips")): # (the Mixamo rig: mixamorig_Hips)
 			return track
 	return -1
 
@@ -106,12 +130,14 @@ static func _move_travel(clip: StringName, anim: Animation, stand_hips: Vector3,
 		var time := anim.track_get_key_time(track, key)
 		var real: Vector3 = frame * (anim.track_get_key_value(track, key) as Vector3)
 		var pose := hang
+		if clip == BRACED: # (the pose keeps the clip's own motion of the hips from where a standing body has them: the crouch, the spring; the capsule stays, it joins the hang afterwards)
+			pose = stand + (real - first)
 		if clip == UP:
 			var settle := smoothstep(SETTLE_FROM, SETTLE_TO, time / anim.length)
 			pose = Vector3(first.x, lerpf(first.y, stand.y, settle), first.z)
 		anim.track_set_key_value(track, key, frame.inverse() * pose)
 		times.append(time)
-		offsets.append(real - pose - (first - (hang if clip == GRAB else first)))
+		offsets.append(Vector3.ZERO if clip == BRACED else real - pose - (first - (hang if clip == GRAB else first)))
 	_paths[clip] = [times, offsets]
 
 

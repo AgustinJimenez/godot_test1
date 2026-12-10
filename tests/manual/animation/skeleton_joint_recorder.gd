@@ -25,6 +25,8 @@ var fast_count := 0
 var body_wide_count := 0
 var frame_count := 0
 var print_each := true
+var phase := "" ## what the lab is doing: the events below carry it
+var events: Array[Dictionary] = [] ## every snap and body-wide jump: {phase, frame, kind (turn / move / body), bone, value (deg / cm / joints), window}
 var _skeleton: Skeleton3D
 var _names: PackedStringArray = []
 var _parents: PackedInt32Array = []
@@ -102,8 +104,12 @@ func _on_updated() -> void:
 			_check(b, frame, turns[b], moves[b] / 100.0, candidates)
 		if candidates.size() >= BODY_WIDE:
 			body_wide_count += 1
+			var worst_turns: Array = candidates.filter(func(c: Array) -> bool: return c[1] == "turn")
+			worst_turns.sort_custom(func(x: Array, y: Array) -> bool: return (x[2] as float) / maxf(x[3] as float, 1.0) > (y[2] as float) / maxf(y[3] as float, 1.0))
+			var names := ", ".join(worst_turns.slice(0, 6).map(func(c: Array) -> String: return "%s %.0f" % [String(_names[c[0]]).trim_prefix("mixamorig_"), c[2]]))
+			events.append({"phase": phase, "frame": frame, "kind": "body", "bone": names, "value": float(candidates.size()), "window": 0.0})
 			if print_each:
-				print("[JointLog]%s f%d body-wide jump: %d joints over their reference" % [(" " + _label) if _label != "" else "", frame, candidates.size()])
+				print("[JointLog]%s f%d body-wide jump: %d joints over their reference (%s deg)" % [(" " + _label) if _label != "" else "", frame, candidates.size(), names])
 			candidates.clear()
 		_pending = candidates
 	_have_last = true
@@ -155,12 +161,19 @@ func _resolve(turns: PackedFloat64Array, moves: PackedFloat64Array) -> void:
 
 func _snap(b: int, frame: int, kind: String, value: float, window_max: float) -> void:
 	snap_count += 1
+	events.append({"phase": phase, "frame": frame, "kind": kind, "bone": _names[b], "value": value, "window": window_max})
 	var key := "%s %s" % [_names[b], kind]
 	var ratio := value / maxf(window_max, 0.001)
 	if not _worst.has(key) or value > (_worst[key] as Dictionary)["value"]:
 		_worst[key] = {"value": value, "ratio": ratio, "frame": frame, "window": window_max}
 	if print_each:
 		print("[JointLog]%s f%d %s %s %.1f %s (window max %.1f)" % [(" " + _label) if _label != "" else "", frame, _names[b], kind, value, "deg" if kind == "turn" else "cm", window_max])
+
+
+## The history starts again (the lab put the skeleton somewhere else: the next frame is not a snap of what came before).
+func forget() -> void:
+	_have_last = false
+	_pending.clear()
 
 
 ## A label for the log (what the lab is doing now): printed with its frame so a snap can be read against it.

@@ -13,6 +13,7 @@ const START := Vector3(0.0, 0.05, 3.2)
 const HAND_TOLERANCE := 0.06 # m between a hand and its hold point
 const SHIMMY_FRAMES := 60
 # standing on the wall top at its back edge and its two side edges (the top is z -1..0)
+const LOW_WALL_TOP := 2.1 # the wall the standing grab reaches (x +4..+8)
 const EDGE_SPOTS := [Vector3(0.0, WALL_TOP, -0.85), Vector3(-2.85, WALL_TOP, -0.5),
 		Vector3(2.85, WALL_TOP, -0.5)]
 
@@ -41,6 +42,9 @@ var _hops := 0
 var _edges_hung := 0
 var _edge_index := 0
 var _end_y := -1.0
+var _stand_hung_frames := -1 ## frames from the jump key to the hang (standing grab), -1 = never
+var _stand_hand_error := INF ## m: the worst wrist to hold point 40 frames into that hang
+var _stand_start_y := 0.0
 var _failures: Array[String] = []
 var _cam_prev := Vector3.ZERO
 var _cam_step_max := 0.0 ## the biggest eye move in one physics frame while climbing (m)
@@ -50,6 +54,10 @@ var _eye_inside_frames := 0
 var _clip_frames := 0 ## frames in which a body bone or a wrist is inside the wall volume
 var _clip_worst := 0.0 ## the deepest (m)
 var _clip_bones: Dictionary = {}
+var _joint_log: Node ## --joint-log: the final pose watched for snaps (tests/manual/animation/skeleton_joint_recorder.gd)
+var _grab_snap := -1.0 ## m the body is from its hang place the moment the jump catches the ledge
+var _prev_position := Vector3.ZERO
+var _step_worst: Dictionary = {} ## phase -> the biggest move of the body in one physics frame while the climb owns it (m)
 
 
 func _ready() -> void:
@@ -59,6 +67,7 @@ func _ready() -> void:
 	add_child(light)
 	_add_box(Vector3(0.0, -0.2, 0.0), Vector3(40.0, 0.4, 40.0))
 	_add_box(Vector3(0.0, WALL_TOP * 0.5, -0.5), Vector3(WALL_HALF_WIDTH * 2.0, WALL_TOP, 1.0))
+	_add_box(Vector3(6.0, LOW_WALL_TOP * 0.5, -0.5), Vector3(4.0, LOW_WALL_TOP, 1.0))
 	player = PLAYER_SCENE.instantiate() as Player
 	if "--first-person" in OS.get_cmdline_user_args():
 		player.third_person_start = false
@@ -68,6 +77,11 @@ func _ready() -> void:
 	INSTALL_V2.install(player.body, player.skeleton)
 	climb = INSTALL_CLIMB.install(player)
 	climb.hands.record_bones = true
+	var trace := "--joint-log=trace" in OS.get_cmdline_user_args()
+	if _checking or trace or "--joint-log" in OS.get_cmdline_user_args(): # (the check grades the snaps of the final pose by phase; `--joint-log` prints each, `=trace` writes user://skeleton_joints.jsonl)
+		_joint_log = preload("res://tests/manual/animation/skeleton_joint_recorder.gd").new().setup(player.skeleton, "climb_lab", trace, player.body.anim_player)
+		_joint_log.print_each = trace or "--joint-log" in OS.get_cmdline_user_args()
+		add_child(_joint_log)
 	if "--gals-ledge" in OS.get_cmdline_user_args(): # the reverse-engineered game's hang / grab / pull-up clips
 		load("res://tests/manual/ledge_anim/gals_ledge_clips.gd").apply(player, true)
 	if "--dump-chest" in OS.get_cmdline_user_args():
@@ -114,6 +128,9 @@ func _physics_process(_delta: float) -> void:
 	for action: StringName in _released:
 		Input.action_release(action)
 	_released.clear()
+	if climb != null and climb.state != PlayerClimb.State.FREE and _prev_position != Vector3.ZERO:
+		_step_worst[_phase] = maxf(float(_step_worst.get(_phase, 0.0)), player.global_position.distance_to(_prev_position))
+	_prev_position = player.global_position
 	if not _checking:
 		return
 	match _phase:
@@ -129,6 +146,7 @@ func _physics_process(_delta: float) -> void:
 				_next("jump")
 		"jump":
 			if climb.state == PlayerClimb.State.HANG:
+				_grab_snap = climb._from.distance_to(climb._hang_position())
 				_next("hang")
 			elif _phase_frame > 120:
 				_fail("never caught the ledge (state %d, z %.2f, y %.2f)" % [
@@ -157,7 +175,7 @@ func _physics_process(_delta: float) -> void:
 				_next("edge")
 		"edge": # back at the wall edge facing off it: crouch lowers into a hang
 			if _phase_frame == 1:
-				player.global_position = Vector3(0.0, WALL_TOP, -0.3)
+				_place(Vector3(0.0, WALL_TOP, -0.3))
 				player.velocity = Vector3.ZERO
 				climb.face(Vector3(0.0, 0.0, 1.0), 1.0)
 			elif _phase_frame == 10:
@@ -187,20 +205,21 @@ func _physics_process(_delta: float) -> void:
 		"edges": # E on the back and both side edges of the wall hangs from each
 			var spot: Vector3 = EDGE_SPOTS[_edge_index]
 			if _phase_frame == 1:
-				player.global_position = spot
+				_place(spot)
 				player.velocity = Vector3.ZERO
 			elif _phase_frame == 38:
 				_press(&"interact")
 			elif _phase_frame == 220:
 				_edges_hung += 1 if climb.state == PlayerClimb.State.HANG else 0
 				climb.release()
+			elif _phase_frame == 236: # (the let-go fades out over a few frames: the next spot is taken after it)
 				_edge_index += 1
 				_phase_frame = 0
 				if _edge_index >= EDGE_SPOTS.size():
 					_next("edge_e")
 		"edge_e": # on the edge facing AWAY from it: E turns round and hangs
 			if _phase_frame == 1:
-				player.global_position = Vector3(0.0, WALL_TOP, -0.3)
+				_place(Vector3(0.0, WALL_TOP, -0.3))
 				player.velocity = Vector3.ZERO
 				climb.face(Vector3(0.0, 0.0, -1.0), 1.0)
 			elif _phase_frame == 40:
@@ -208,7 +227,8 @@ func _physics_process(_delta: float) -> void:
 			elif _phase_frame == 240:
 				_e_hang = climb.state == PlayerClimb.State.HANG
 				climb.release()
-				player.global_position = Vector3(0.0, WALL_TOP, -0.3)
+			elif _phase_frame == 270: # (the let-go fades out over a few frames: the player is put back on top after it)
+				_place(Vector3(0.0, WALL_TOP, -0.3))
 				player.velocity = Vector3.ZERO
 				climb.face(Vector3(0.0, 0.0, 1.0), 1.0)
 				_next("walk_off")
@@ -216,7 +236,33 @@ func _physics_process(_delta: float) -> void:
 			player.movement_input_override = Vector2(0.0, -1.0)
 			if _phase_frame > 200:
 				_walk_off_y = player.global_position.y
+				_next("stand_grab")
+		"stand_grab": # standing at the low wall, the jump key: crouch, spring, hang (no run-up)
+			player.movement_input_override = Vector2.ZERO
+			if _phase_frame == 1:
+				_place(Vector3(0.0, 0.05, 0.5))
+				player.velocity = Vector3.ZERO
+				climb.face(Vector3(0.0, 0.0, -1.0), 1.0)
+			elif _phase_frame == 40:
+				_stand_start_y = player.global_position.y
+				_press(&"jump")
+			elif _phase_frame > 40 and climb.state == PlayerClimb.State.HANG and _stand_hung_frames < 0:
+				_stand_hung_frames = _phase_frame - 40
+				_next("stand_hang")
+			elif _phase_frame > 300:
+				_failures.append("the standing jump at a 2.1 m wall never hung (state %d, y %.2f)" % [climb.state, player.global_position.y])
 				_finish()
+		"stand_hang":
+			if _phase_frame == 60:
+				_stand_hand_error = _last_hand_error
+				_finish()
+
+
+## The lab puts the player somewhere: the pose history of the snap log starts again (a teleport is not a snap of the game's).
+func _place(at: Vector3) -> void:
+	player.global_position = at
+	if _joint_log != null:
+		_joint_log.forget()
 
 
 func _press(action: StringName) -> void:
@@ -239,6 +285,9 @@ func _process(_delta: float) -> void:
 func _next(phase: String) -> void:
 	_phase = phase
 	_phase_frame = 0
+	if _joint_log != null:
+		_joint_log.phase = phase
+		_joint_log.mark("phase " + phase)
 
 
 ## Distance from each wrist (as the hand modifier left it: the skeleton is re-posed after the
@@ -259,6 +308,24 @@ func _fail(reason: String) -> void:
 	_finish()
 
 
+## The snaps of the final pose by phase: {phase: [body-wide jumps, worst turn deg, worst move cm]} (the first frame of the phases that place the player by hand is not counted).
+func _snap_summary() -> Dictionary:
+	var summary := {}
+	if _joint_log == null:
+		return summary
+	for event: Dictionary in _joint_log.events:
+		var entry: Array = summary.get(event["phase"], [0, 0.0, 0.0])
+		match event["kind"]:
+			"body":
+				entry[0] += 1
+			"turn":
+				entry[1] = maxf(entry[1], snappedf(event["value"], 0.1))
+			"move":
+				entry[2] = maxf(entry[2], snappedf(event["value"], 0.1))
+		summary[event["phase"]] = entry
+	return summary
+
+
 func _finish() -> void:
 	if _hang_hand_error > HAND_TOLERANCE:
 		_failures.append("hands %.3f m from the ledge (limit %.2f)" % [
@@ -273,15 +340,17 @@ func _finish() -> void:
 	if _hung_from_top < 0.0 or _leap_speed < 4.0 or not _regrabbed or _end_y > 0.2:
 		_failures.append("drop-to-hang %.2f, leap speed %.1f, regrab %s, end y %.2f" % [
 				_hung_from_top, _leap_speed, _regrabbed, _end_y])
+	if _stand_hung_frames < 0 or _stand_hand_error > HAND_TOLERANCE:
+		_failures.append("standing grab: hung after %d frames, hands %.3f m from the ledge (limit %.2f)" % [_stand_hung_frames, _stand_hand_error, HAND_TOLERANCE])
 	if _eye_inside_frames > 0:
 		_failures.append("the first-person eye was inside the wall for %d frames" % _eye_inside_frames)
 	if _clip_frames > 10 or _clip_worst > 0.08:
 		_failures.append("body inside the wall: %d frames, worst %.3f m" % [_clip_frames, _clip_worst])
 	var line := "CLIMB_CHECK %s hand_error=%.3f shimmy=%.2f hang_y=%.2f leap=%.1f regrab=%s " \
-			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d bones=%s %s"
+			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
 	print(line % ["PASS" if _failures.is_empty() else "FAIL", _hang_hand_error, _shimmy_moved,
 			_hung_from_top, _leap_speed, _regrabbed, _e_hang, _edges_hung, _hops, _walk_off_y, _end_y,
-			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, str(_clip_bones), "; ".join(_failures)])
+			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
 	get_tree().quit()
 
 
