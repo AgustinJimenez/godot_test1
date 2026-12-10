@@ -58,6 +58,7 @@ const UP_SPEED := 2.0 # the pull-up clip plays this much faster than authored
 var state := State.FREE
 var enabled := true
 var hands: PlayerHandHoldIKModifier
+var feet := ClimbFootSteps.new() ## the feet of the hang: they step on the wall as the body shimmies
 var _shimmy_lift := 0.0 # m the body is above its hang place while it shimmies
 var _mantle_pull := 0.0 # m the pull-up draws the body toward the wall (`_update_pull`)
 var ledge_hands: PlayerLedgeHandModifier ## the hands lying on the ledge's top (palms down, fingers on the surface); fed by `_place_hands`
@@ -197,6 +198,7 @@ func _try_stand_grab() -> bool:
 	_stand_grab = true
 	_hang_mix = 0.0
 	shuffle.reset((_ledge["point"] as Vector3).dot((-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized()))
+	feet.reset((_ledge["point"] as Vector3).dot((-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized()))
 	_reverse = false
 	_grab_pending = false
 	_clip = &""
@@ -243,6 +245,7 @@ func _hang(delta: float) -> void:
 		input = movement_override()
 	if _time <= delta * 1.5 and not _hands_ready: # just grabbed: the hands start either side of the body
 		shuffle.reset((_ledge["point"] as Vector3).dot(right))
+		feet.reset((_ledge["point"] as Vector3).dot(right))
 	var moved := 0.0
 	var want := signf(input.x) if _time >= _hang_blend else 0.0
 	var allowed := shuffle.body_speed(want, (_ledge["point"] as Vector3).dot(right)) # (the hand first: the body waits for the reaching hand, then shifts over it)
@@ -254,6 +257,7 @@ func _hang(delta: float) -> void:
 			_ledge = found
 			moved = input.x
 	shuffle.update((_ledge["point"] as Vector3).dot(right), want, delta)
+	feet.update((_ledge["point"] as Vector3).dot(right), want, allowed > 0.0, delta)
 	_shimmy_lift = move_toward(_shimmy_lift, SHIMMY_LIFT if shuffle.cycling(want) else 0.0, SHIMMY_LIFT_RATE * delta)
 	if _time >= _hang_blend and input.y < -0.5 and _start_mantle():
 		return
@@ -440,7 +444,10 @@ func _place_hands(weight: float, hook := 1.0) -> void:
 			var lateral := (-0.17 if side == &"left" else 0.17)
 			var hang_lift := HANG_FOOT_HIGH if side == &"left" else HANG_FOOT_LOW
 			var lift := hang_lift if in_hang else lerpf(0.14, hang_lift, _hang_mix)
-			hands.foot_targets[side] = Vector3(wall_point.x, base_y + lift, wall_point.z) + right * lateral + normal * HANG_FOOT_OUT
+			var stepped := feet.along(side) - wall_point.dot(right) # (the feet stand on the wall: they are not carried with the body, they step, re-seat and sway; the pull-up keeps them where they were)
+			var sway := feet.sway(side, _time) if in_hang else Vector2.ZERO
+			var feet_y := base_y - _shimmy_lift # (the feet stay put as the body rises for the shimmy: the knees bend)
+			hands.foot_targets[side] = Vector3(wall_point.x, feet_y + lift + feet.height(side) + sway.x, wall_point.z) + right * stepped + normal * (HANG_FOOT_OUT + feet.out(side) + sway.y)
 		hands.knee_way = (-normal * 0.3 + Vector3.UP * 0.3).normalized()
 		for side: StringName in [&"left", &"right"]: # (the knee bends the way the toes point: toward the wall, so out to the side and up to keep it clear of it; the old pole put the knees out from the wall, backwards)
 			hands.knee_ways[side] = (right * (-1.0 if side == &"left" else 1.0) * KNEE_SIDE - normal * KNEE_INTO + Vector3.UP * 0.5).normalized()
@@ -541,11 +548,11 @@ func _play(clip: StringName, blend: float, speed: float, reverse := false) -> vo
 func _begin_clip(reverse: bool) -> void:
 	_reverse = reverse
 	_mantle_pull = 0.0
-	_shimmy_lift = 0.0
 	_stand_grab = false
 	if reverse:
 		var right := (-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized()
 		shuffle.reset((_ledge["point"] as Vector3).dot(right))
+		feet.reset((_ledge["point"] as Vector3).dot(right))
 	_hands_ready = reverse
 	_from = _player.global_position
 	_time = 0.0
@@ -603,6 +610,7 @@ func _update_pull(normal: Vector3) -> void:
 
 func _mantle_clip(delta: float) -> void:
 	_time += delta
+	_shimmy_lift = move_toward(_shimmy_lift, 0.0, delta * 0.5) # (the feet stay where they were as the body comes down from the shimmy's height)
 	var length := ClimbClips.length(ClimbClips.UP)
 	var clip_time := _time * UP_SPEED
 	var at := clampf(length - clip_time if _reverse else clip_time, 0.0, length)

@@ -480,7 +480,7 @@ func _record_final() -> void:
 
 func _measure_knees() -> void:
 	if "--ledge-debug" in OS.get_cmdline_user_args() and _phase == "shimmy" and _phase_frame % 6 == 0 and climb != null:
-		print("SHIMMY_ORDER f", _phase_frame, " body ", snappedf(player.global_position.x, 0.01), " L ", snappedf(climb.shuffle.along(&"left"), 0.01), " R ", snappedf(climb.shuffle.along(&"right"), 0.01), " phase ", climb.shuffle._phase)
+		print("SHIMMY_ORDER f", _phase_frame, " body ", snappedf(player.global_position.x, 0.01), " L ", snappedf(climb.shuffle.along(&"left"), 0.01), " R ", snappedf(climb.shuffle.along(&"right"), 0.01), " phase ", climb.shuffle._phase, " feet L ", snappedf(climb.feet.along(&"left"), 0.01), " R ", snappedf(climb.feet.along(&"right"), 0.01), " stepping ", climb.feet.stepping(), " steps ", climb.feet.steps)
 	if "--ledge-debug" in OS.get_cmdline_user_args() and _phase == "mantle" and climb != null and climb.hands.targets.has(&"right") and (_phase_frame % 6 == 0 or (_phase_frame > 40 and _phase_frame < 56)):
 		var bone := player.skeleton.find_bone(player.body.resolve_bone_name(&"RightHand"))
 		var wrist: Vector3 = player.skeleton.global_transform * player.skeleton.get_bone_global_pose(bone).origin
