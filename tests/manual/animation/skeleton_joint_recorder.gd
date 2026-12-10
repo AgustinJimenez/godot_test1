@@ -39,10 +39,13 @@ var _last_frame := -1
 var _have_last := false
 var _trace_file: FileAccess
 var _label := ""
+var _anim_player: AnimationPlayer
+var _last_clip: StringName = &""
 
 
-func setup(skeleton: Skeleton3D, label: String = "", trace: bool = false) -> Node:
+func setup(skeleton: Skeleton3D, label: String = "", trace: bool = false, anim_player: AnimationPlayer = null) -> Node:
 	_skeleton = skeleton
+	_anim_player = anim_player
 	_label = label
 	for b in skeleton.get_bone_count():
 		_names.append(skeleton.get_bone_name(b))
@@ -59,6 +62,9 @@ func setup(skeleton: Skeleton3D, label: String = "", trace: bool = false) -> Nod
 
 func _on_updated() -> void:
 	var frame := Engine.get_process_frames()
+	if _anim_player != null and _anim_player.current_animation != _last_clip: # (the clip the body plays changed: a snap near it is read against that)
+		_last_clip = _anim_player.current_animation
+		mark("clip " + String(_last_clip))
 	if frame == _last_frame:
 		return # (a second publish in the same frame: the same pose)
 	_last_frame = frame

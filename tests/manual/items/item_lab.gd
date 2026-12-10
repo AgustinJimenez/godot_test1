@@ -80,7 +80,7 @@ func _ready() -> void:
 	player.skeleton.skeleton_updated.connect(_on_skeleton_final)
 	for arg in args: # (`--joint-log`: every joint of the final pose watched for a snap, `--joint-log=trace` also writes user://skeleton_joints.jsonl: tests/manual/animation/skeleton_joint_recorder.gd)
 		if arg == "--joint-log" or arg == "--joint-log=trace":
-			_joint_log = preload("res://tests/manual/animation/skeleton_joint_recorder.gd").new().setup(player.skeleton, "item_lab", arg == "--joint-log=trace")
+			_joint_log = preload("res://tests/manual/animation/skeleton_joint_recorder.gd").new().setup(player.skeleton, "item_lab", arg == "--joint-log=trace", player.body.anim_player)
 			add_child(_joint_log)
 	player.global_position = Vector3(0.0, 0.05, 0.6)
 	if side: # a fixed camera beside the table: the whole body reaching
