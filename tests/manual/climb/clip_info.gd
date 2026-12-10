@@ -20,6 +20,11 @@ func _physics_process(_delta: float) -> void:
 	print("CLIP idle hips track ", ClimbClips.hips_track(idle), " tracks ", idle.get_track_count(), " first path ", idle.track_get_path(0), " ", idle.track_get_path(1))
 	var installed := PlayerClimbInstall.install(player)
 	print("CLIP clips_ok ", installed.clips_ok, " library has ", library.has_animation(ClimbClips.GRAB))
+	if "--list" in OS.get_cmdline_user_args():
+		var names := []
+		for n in library.get_animation_list():
+			names.append("%s(%.2f)" % [n, library.get_animation(n).length])
+		print("CLIPLIST ", ", ".join(names))
 	var files: Array[String] = ["hanging_idle", "jumping_to_hanging", "freehang_climb", "idle_to_braced_hang"]
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--file="):

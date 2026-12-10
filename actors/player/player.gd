@@ -91,6 +91,8 @@ var _stagger_total := 1.0
 var _stagger_velocity := Vector3.ZERO ## horizontal, world: the speed the blow gave, it fades over the stagger
 var _stagger_fall_seconds := 0.0 ## > 0: the blow was too much; after STAGGER_TRY_SECONDS the body falls (a stun this long)
 var _stagger_modifier: PlayerStaggerModifier
+var _inertia_lean: PlayerInertiaLeanModifier ## the chest leans the way the body accelerates (made at the first physics tick on the ground)
+var inertia_lean_enabled := true
 const STAGGER_TRY_SECONDS := 0.3
 ## seconds the body lies there before the death screen (which pauses the game) comes up
 var ragdoll_death_seconds := 3.0
@@ -682,6 +684,7 @@ func _physics_process(delta: float) -> void:
 	# own motion this frame; depenetration here would add an extra push.
 	if not _stair_controller.is_climbing():
 		move_and_slide()
+		_update_inertia_lean(delta)
 		if _ledge_direction_blocked:
 			global_position = Vector3(frame_start_xz.x, global_position.y, frame_start_xz.y)
 		if not PlayerLedgeNudge.nudge(self, delta): _nudge_to_ledge_safe_zone(delta)
@@ -1182,6 +1185,20 @@ func hit(impulse: Vector3, stun_seconds: float = 3.0) -> bool:
 
 func is_staggering() -> bool:
 	return _stagger_left > 0.0
+
+
+## The chest leans the way the body accelerates (speeding up, braking, a reversal, a turn at a run). Third person only: the first-person view follows the head, which the lean would sway.
+func _update_inertia_lean(p_delta: float) -> void:
+	if body == null or body.skeleton == null:
+		return
+	if _inertia_lean == null:
+		_inertia_lean = PlayerInertiaLeanModifier.new()
+		_inertia_lean.name = &"InertiaLean"
+		body.skeleton.add_child(_inertia_lean)
+		body.skeleton.move_child(_inertia_lean, 0) # (right after the animation, before the foot IK)
+		body._cloth_pose_taps_last()
+	_inertia_lean.enabled = inertia_lean_enabled and not camera.current and _stun_left <= 0.0 and _roll_time_left <= 0.0 and (climb == null or not climb.is_active())
+	_inertia_lean.update(velocity, is_on_floor(), p_delta)
 
 
 ## The upper body's reaction (lean, arms out) for the stagger's strength now; its modifier is made at the first use.

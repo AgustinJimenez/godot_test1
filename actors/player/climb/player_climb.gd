@@ -303,6 +303,11 @@ func release() -> void:
 		_finish(Vector3.ZERO)
 
 
+## True while the climb has the body (hanging, pulling up, on a wall).
+func is_active() -> bool:
+	return state != State.FREE
+
+
 ## True when the crouch key means "drop" (hanging, or at an edge to hang from), not crouch.
 func wants_crouch() -> bool:
 	return state != State.FREE or not _drop_ledge().is_empty()
