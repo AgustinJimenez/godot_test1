@@ -13,6 +13,12 @@ enum State { FREE, HANG, MANTLE, WALL }
 const GRAB_SPEED_Y := 3.5 # m/s: faster upward than this the jump is still launching
 const HANG_FOOT_OUT := 0.12 # m the ankle is out from the wall face (the foot's thickness)
 const HANG_FOOT_WEIGHT := 0.9
+const PREDICT_STEP := 0.05 ## s between two looks along the predicted flight
+const PREDICT_HORIZON := 0.9 ## s of flight looked ahead
+const PREDICT_EVERY := 3 ## physics frames between two predictions
+const ANTICIPATE_TIME := 0.5 ## s before the catch the arms begin to rise
+const ANTICIPATE_MAX := 0.85 ## of the hands' IK weight before the catch
+const ANTICIPATE_RATE := 5.0 ## 1/s
 const GRAB_BLEND := 0.2 # s to settle into the hang
 const SHIMMY_SPEED := 1.0 # m/s
 const MANTLE_TIME := 1.0 # s
@@ -90,6 +96,18 @@ var hands: PlayerHandHoldIKModifier
 var _motion := {"twist": 0.0, "roll": 0.0, "bob": 0.0, "yaw": 0.0, "depth": 0.0, "lateral": 0.0} # the body's human movement while it hangs and shimmies (`_hang_motion`), smoothed
 var _motion_phases: Array[float] = [] # the idle sway's own phases, drawn once: no two climbs sway alike
 var motion_enabled := true
+enum GrabMode { AUTO, KEY }
+## How a ledge is caught in mid-air: AUTO the body catches any ledge in reach while it is not rising fast; KEY only while `grab_key_action` is held (jump by default). From ProjectSettings
+## `gameplay/climb/air_grab_mode` ("auto" / "key") and `gameplay/climb/air_grab_action`; set at will in a script.
+var grab_mode: GrabMode = GrabMode.KEY if str(ProjectSettings.get_setting("gameplay/climb/air_grab_mode", "auto")).to_lower() == "key" else GrabMode.AUTO
+var grab_key_action: StringName = StringName(str(ProjectSettings.get_setting("gameplay/climb/air_grab_action", "jump")))
+var anticipate_enabled := true ## the arms reach for a ledge the jump is going to catch, before the catch
+var anticipating := false # true while the hands are reaching for a predicted ledge
+var predicted_eta := -1.0 # s until the predicted catch (-1: none)
+var anticipated_frames := 0 # frames the reach was up before the last catch (lab)
+var weight_at_catch := 0.0 # the hands' IK weight on the frame of the catch (lab)
+var _pred_ledge: Dictionary = {}
+var _pred_frame := 0
 var feet := ClimbFootSteps.new() ## the feet of the hang: they step on the wall as the body shimmies
 var _shimmy_lift := 0.0 # m the body is above its hang place while it shimmies
 var _lift_at_start := {} # side -> the lift the hand had when the pull-up began
@@ -148,11 +166,14 @@ func update(delta: float) -> bool:
 	if not enabled or _player == null:
 		return false
 	_cooldown = maxf(_cooldown - delta, 0.0)
-	_foot_ik_hold(state != State.FREE or _fade_out)
+	_foot_ik_hold(state != State.FREE or _fade_out or anticipating)
 	match state:
 		State.FREE:
 			balance.update(delta)
+			_anticipate(delta)
 			if _try_drop_to_hang() or _try_stand_grab() or _try_grab():
+				weight_at_catch = hands.weight if hands != null else 0.0
+				anticipating = false
 				return true
 			_fade_out_step(delta)
 			return false
@@ -246,13 +267,77 @@ func _try_stand_grab() -> bool:
 	return true
 
 
+func _grab_allowed() -> bool:
+	return grab_mode == GrabMode.AUTO or Input.is_action_pressed(grab_key_action)
+
+
+## The way a mid-air catch looks for the ledge: the way the body flies, not the way it looks (unless it hardly moves sideways).
+func _grab_forward(velocity: Vector3) -> Vector3:
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	return flat.normalized() if flat.length() > 0.5 else -_player.global_basis.z
+
+
+## Does the jump end in a catch? The flight is followed ahead as a ballistic arc (the speed it has now, gravity), and at each step after it stops rising fast the ledge probe is asked, as the catch
+## would ask it. {"ledge", "eta"} for the first step that would catch, {} when none would.
+func _predict_grab() -> Dictionary:
+	var forward := _grab_forward(_player.velocity)
+	var gravity := _player.get_gravity()
+	var at := _player.global_position
+	var velocity := _player.velocity
+	var time := 0.0
+	while time < PREDICT_HORIZON:
+		at += velocity * PREDICT_STEP + 0.5 * gravity * PREDICT_STEP * PREDICT_STEP
+		velocity += gravity * PREDICT_STEP
+		time += PREDICT_STEP
+		if velocity.y > GRAB_SPEED_Y:
+			continue
+		var ledge := ClimbProbe.find(_player.get_world_3d(), at, forward, _player.collision_mask, [_player.get_rid()])
+		if not ledge.is_empty():
+			return {"ledge": ledge, "eta": time}
+	return {}
+
+
+## In the air: when the jump is going to catch a ledge the arms rise toward it first, more as the catch comes (the same IK, the same fade as the catch itself carries on from, so nothing pops).
+func _anticipate(delta: float) -> void:
+	var want := anticipate_enabled and not _player.is_on_floor() and _cooldown <= 0.0 and _grab_allowed() and hands != null
+	if want:
+		_pred_frame += 1
+		if _pred_frame % PREDICT_EVERY == 0:
+			var found := _predict_grab()
+			_pred_ledge = found.get("ledge", {})
+			predicted_eta = float(found.get("eta", -1.0))
+		elif predicted_eta >= 0.0:
+			predicted_eta = maxf(predicted_eta - delta, 0.0)
+	else:
+		_pred_ledge = {}
+		predicted_eta = -1.0
+	var reaching := not _pred_ledge.is_empty() and predicted_eta <= ANTICIPATE_TIME
+	if reaching:
+		if not anticipating:
+			anticipating = true
+			anticipated_frames = 0
+			_hands_ready = false
+		anticipated_frames += 1
+		_ledge = _pred_ledge
+		_foot_head = 0.0
+		var right := (-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized()
+		shuffle.reset((_ledge["point"] as Vector3).dot(right))
+		_hand_weight = 1.0
+		_ik_blend = move_toward(_ik_blend, ANTICIPATE_MAX * smoothstep(ANTICIPATE_TIME, ANTICIPATE_TIME * 0.25, predicted_eta), ANTICIPATE_RATE * delta)
+		_place_hands(1.0)
+		hands.weight = _hand_weight * _ik_blend
+		hands.foot_weight = 0.0
+		hands.foot_targets.clear()
+	elif anticipating:
+		anticipating = false
+		_fade_out = _ik_blend > 0.0 # (the jump ends in no catch after all: the hands let go as after a climb)
+		_hand_weight = 1.0
+
+
 func _try_grab() -> bool:
-	if _cooldown > 0.0 or _player.is_on_floor() or _player.velocity.y > GRAB_SPEED_Y:
+	if _cooldown > 0.0 or _player.is_on_floor() or _player.velocity.y > GRAB_SPEED_Y or not _grab_allowed():
 		return false
-	var forward := -_player.global_basis.z
-	var flat := Vector3(_player.velocity.x, 0.0, _player.velocity.z)
-	if flat.length() > 0.5: # the way it is flying, not the way it looks
-		forward = flat.normalized()
+	var forward := _grab_forward(_player.velocity)
 	var ledge := ClimbProbe.find(_player.get_world_3d(), _player.global_position, forward,
 			_player.collision_mask, [_player.get_rid()])
 	if ledge.is_empty():

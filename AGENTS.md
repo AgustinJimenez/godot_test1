@@ -1248,3 +1248,9 @@ Lessons from fitting bark, rock, soil and litter (2026-10-23):
 ### Run stop
 
 Letting go of the keys at sprint pace (>= 4.2 m/s, a sprint in the last 0.4 s) plays the pack's `run to stop` clip (`unarmed_run_stop`, in place, 0.9 s) while the body slides to a halt at `Player.RUN_STOP_DECEL`; pressing a direction again ends it (`PlayerBody.stop_action`). `Player.run_stop_enabled` switches it off. Graded by `direction_change_lab` (`stop_frames`, speed 1 s after release). The pack's `left turn`/`right turn` are 90-degree turns in place (see `TURN_CLIPS_ENABLED`); there is no clip for turning while running, so that stays the inertia lean. Not tested live yet.
+
+### Climb: the mid-air catch (mode, anticipation)
+
+- **Mode:** `PlayerClimb.grab_mode` is `AUTO` (any ledge in reach is caught while the body is not rising faster than 3.5 m/s) or `KEY` (only while `grab_key_action`, `jump` by default, is held). Project settings `gameplay/climb/air_grab_mode` (`"auto"`/`"key"`) and `gameplay/climb/air_grab_action` set the defaults. The standing grab and the lowering from an edge are unchanged (jump / crouch / E).
+- **Anticipation:** in the air `PlayerClimb._predict_grab()` follows the flight as a ballistic arc (current velocity, gravity) every 3rd physics frame and asks `ClimbProbe.find` at each 0.05 s step where the body has stopped rising fast, as the catch will. When a catch is predicted within 0.5 s the hands' IK rises toward the hooked hold (weight up to 0.85, the same `_ik_blend` the catch continues from, so there is no pop); if the prediction is lost the IK fades out as after a climb. `anticipate_enabled` turns it off.
+- **Lab:** `climb_lab --climb-check` grades it (reach frames and weight at the catch, no prediction in a jump into open air); `--grab-key` runs the lab in key mode (jump held), `--grab-key-no-hold` shows that a tapped key never catches.

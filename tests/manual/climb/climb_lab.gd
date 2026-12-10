@@ -22,6 +22,8 @@ const TWIST_MIN := 0.1 ## rad the torso must have twisted in the shimmy (it is n
 const BOB_MIN := 0.03 ## m the hips must have bounced (high to low)
 const FOOT_STEPS_MIN := 5 ## the feet must have stepped this often in the run, ...
 const FOOT_SPREAD_MIN := 0.12 ## ... with steps of different lengths (longest - shortest, m): no two alike
+const ANTIC_FRAMES_MIN := 10 ## frames the arms must have been reaching before the catch (the jump predicts it)
+const ANTIC_WEIGHT_MIN := 0.25 ## and how far up the hands' IK must have been at the catch
 const FLIPS_MAX := 4 ## times one of the pull-up's feedback values may reverse direction
 const KNEE_BACK_MAX := 0.03 ## m a knee may sit behind the hip-ankle line (away from the wall the toes face) while hanging: a knee bends the way the toes point
 const CLIP_DEPTH_MAX := 0.12 ## m, the deepest
@@ -73,6 +75,9 @@ var _eye_inside_frames := 0
 var _clip_frames := 0 ## frames in which a body bone or a wrist is inside the wall volume
 var _finger_gap_min := 1.0 ## the lowest a finger's skin got above the ledge's top (m; negative: in it) while the hands lay on it
 var _finger_gap_max := -1.0 ## and the highest any finger rode (a gap)
+var _antic_frames := -1 ## frames the arms were reaching for the ledge before the catch
+var _antic_weight := -1.0 ## the hands' IK weight on the frame of the catch
+var _open_jump_predicted := 0 ## frames a catch was predicted in the jump into open air (none should be)
 var _twist_peak := 0.0
 var _bob_low := 0.0
 var _bob_high := 0.0
@@ -108,6 +113,8 @@ func _ready() -> void:
 	INSTALL_V2.install(player.body, player.skeleton)
 	climb = INSTALL_CLIMB.install(player)
 	climb.motion_enabled = not ("--no-motion" in OS.get_cmdline_user_args())
+	if "--grab-key" in OS.get_cmdline_user_args() or "--grab-key-no-hold" in OS.get_cmdline_user_args(): # (the mid-air catch needs the jump key held: `--grab-key` holds it through the jump, `--grab-key-no-hold` taps it, so the ledge is never caught)
+		climb.grab_mode = PlayerClimb.GrabMode.KEY
 	climb.shuffle.set_seed(7) # (the shimmy varies cycle to cycle: the lab draws the same ones every run)
 	climb.hands.record_bones = true
 	var trace := "--joint-log=trace" in OS.get_cmdline_user_args()
@@ -168,7 +175,7 @@ func _add_box(at: Vector3, size: Vector3) -> void:
 func _physics_process(_delta: float) -> void:
 	_frame += 1
 	_phase_frame += 1
-	if _jump_release:
+	if _jump_release and not ("--grab-key" in OS.get_cmdline_user_args() and _phase == "jump"):
 		Input.action_release(&"jump")
 		_jump_release = false
 	for action: StringName in _released:
@@ -183,6 +190,18 @@ func _physics_process(_delta: float) -> void:
 		"settle":
 			player.movement_input_override = Vector2.ZERO
 			if _phase_frame > 60:
+				_next("open_jump")
+		"open_jump": # a jump into open air, far from any wall: no catch is predicted, the arms do not rise
+			if _phase_frame == 1:
+				_place(Vector3(-14.0, 0.05, 3.2))
+				player.velocity = Vector3.ZERO
+			elif _phase_frame == 4:
+				_press(&"jump")
+			if climb.anticipating or climb.predicted_eta >= 0.0:
+				_open_jump_predicted += 1
+			if _phase_frame >= 110:
+				_place(START)
+				player.velocity = Vector3.ZERO
 				_next("run")
 		"run":
 			player.movement_input_override = Vector2(0.0, -1.0)
@@ -193,6 +212,10 @@ func _physics_process(_delta: float) -> void:
 		"jump":
 			if climb.state == PlayerClimb.State.HANG:
 				_grab_snap = climb._from.distance_to(climb._hang_position())
+				Input.action_release(&"jump")
+				_jump_release = false
+				_antic_frames = climb.anticipated_frames
+				_antic_weight = climb.weight_at_catch
 				_next("hang")
 			elif _phase_frame > 120:
 				_fail("never caught the ledge (state %d, z %.2f, y %.2f)" % [
@@ -276,10 +299,14 @@ func _physics_process(_delta: float) -> void:
 					_fail("crouch at the edge did not hang (state %d)" % climb.state)
 		"leap": # jump from the hang: up, then the ledge is caught again
 			if _phase_frame == 30:
-				_press(&"jump")
+				if "--grab-key" in OS.get_cmdline_user_args():
+					Input.action_press(&"jump") # (the key mode catches only while the key is held: the leap keeps it down)
+				else:
+					_press(&"jump")
 			elif _phase_frame == 32:
 				_leap_speed = player.velocity.y
 			elif _phase_frame > 32 and climb.state == PlayerClimb.State.HANG:
+				Input.action_release(&"jump")
 				_regrabbed = true
 				_next("drop")
 			elif _phase_frame > 200:
@@ -462,6 +489,10 @@ func _finish() -> void:
 	var lengths := climb.feet.step_lengths
 	if lengths.size() < FOOT_STEPS_MIN or (lengths.max() - lengths.min()) < FOOT_SPREAD_MIN:
 		_failures.append("the feet step like clockwork: %d steps, lengths %.2f..%.2f m (wanted %d+ steps, a spread of %.2f m)" % [lengths.size(), lengths.min() if not lengths.is_empty() else 0.0, lengths.max() if not lengths.is_empty() else 0.0, FOOT_STEPS_MIN, FOOT_SPREAD_MIN])
+	if _antic_frames < ANTIC_FRAMES_MIN or _antic_weight < ANTIC_WEIGHT_MIN:
+		_failures.append("the jump did not prepare for the catch: %d frames of reach, hands at %.2f at the catch (wanted %d+, %.2f+)" % [_antic_frames, _antic_weight, ANTIC_FRAMES_MIN, ANTIC_WEIGHT_MIN])
+	if _open_jump_predicted > 0:
+		_failures.append("a catch was predicted %d frames in a jump into open air" % _open_jump_predicted)
 	for key: String in _flips:
 		if int(_flips[key]) > FLIPS_MAX:
 			_failures.append("the pull-up's %s value reversed direction %d times (the shake; limit %d)" % [key, int(_flips[key]), FLIPS_MAX])
@@ -474,10 +505,10 @@ func _finish() -> void:
 	if _clip_frames > CLIP_FRAMES_MAX or _clip_worst > CLIP_DEPTH_MAX:
 		_failures.append("body inside the wall: %d frames, worst %.3f m" % [_clip_frames, _clip_worst])
 	var line := "CLIMB_CHECK %s hand_error=%.3f shimmy=%.2f hang_y=%.2f leap=%.1f regrab=%s " \
-			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f finger_gap=%.3f..%.3f foot_steps=%d/%.2f twist=%.3f bounce=%.3f flips=%s palm_float=%.3f toe_in=%.3f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
+			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f finger_gap=%.3f..%.3f antic=%d/%.2f open_jump_predicted=%d foot_steps=%d/%.2f twist=%.3f bounce=%.3f flips=%s palm_float=%.3f toe_in=%.3f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
 	print(line % ["PASS" if _failures.is_empty() else "FAIL", _hang_hand_error, _shimmy_moved,
 			_hung_from_top, _leap_speed, _regrabbed, _e_hang, _edges_hung, _hops, _walk_off_y, _end_y,
-			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _finger_gap_min, _finger_gap_max, climb.feet.steps, (climb.feet.step_lengths.max() - climb.feet.step_lengths.min()) if not climb.feet.step_lengths.is_empty() else 0.0, _twist_peak, _bob_high - _bob_low, str(_flips), _palm_float, _toe_worst, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
+			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _finger_gap_min, _finger_gap_max, _antic_frames, _antic_weight, _open_jump_predicted, climb.feet.steps, (climb.feet.step_lengths.max() - climb.feet.step_lengths.min()) if not climb.feet.step_lengths.is_empty() else 0.0, _twist_peak, _bob_high - _bob_low, str(_flips), _palm_float, _toe_worst, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
 	get_tree().quit()
 
 
