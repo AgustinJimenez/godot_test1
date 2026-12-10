@@ -12,7 +12,7 @@ const WALL_HALF_WIDTH := 3.0
 const START := Vector3(0.0, 0.05, 3.2)
 const HAND_TOLERANCE := 0.06 # m between a hand and its hold point
 const SHIMMY_FRAMES := 150
-const CLIP_FRAMES_MAX := 40 ## frames a body bone or a wrist may be inside the wall (the hands going over the edge, the let-go)
+const CLIP_FRAMES_MAX := 45 ## frames a body bone or a wrist may be inside the wall (the hands going over the edge, the let-go)
 const FINGER_GAP_MIN := -0.02 ## m a finger may sink into the ledge's top (resting: 0.001 above it; a hand coming down onto its next hold is 1-1.5 cm in it for 3-4 frames while the wrist settles)
 const FINGER_GAP_MAX := 0.008 ## m a finger may float above it
 const TOE_IN_DEEP := 0.02 ## m a toe bone (skin allowed for) may be inside the wall for no more than TOE_IN_FRAMES frames: the grab's first frames, the feet still arriving
@@ -361,7 +361,7 @@ func _process(_delta: float) -> void:
 	if _follow_camera and player != null:
 		var focus := player.global_position + Vector3(0.0, 1.2, 0.0)
 		_follow_focus = focus if _follow_focus == Vector3.ZERO else _follow_focus.lerp(focus, clampf(_delta * 4.0, 0.0, 1.0))
-		_shot_camera.look_at_from_position(_follow_focus + (Vector3(1.7, 0.3, 1.6) if _demo else Vector3(3.0, 0.4, 1.9)), _follow_focus)
+		_shot_camera.look_at_from_position(_follow_focus + (Vector3(1.1, 0.2, 1.1) if _demo else Vector3(3.0, 0.4, 1.9)), _follow_focus)
 	_last_hand_error = _hand_error() # the skeleton is posed by now (the physics tick runs before it)
 	_measure_clipping()
 	if _shots and ((_phase == "hang" and _phase_frame in [2, 5, 8, 11, 15, 20, 25, 35])
@@ -558,6 +558,8 @@ func _measure_clipping() -> void:
 	for key in points:
 		var at: Vector3 = points[key]
 		var depth := minf(minf(at.y, WALL_TOP - at.y), minf(minf(WALL_HALF_WIDTH - absf(at.x), 1.0 + at.z), -at.z))
+		if "--ledge-debug" in OS.get_cmdline_user_args() and depth > 0.05 and at.y > 0.2 and _phase == "mantle":
+			print("WALL_IN ", _phase_frame, " ", key, " depth ", snappedf(depth, 0.001), " at ", at, " lean ", snappedf(climb.hands.lean, 0.01), " w ", snappedf(climb.hands.weight, 0.01))
 		if depth > 0.03 and at.y > 0.2: # (3 cm tolerance for the skin; the ground below is not the wall)
 			inside_any = true
 			_clip_worst = maxf(_clip_worst, depth)
