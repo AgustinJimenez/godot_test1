@@ -163,6 +163,11 @@ func along(side: StringName) -> float:
 
 
 ## How far the hand is lifted off the ledge (m).
+## The hand takes a slightly different hold on the ledge: its place moves by `by` (m).
+func nudge(side: StringName, by: float) -> void:
+	_u[side] = float(_u[side]) + by
+
+
 func lift(side: StringName) -> float:
 	if not _hop.has(side):
 		return 0.0

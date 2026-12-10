@@ -138,6 +138,16 @@ func update(body_u: float, want: float, shifting: bool, delta: float) -> void:
 		_start(side, float(_u[side]) + rng.randf_range(-0.03, 0.03), _height_of(side) + float(_hj[side]) + rise)
 
 
+## One slow step of a foot, in place or a little aside, lifting `by_h` (m): the body feeling for a better footing while it settles into the hang.
+func slow_step(side: StringName, by: float, by_h: float, duration: float) -> void:
+	if _hop.has(side):
+		return
+	_start(side, float(_u[side]) + by, float(_h[side]) + by_h)
+	(_hop[side] as Dictionary)["time"] = duration
+	(_hop[side] as Dictionary)["out"] = 0.06
+	(_hop[side] as Dictionary)["up"] = 0.04
+
+
 func along(side: StringName) -> float:
 	return float(_u[side])
 

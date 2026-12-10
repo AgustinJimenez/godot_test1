@@ -23,8 +23,12 @@ const ADAPT_MIN := 0.5 ## s: the shortest the body takes after a catch to be rea
 const ADAPT_MAX := 1.6 ## the longest of the draw ...
 const ADAPT_HARD := 0.7 ## ... and up to this much more after a hard catch (a fast fall onto the ledge)
 const ADAPT_CALM := 0.45 ## the share a calm entry takes (lowered over the edge, the standing grab)
-const REGRIP_LIFT := 0.018 ## m a hand lifts to take a better hold
-const REGRIP_TIME := 0.32 ## s
+const REGRIP_LIFT := 0.022 ## m a hand lifts to take a better hold
+const REGRIP_SHIFT := 0.035 ## m a hand moves along the ledge as it does
+const SETTLE_RISE := 0.06 ## m the body hangs higher at the start of the settling than it will (the elbows bent: the arms have 2-3 cm of slack, so it cannot hang lower without the hands leaving the ledge)
+const SETTLE_PULLS := 3.0 ## small pulls (how many times it hauls itself a little higher) in the settling
+const SETTLE_TWIST := 0.10 ## rad the torso shifts its weight to either side while it settles
+const SETTLE_LOOK := 0.5 ## rad the head turns to check each hand (third person)
 const GRAB_BLEND := 0.2 # s to settle into the hang
 const SHIMMY_SPEED := 1.0 # m/s
 const MANTLE_TIME := 1.0 # s
@@ -150,7 +154,8 @@ var _origin := Vector3.ZERO # capsule position when the pull-up clip is at its s
 var _stand_grab := false # the MANTLE state is the reach from standing (not the pull-up or the lowering)
 var _adapt_len := 0.0 # s after the body has settled into the hang before it can act: it finds its grip and its balance (drawn at each catch)
 var _landing_dip := 0.0 # m the hips dip at the catch (the harder the catch, the more), recovering with a small overshoot
-var _regrip := {} # side -> the time in the hang a hand lifts a little and takes a better hold
+var _regrip := {} # side -> {t0, dur, shift}: when a hand lifts, moves a little and takes a better hold, and how long it takes
+var _foot_settle := [] # [{t0, side, by, by_h, dur}] the slow steps the feet make while it settles
 var _hang_blend := GRAB_BLEND # s the capsule takes to settle into the hang place
 var _hands_ready := false # the hands' places along the ledge are set already (a lowering sets them: the hang does not put them back to either side of the body)
 var _foot_head := 0.0 # s of the hang's foot ramp already done when the hang starts (after a lowering the feet are on the wall already: the ramp does not start again from nothing)
@@ -383,9 +388,48 @@ func _begin_adapt(impact: float) -> void:
 	_landing_dip = clampf(impact * 0.012, 0.0, 0.09)
 	feet.kick(hard)
 	_regrip.clear()
-	for side: StringName in [&"left", &"right"]:
-		if shuffle.rng.randf() < 0.7:
-			_regrip[side] = _hang_blend + shuffle.rng.randf_range(0.1, maxf(_adapt_len * 0.8, 0.2))
+	_foot_settle.clear()
+	var window := maxf(_adapt_len, 0.4)
+	var first_left := shuffle.rng.randf() < 0.5
+	for i in 2: # (the hands take their holds one after the other, each over about a third of the time, in a random order)
+		var side: StringName = (&"left" if first_left else &"right") if i == 0 else (&"right" if first_left else &"left")
+		if calm and shuffle.rng.randf() < 0.4:
+			continue
+		_regrip[side] = {"t0": _hang_blend + window * (0.08 + 0.42 * i) + shuffle.rng.randf_range(0.0, window * 0.08), "dur": window * shuffle.rng.randf_range(0.28, 0.36),
+				"shift": shuffle.rng.randf_range(-REGRIP_SHIFT, REGRIP_SHIFT), "done": false}
+	for i in 2: # (and a foot or two feel for a better footing, slowly)
+		if shuffle.rng.randf() < 0.75:
+			_foot_settle.append({"t0": _hang_blend + window * (0.25 + 0.4 * i), "side": &"left" if shuffle.rng.randf() < 0.5 else &"right", "by": shuffle.rng.randf_range(-0.06, 0.06),
+					"by_h": shuffle.rng.randf_range(-0.04, 0.05), "dur": window * 0.3, "done": false})
+
+
+## How far through the adaptation it is (0 at the catch's settle, 1 when ready), and the slow settling of the whole body over it.
+func _adapt_progress() -> float:
+	if state != State.HANG or _adapt_len <= 0.0:
+		return 1.0
+	return clampf((_time - _hang_blend) / _adapt_len, 0.0, 1.0)
+
+
+## The body hangs a little high at first, the elbows bent, and relaxes into the hang place over the adaptation, with a few small pulls on the way.
+func _settle_offset(_normal: Vector3) -> Vector3:
+	var a := _adapt_progress()
+	if a >= 1.0:
+		return Vector3.ZERO
+	var s := clampf((1.0 - smoothstep(0.0, 1.0, a)) + 0.07 * sin(a * PI * SETTLE_PULLS) * (1.0 - a), 0.0, 1.1)
+	return Vector3.UP * (SETTLE_RISE * s)
+
+
+## The hands' and feet's part of the settling: a hand lifts and takes its hold a little aside (the shift is given to the hand for good when it lands), a foot takes one slow step.
+func _advance_settling() -> void:
+	for side: StringName in _regrip.keys():
+		var g: Dictionary = _regrip[side]
+		if not bool(g["done"]) and _time >= float(g["t0"]) + float(g["dur"]):
+			g["done"] = true
+			shuffle.nudge(side, float(g["shift"]))
+	for step: Dictionary in _foot_settle:
+		if not bool(step["done"]) and _time >= float(step["t0"]):
+			step["done"] = true
+			feet.slow_step(step["side"], float(step["by"]), float(step["by_h"]), float(step["dur"]))
 
 
 ## The body is ready to hold and move: the adaptation time after a catch has passed (and always, outside a hang).
@@ -393,12 +437,24 @@ func ready_for_input() -> bool:
 	return state != State.HANG or _time >= _hang_blend + _adapt_len
 
 
-## How far a hand lifts off the ledge to take a better hold (m): one small arc in the adaptation, each hand its own time.
+## How far a hand lifts off the ledge to take a better hold (m): one slow arc in the adaptation, each hand its own time.
 func _regrip_lift(side: StringName) -> float:
 	if not _regrip.has(side):
 		return 0.0
-	var at := _time - float(_regrip[side])
-	return REGRIP_LIFT * sin(PI * at / REGRIP_TIME) if at >= 0.0 and at <= REGRIP_TIME else 0.0
+	var g: Dictionary = _regrip[side]
+	var at := (_time - float(g["t0"])) / float(g["dur"])
+	return REGRIP_LIFT * sin(PI * at) if at >= 0.0 and at <= 1.0 else 0.0
+
+
+## How far along the ledge the hand has moved so far on its way to the better hold (m): it slides over while lifted, and keeps it (the shuffle's place takes it over when the hold is done).
+func _regrip_shift(side: StringName) -> float:
+	if not _regrip.has(side):
+		return 0.0
+	var g: Dictionary = _regrip[side]
+	if bool(g["done"]):
+		return 0.0
+	var at := (_time - float(g["t0"])) / float(g["dur"])
+	return float(g["shift"]) * smoothstep(0.0, 1.0, clampf(at, 0.0, 1.0))
 
 
 func _hang(delta: float) -> void:
@@ -436,7 +492,8 @@ func _hang(delta: float) -> void:
 		return
 	_hang_motion(delta, want, right, true)
 	var landing := -_landing_dip * exp(-_time * 4.5) * cos(_time * 9.0) # (the catch jolts the hips down, and they come back with a small overshoot)
-	var held := _hang_position() + Vector3.UP * (_shimmy_lift + float(_motion["bob"]) + landing) + normal * float(_motion["depth"]) + right * float(_motion["lateral"])
+	_advance_settling()
+	var held := _hang_position() + _settle_offset(normal) + Vector3.UP * (_shimmy_lift + float(_motion["bob"]) + landing) + normal * float(_motion["depth"]) + right * float(_motion["lateral"])
 	_player.global_position = _from.lerp(held, smoothstep(0.0, _hang_blend, _time))
 	face((-normal).rotated(Vector3.UP, float(_motion["yaw"])), delta)
 	_place_hands(1.0)
@@ -488,6 +545,14 @@ func _hang_motion(delta: float, want: float, right: Vector3, active: bool) -> vo
 		target["bob"] = float(target["bob"]) + calm * 0.007 * sin(_time * 1.15 + _motion_phases[3])
 		target["lateral"] = calm * 0.012 * sin(_time * 0.53 + _motion_phases[4])
 		target["roll"] = float(target["roll"]) + calm * 0.02 * (0.5 + 0.5 * sin(_time * 0.71 + _motion_phases[5]))
+		var a := _adapt_progress()
+		if a < 1.0: # (settling into the hang: the weight shifts from side to side, the chest eases, and the head checks the holds, left then right (or the other way), after a look up at the ledge)
+			var fade := 1.0 - a
+			target["twist"] = float(target["twist"]) + SETTLE_TWIST * sin(a * TAU * 1.5 + _motion_phases[0]) * fade
+			target["roll"] = float(target["roll"]) + 0.07 * fade * (0.5 + 0.5 * sin(a * TAU * 1.5 + _motion_phases[1]))
+			target["nod"] = float(target["nod"]) + 0.22 * fade
+			var first := -1.0 if _regrip.has(&"left") and float((_regrip[&"left"] as Dictionary)["t0"]) <= float((_regrip.get(&"right", {&"t0": 1e9}) as Dictionary)["t0"]) else 1.0
+			target["head"] = float(target["head"]) + SETTLE_LOOK * (first * smoothstep(0.10, 0.25, a) * (1.0 - smoothstep(0.35, 0.5, a)) - first * smoothstep(0.5, 0.62, a) * (1.0 - smoothstep(0.78, 0.9, a)))
 		target["head"] = float(target["head"]) + calm * 0.12 * sin(_time * 0.37 + _motion_phases[2] + 1.0) * clampf(sin(_time * 0.21 + _motion_phases[4]) * 3.0, 0.0, 1.0) # (a glance now and then while hanging still)
 	var settled := smoothstep(_hang_blend, _hang_blend + 0.5, _time) if state == State.HANG else 1.0 # (nothing sways while the grab is still settling)
 	for key: String in target:
@@ -669,7 +734,10 @@ func _place_hands(weight: float, hook := 1.0, drop := 0.0, slide := 0.0) -> void
 	var base := on_top.dot(right)
 	hands.targets = {}
 	for side: StringName in [&"left", &"right"]:
-		var flat_wrist := on_top + right * (shuffle.along(side) - base) + Vector3.UP * PlayerHandHoldIKModifier.PALM_SKIN # (palm down on the top: the wrist bone is a palm's thickness above the surface)
+		var lateral := shuffle.along(side) - base + (_regrip_shift(side) if state == State.HANG else 0.0) # (how far along the ledge from the body the hand holds)
+		if state == State.MANTLE and not _stand_grab: # (a pull-up starts with the hands wherever the shimmy left them: they come to either side of the body in its first half second, where the arms reach)
+			lateral = lerpf(lateral, (-shuffle.home if side == &"left" else shuffle.home), smoothstep(0.0, 0.5, _time))
+		var flat_wrist := on_top + right * lateral + Vector3.UP * PlayerHandHoldIKModifier.PALM_SKIN # (palm down on the top: the wrist bone is a palm's thickness above the surface)
 		var hooked_wrist := flat_wrist + normal * (HAND_BACK + PlayerHandHoldIKModifier.PALM_SKIN + HOOK_GAP) + Vector3.UP * (HOOK_KNUCKLE_UP - PlayerHandHoldIKModifier.PALM_SKIN - hands.palm_length()) # (hooked: the palm against the face, the knuckles at the lip, the wrist a palm's length under it)
 		hands.targets[side] = flat_wrist.lerp(hooked_wrist, hook) + Vector3.UP * _hand_lift(side) # (a hop frozen half-way when the pull-up began held the hand 7 cm above the platform the whole way up: the lift is for the hang, where the hops are advanced; the pull-up eases it out)
 		_hold_targets[side] = hands.targets[side] # (where the ledge holds the hand: the reach and the lean are worked out against this, not the dropped target)
@@ -846,7 +914,7 @@ func _stand_grab_clip(delta: float) -> void:
 	_player.global_position = _from.lerp(in_to, smoothstep(0.15, 0.85, progress))
 	face(-normal, delta)
 	_hang_mix = smoothstep(0.55, 0.95, progress)
-	_place_hands(smoothstep(0.5, 0.9, progress))
+	_place_hands(smoothstep(0.3, 0.75, progress))
 	_play(ClimbClips.BRACED, 0.15, STAND_GRAB_SPEED)
 	if clip_time >= length:
 		_from = _player.global_position

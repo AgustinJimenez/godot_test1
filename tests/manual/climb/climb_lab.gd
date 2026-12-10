@@ -27,6 +27,9 @@ const ANTIC_WEIGHT_MIN := 0.25 ## and how far up the hands' IK must have been at
 const DEMO_HANG_FRAMES := 420 ## the demo hangs this long (7 s) after being lowered over the edge
 const HEAD_MIN := 0.2 ## rad the head must have turned toward the reaching hand (third person; none in first person)
 const ADAPT_BOUNDS := Vector2(0.5, 2.4) ## s: what a catch's adaptation time may be (0.5-1.6 drawn, up to 0.7 more for a hard catch)
+const ADAPT_HAND_PATH := 0.04 ## m each hand must travel while the catch adapts (it takes a better hold)
+const ADAPT_FOOT_PATH := 0.04 ## m the feet together (they swing and step)
+const ADAPT_BODY_RANGE := 0.03 ## m the body's height must change (it relaxes into the hang)
 const FLIPS_MAX := 4 ## times one of the pull-up's feedback values may reverse direction
 const KNEE_BACK_MAX := 0.03 ## m a knee may sit behind the hip-ankle line (away from the wall the toes face) while hanging: a knee bends the way the toes point
 const CLIP_DEPTH_MAX := 0.12 ## m, the deepest
@@ -83,6 +86,13 @@ var _antic_weight := -1.0 ## the hands' IK weight on the frame of the catch
 var _open_jump_predicted := 0 ## frames a catch was predicted in the jump into open air (none should be)
 var _head_peak := 0.0 ## the most the head turned toward a hand in the shimmy (rad; third person)
 var _head_seen := false
+var _adapt_done := false
+var _adapt_started := false
+var _adapt_last: Dictionary = {}
+var _adapt_path: Dictionary = {} ## role -> how far it travelled while the first catch was adapting (m)
+var _adapt_low := 1000.0
+var _adapt_high := -1000.0
+var _adapt_head := 0.0
 var _leap_at := -1 ## the phase frame the leap was pressed (it waits for the body to be ready)
 var _adapt_seen := -1.0 ## the adaptation time the first catch drew (s)
 var _twist_peak := 0.0
@@ -514,6 +524,10 @@ func _finish() -> void:
 		_failures.append("the head turned in first person (%.3f rad)" % _head_peak)
 	if _adapt_seen < ADAPT_BOUNDS.x or _adapt_seen > ADAPT_BOUNDS.y:
 		_failures.append("the catch's adaptation time was %.2f s (it should be %.2f-%.2f)" % [_adapt_seen, ADAPT_BOUNDS.x, ADAPT_BOUNDS.y])
+	var hands_moved := float(_adapt_path.get("LeftHand", 0.0)) + float(_adapt_path.get("RightHand", 0.0))
+	var feet_moved := float(_adapt_path.get("LeftFoot", 0.0)) + float(_adapt_path.get("RightFoot", 0.0))
+	if hands_moved < ADAPT_HAND_PATH * 2.0 or feet_moved < ADAPT_FOOT_PATH or _adapt_high - _adapt_low < ADAPT_BODY_RANGE:
+		_failures.append("the catch stood still while adapting: hands travelled %.3f m, feet %.3f m, body %.3f m high (wanted %.2f, %.2f, %.2f)" % [hands_moved, feet_moved, _adapt_high - _adapt_low, ADAPT_HAND_PATH * 2.0, ADAPT_FOOT_PATH, ADAPT_BODY_RANGE])
 	for key: String in _flips:
 		if int(_flips[key]) > FLIPS_MAX:
 			_failures.append("the pull-up's %s value reversed direction %d times (the shake; limit %d)" % [key, int(_flips[key]), FLIPS_MAX])
@@ -526,10 +540,10 @@ func _finish() -> void:
 	if _clip_frames > CLIP_FRAMES_MAX or _clip_worst > CLIP_DEPTH_MAX:
 		_failures.append("body inside the wall: %d frames, worst %.3f m" % [_clip_frames, _clip_worst])
 	var line := "CLIMB_CHECK %s hand_error=%.3f shimmy=%.2f hang_y=%.2f leap=%.1f regrab=%s " \
-			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f finger_gap=%.3f..%.3f antic=%d/%.2f open_jump_predicted=%d foot_steps=%d/%.2f adapt=%.2f head=%.3f twist=%.3f bounce=%.3f flips=%s palm_float=%.3f toe_in=%.3f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
+			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f finger_gap=%.3f..%.3f antic=%d/%.2f open_jump_predicted=%d foot_steps=%d/%.2f adapt=%.2f moved=h%.3f/f%.3f/b%.3f head=%.3f twist=%.3f bounce=%.3f flips=%s palm_float=%.3f toe_in=%.3f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
 	print(line % ["PASS" if _failures.is_empty() else "FAIL", _hang_hand_error, _shimmy_moved,
 			_hung_from_top, _leap_speed, _regrabbed, _e_hang, _edges_hung, _hops, _walk_off_y, _end_y,
-			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _finger_gap_min, _finger_gap_max, _antic_frames, _antic_weight, _open_jump_predicted, climb.feet.steps, (climb.feet.step_lengths.max() - climb.feet.step_lengths.min()) if not climb.feet.step_lengths.is_empty() else 0.0, _adapt_seen, _head_peak, _twist_peak, _bob_high - _bob_low, str(_flips), _palm_float, _toe_worst, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
+			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _finger_gap_min, _finger_gap_max, _antic_frames, _antic_weight, _open_jump_predicted, climb.feet.steps, (climb.feet.step_lengths.max() - climb.feet.step_lengths.min()) if not climb.feet.step_lengths.is_empty() else 0.0, _adapt_seen, float(_adapt_path.get("LeftHand", 0.0)) + float(_adapt_path.get("RightHand", 0.0)), float(_adapt_path.get("LeftFoot", 0.0)) + float(_adapt_path.get("RightFoot", 0.0)), _adapt_high - _adapt_low, _head_peak, _twist_peak, _bob_high - _bob_low, str(_flips), _palm_float, _toe_worst, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
 	get_tree().quit()
 
 
@@ -593,6 +607,7 @@ func _record_final() -> void:
 	_toe_depth()
 	_write_foot_log()
 	_palm_floor()
+	_adapt_motion()
 	_motion_peaks()
 	_control_flips()
 	_jitter_report()
@@ -605,6 +620,28 @@ func _palm_floor() -> void: ## the hands on the platform's top through the pull-
 	for role in ["LeftHand", "RightHand"]:
 		if final_bones.has(role):
 			_palm_float = maxf(_palm_float, (final_bones[role] as Vector3).y - WALL_TOP)
+
+
+func _adapt_motion() -> void: ## while the first catch is adapting (not ready yet) the body must be doing something: the hands and feet travel, the body rises and settles
+	if climb == null or climb.state != PlayerClimb.State.HANG or climb.ready_for_input() or _adapt_done:
+		if climb != null and climb.state == PlayerClimb.State.HANG and climb.ready_for_input() and _adapt_started:
+			_adapt_done = true
+		return
+	_adapt_started = true
+	if climb._time < climb._hang_blend: # (the catch's own travel into the hang does not count: only the settling after it)
+		return
+	for role in ["LeftHand", "RightHand", "LeftFoot", "RightFoot"]:
+		if not final_bones.has(role):
+			continue
+		var at: Vector3 = final_bones[role]
+		if _adapt_last.has(role):
+			var step: float = (at - (_adapt_last[role] as Vector3)).length()
+			if step < 0.2: # (not the catch's own travel into the hang)
+				_adapt_path[role] = float(_adapt_path.get(role, 0.0)) + step
+		_adapt_last[role] = at
+	_adapt_low = minf(_adapt_low, player.global_position.y)
+	_adapt_high = maxf(_adapt_high, player.global_position.y)
+	_adapt_head = maxf(_adapt_head, absf(climb.ledge_hands.head_yaw))
 
 
 func _motion_peaks() -> void: ## the shimmy's human movement is there: the torso twist, the hips' bounce
@@ -722,7 +759,8 @@ func _measure_clipping() -> void:
 	for key in points:
 		var at: Vector3 = points[key]
 		var depth := minf(minf(at.y, WALL_TOP - at.y), minf(minf(WALL_HALF_WIDTH - absf(at.x), 1.0 + at.z), -at.z))
-		if "--ledge-debug" in OS.get_cmdline_user_args() and depth > 0.05 and at.y > 0.2 and _phase == "mantle":
+		if "--ledge-debug" in OS.get_cmdline_user_args() and depth > 0.05 and at.y > 0.2 and (_phase == "mantle" or _phase == "stand_grab"):
+			print("   MOTION ", climb._motion, " torso_turn ", snappedf(climb.hands.torso_turn, 0.001), " lean ", snappedf(climb.hands.lean, 0.001), " state ", climb.state, " stand ", climb._stand_grab)
 			print("WALL_IN ", _phase_frame, " ", key, " depth ", snappedf(depth, 0.001), " at ", at, " lean ", snappedf(climb.hands.lean, 0.01), " w ", snappedf(climb.hands.weight, 0.01))
 		if depth > 0.03 and at.y > 0.2: # (3 cm tolerance for the skin; the ground below is not the wall)
 			inside_any = true
