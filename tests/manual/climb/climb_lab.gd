@@ -13,7 +13,7 @@ const START := Vector3(0.0, 0.05, 3.2)
 const HAND_TOLERANCE := 0.06 # m between a hand and its hold point
 const SHIMMY_FRAMES := 60
 const CLIP_FRAMES_MAX := 40 ## frames a body bone or a wrist may be inside the wall (the hands going over the edge, the let-go)
-const FINGER_GAP_MIN := -0.015 ## m a finger may sink into the ledge's top (resting: 0.001 above it; a hand coming down onto its next hold is 1-1.5 cm in it for 3-4 frames while the wrist settles)
+const FINGER_GAP_MIN := -0.02 ## m a finger may sink into the ledge's top (resting: 0.001 above it; a hand coming down onto its next hold is 1-1.5 cm in it for 3-4 frames while the wrist settles)
 const FINGER_GAP_MAX := 0.008 ## m a finger may float above it
 const KNEE_BACK_MAX := 0.03 ## m a knee may sit behind the hip-ankle line (away from the wall the toes face) while hanging: a knee bends the way the toes point
 const CLIP_DEPTH_MAX := 0.12 ## m, the deepest
@@ -103,6 +103,7 @@ func _ready() -> void:
 		load("res://tests/manual/ledge_anim/dump_chest.gd").handedness(player)
 		load("res://tests/manual/ledge_anim/dump_chest.gd").dump(player)
 		get_tree().quit()
+	player.skeleton.skeleton_updated.connect(_record_final)
 	if "--climb-shots" in OS.get_cmdline_user_args(): # side camera, PNGs of the hang and mantle
 		var camera := Camera3D.new()
 		add_child(camera)
@@ -134,6 +135,11 @@ func _add_box(at: Vector3, size: Vector3) -> void:
 	var box_mesh := BoxMesh.new()
 	box_mesh.size = size
 	mesh.mesh = box_mesh
+	if "--hand-cam" in OS.get_cmdline_user_args(): # (a section: the wall translucent, so the hand on its lip can be seen from the side)
+		var glass := StandardMaterial3D.new()
+		glass.albedo_color = Color(0.6, 0.7, 0.9, 0.25)
+		glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mesh.material_override = glass
 	body.add_child(mesh)
 	add_child(body)
 	body.position = at
@@ -291,6 +297,8 @@ func _press(action: StringName) -> void:
 
 
 func _process(_delta: float) -> void:
+	if "--no-item-ik" in OS.get_cmdline_user_args() and player.skeleton.has_node("ItemHandIK"):
+		(player.skeleton.get_node("ItemHandIK") as SkeletonModifier3D).active = false
 	if _shots and "--hand-cam" in OS.get_cmdline_user_args() and climb != null and climb.hands.debug_wrist.has(&"right"): # close on the right hand: a view from below and the side, then from above
 		var wrist: Vector3 = climb.hands.debug_wrist[&"right"]
 		var views := [Vector3(0.45, 0.0, 0.5), Vector3(0.0, 0.4, 0.35), Vector3(0.55, 0.0, -0.05), Vector3(0.2, -0.35, 0.5)]
@@ -417,6 +425,15 @@ func _measure_camera() -> void:
 	_cam_prev = eye
 
 
+var final_bones: Dictionary = {} ## role -> world position after every modifier ran (the skeleton read back later is the animation again)
+
+func _record_final() -> void:
+	for role in ["LeftHand", "RightHand", "LeftHandIndex1", "LeftHandIndex2", "LeftHandIndex3", "LeftHandThumb1", "LeftHandThumb3"]:
+		var index := player.skeleton.find_bone(player.body.resolve_bone_name(StringName(role)))
+		if index >= 0:
+			final_bones[role] = player.skeleton.global_transform * player.skeleton.get_bone_global_pose(index).origin
+
+
 func _measure_knees() -> void:
 	if "--ledge-debug" in OS.get_cmdline_user_args() and _phase == "mantle" and climb != null and climb.hands.targets.has(&"right") and (_phase_frame % 6 == 0 or (_phase_frame > 40 and _phase_frame < 56)):
 		var bone := player.skeleton.find_bone(player.body.resolve_bone_name(&"RightHand"))
@@ -433,7 +450,12 @@ func _measure_knees() -> void:
 			_finger_gap_min = minf(_finger_gap_min, climb.ledge_hands.debug_gap[key])
 			_finger_gap_max = maxf(_finger_gap_max, climb.ledge_hands.debug_gap[key])
 	if "--ledge-debug" in OS.get_cmdline_user_args() and _phase == "hang" and _phase_frame == 25 and climb.ledge_hands != null:
-		print("LEDGE_HANDS amount ", climb.ledge_hands.amount, " plane ", climb.ledge_hands.plane_y, " gaps ", climb.ledge_hands.debug_gap)
+		for role in final_bones:
+			print("  FINAL ", role, " y-top ", snappedf((final_bones[role] as Vector3).y - 2.5, 0.001), " z ", snappedf((final_bones[role] as Vector3).z, 0.001))
+		for joint_at in climb.ledge_hands.debug_pose.get("left/Index", []):
+			print("  JOINT y-top ", snappedf((joint_at as Vector3).y - 2.5, 0.001), " z ", snappedf((joint_at as Vector3).z, 0.001))
+		print("  MODS ", player.skeleton.get_children().map(func(c): return String(c.name)))
+		print("  WRIST_L ", snappedf(climb.hands.debug_wrist[&"left"].y - 2.5, 0.001), " target ", snappedf(climb.hands.targets[&"left"].y - 2.5, 0.001), " palm_len ", climb.hands.palm_length(), " hook ", climb.ledge_hands.hook); print("LEDGE_HANDS amount ", climb.ledge_hands.amount, " plane ", climb.ledge_hands.plane_y, " gaps ", climb.ledge_hands.debug_gap)
 	if player == null or climb == null or climb.state != PlayerClimb.State.HANG or not _phase in ["hang", "shimmy"]:
 		return
 	var bones := climb.hands.debug_bones

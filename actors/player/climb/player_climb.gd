@@ -40,6 +40,10 @@ const STAND_GRAB_MAX := 2.6 # m: the highest
 const STAND_GRAB_SPEED := 1.0 # the reach clip plays at this rate
 const STAND_GRAB_MAX_SPEED := 2.0 # m/s the body may be moving over the floor for the reach (faster: the jump takes it)
 const STAND_HANG_BLEND := 0.45 # s the body takes to rise from the reach to the hang
+const HOOK_GAP := 0.003 ## m between the hooked palm and the wall's face
+const HOOK_KNUCKLE_UP := 0.012 ## m the knuckle bones are above the lip when the hand hooks it (a finger's flesh radius: the finger lies on the top from there)
+const HOOK_RELEASE_FROM := 0.12 ## of the pull-up clip: the hooked hand turns to push on the top (palm down)
+const HOOK_RELEASE_TO := 0.4
 const PUSH_RELEASE_FROM := 0.4 ## of the pull-up clip: the planted hands let go of the top (the shoulders are over them by then)
 const PUSH_RELEASE_TO := 0.7
 const PULL_MAX := 0.2 ## m the pull-up draws the body toward the wall to keep the shoulders within the arms' reach of the planted hands (the clip's body swings out to 0.7 m, its arms are longer than this rig's)
@@ -399,7 +403,7 @@ func _top_position() -> Vector3:
 	return Vector3(point.x, point.y, point.z) - normal * 0.45
 
 
-func _place_hands(weight: float) -> void:
+func _place_hands(weight: float, hook := 1.0) -> void:
 	if hands == null:
 		return
 	var normal: Vector3 = _ledge["normal"]
@@ -408,11 +412,14 @@ func _place_hands(weight: float) -> void:
 	var base := on_top.dot(right)
 	hands.targets = {}
 	for side: StringName in [&"left", &"right"]:
-		hands.targets[side] = on_top + right * (shuffle.along(side) - base) \
-				+ Vector3.UP * (shuffle.lift(side) + PlayerHandHoldIKModifier.PALM_SKIN) # (the wrist bone is a palm's thickness above the surface: the palm lies on it, not in it)
+		var flat_wrist := on_top + right * (shuffle.along(side) - base) + Vector3.UP * PlayerHandHoldIKModifier.PALM_SKIN # (palm down on the top: the wrist bone is a palm's thickness above the surface)
+		var hooked_wrist := flat_wrist + normal * (HAND_BACK + PlayerHandHoldIKModifier.PALM_SKIN + HOOK_GAP) + Vector3.UP * (HOOK_KNUCKLE_UP - PlayerHandHoldIKModifier.PALM_SKIN - hands.palm_length()) # (hooked: the palm against the face, the knuckles at the lip, the wrist a palm's length under it)
+		hands.targets[side] = flat_wrist.lerp(hooked_wrist, hook) + Vector3.UP * shuffle.lift(side)
 	if ledge_hands != null:
 		ledge_hands.plane_y = (_ledge["point"] as Vector3).y
 		ledge_hands.normal = normal
+		ledge_hands.lip = _ledge["point"]
+		ledge_hands.hook = hook
 		ledge_hands.active_until_frame = Engine.get_physics_frames() + 15
 	hands.turn_step = 0.5 # (an arm bone turns 29 degrees a frame at most: the clip's own twist of the arm flips in one frame at the top of the pull-up)
 	hands.elbow_step = 0.05 # (an elbow moves 5 cm a frame at most: the arm flipped its bend in one frame when the shoulders came above the hands in the pull-up)
@@ -604,7 +611,7 @@ func _mantle_clip(delta: float) -> void:
 	face(-normal, delta)
 	var progress := clip_time / length
 	_hang_mix = smoothstep(0.55, 0.95, progress) if _reverse else 1.0 - smoothstep(0.0, 0.3, _time)
-	_place_hands(1.0 - smoothstep(PUSH_RELEASE_FROM, PUSH_RELEASE_TO, at / length))
+	_place_hands(1.0 - smoothstep(PUSH_RELEASE_FROM, PUSH_RELEASE_TO, at / length), 1.0 - smoothstep(HOOK_RELEASE_FROM, HOOK_RELEASE_TO, at / length))
 	_play(ClimbClips.DOWN if _reverse else ClimbClips.UP, 0.1, UP_SPEED)
 	if clip_time >= length - 0.05:
 		if _reverse:

@@ -272,6 +272,24 @@ var _neck: Array[int] = []
 var _leg_bones: Dictionary = {}
 
 
+## From the wrist to the middle of the finger bases, in the rest pose (m, world): how far the knuckles are above the wrist when the fingers point up.
+func palm_length() -> float:
+	_find_bones()
+	var skel := get_skeleton()
+	if skel == null or not _bones.has(&"left") or player_body == null:
+		return 0.09
+	var sum := Vector3.ZERO
+	var count := 0
+	for finger in ["Index", "Middle", "Ring", "Pinky"]:
+		var base_bone := skel.find_bone(player_body.resolve_bone_name(StringName("LeftHand" + finger + "1")))
+		if base_bone >= 0:
+			sum += skel.get_bone_global_rest(base_bone).origin
+			count += 1
+	if count == 0:
+		return 0.09
+	return (skel.global_transform.basis * (sum / count - skel.get_bone_global_rest(_bones[&"left"][2]).origin)).length()
+
+
 func arm_reach() -> float:
 	_find_bones()
 	var skel := get_skeleton()
