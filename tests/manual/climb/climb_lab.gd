@@ -13,6 +13,8 @@ const START := Vector3(0.0, 0.05, 3.2)
 const HAND_TOLERANCE := 0.06 # m between a hand and its hold point
 const SHIMMY_FRAMES := 60
 const CLIP_FRAMES_MAX := 40 ## frames a body bone or a wrist may be inside the wall (the hands going over the edge, the let-go)
+const FINGER_GAP_MIN := -0.015 ## m a finger may sink into the ledge's top (resting: 0.001 above it; a hand coming down onto its next hold is 1-1.5 cm in it for 3-4 frames while the wrist settles)
+const FINGER_GAP_MAX := 0.008 ## m a finger may float above it
 const KNEE_BACK_MAX := 0.03 ## m a knee may sit behind the hip-ankle line (away from the wall the toes face) while hanging: a knee bends the way the toes point
 const CLIP_DEPTH_MAX := 0.12 ## m, the deepest
 const SNAP_TURN_MAX := 80.0 ## deg a joint of the final pose may turn in one frame in any phase (the first frame after the lab put the body somewhere does not count)
@@ -60,6 +62,8 @@ var _cam_jerk_max := 0.0 ## the biggest change of that step between two frames (
 var _cam_step_prev := Vector3.ZERO
 var _eye_inside_frames := 0
 var _clip_frames := 0 ## frames in which a body bone or a wrist is inside the wall volume
+var _finger_gap_min := 1.0 ## the lowest a finger's skin got above the ledge's top (m; negative: in it) while the hands lay on it
+var _finger_gap_max := -1.0 ## and the highest any finger rode (a gap)
 var _knee_back := 0.0 ## the farthest a knee was behind its leg's line while hanging or shimmying (m)
 var _clip_worst := 0.0 ## the deepest (m)
 var _clip_bones: Dictionary = {}
@@ -287,12 +291,21 @@ func _press(action: StringName) -> void:
 
 
 func _process(_delta: float) -> void:
+	if _shots and "--hand-cam" in OS.get_cmdline_user_args() and climb != null and climb.hands.debug_wrist.has(&"right"): # close on the right hand: a view from below and the side, then from above
+		var wrist: Vector3 = climb.hands.debug_wrist[&"right"]
+		var views := [Vector3(0.45, 0.0, 0.5), Vector3(0.0, 0.4, 0.35), Vector3(0.55, 0.0, -0.05), Vector3(0.2, -0.35, 0.5)]
+		var view_index := 0
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--hand-view="):
+				view_index = arg.get_slice("=", 1).to_int()
+		var view: Vector3 = views[view_index]
+		_shot_camera.look_at_from_position(wrist + view, wrist + Vector3(0.0, 0.0, -0.12))
 	if _shot_camera != null and not _shot_camera.current:
 		_shot_camera.make_current() # the player's own camera takes over on its first frames
 	if _follow_camera and player != null:
 		var focus := player.global_position + Vector3(0.0, 1.2, 0.0)
 		_follow_focus = focus if _follow_focus == Vector3.ZERO else _follow_focus.lerp(focus, clampf(_delta * 4.0, 0.0, 1.0))
-		_shot_camera.look_at_from_position(_follow_focus + Vector3(2.8, 0.6, 3.4), _follow_focus)
+		_shot_camera.look_at_from_position(_follow_focus + Vector3(3.0, 0.4, 1.9), _follow_focus)
 	_last_hand_error = _hand_error() # the skeleton is posed by now (the physics tick runs before it)
 	_measure_clipping()
 	if _shots and ((_phase == "hang" and _phase_frame in [2, 5, 8, 11, 15, 20, 25, 35])
@@ -372,15 +385,17 @@ func _finish() -> void:
 			_failures.append("snaps in %s: %d body-wide jumps, worst turn %.0f deg, worst move %.0f cm" % [phase, entry[0], entry[1], entry[2]])
 	if _eye_inside_frames > 0:
 		_failures.append("the first-person eye was inside the wall for %d frames" % _eye_inside_frames)
+	if _finger_gap_min < FINGER_GAP_MIN or _finger_gap_max > FINGER_GAP_MAX:
+		_failures.append("the fingers on the ledge: %.3f..%.3f m from its top (limits %.3f..%.3f)" % [_finger_gap_min, _finger_gap_max, FINGER_GAP_MIN, FINGER_GAP_MAX])
 	if _knee_back > KNEE_BACK_MAX:
 		_failures.append("a knee bent backwards (away from the wall) by %.3f m (limit %.2f)" % [_knee_back, KNEE_BACK_MAX])
 	if _clip_frames > CLIP_FRAMES_MAX or _clip_worst > CLIP_DEPTH_MAX:
 		_failures.append("body inside the wall: %d frames, worst %.3f m" % [_clip_frames, _clip_worst])
 	var line := "CLIMB_CHECK %s hand_error=%.3f shimmy=%.2f hang_y=%.2f leap=%.1f regrab=%s " \
-			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
+			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f finger_gap=%.3f..%.3f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
 	print(line % ["PASS" if _failures.is_empty() else "FAIL", _hang_hand_error, _shimmy_moved,
 			_hung_from_top, _leap_speed, _regrabbed, _e_hang, _edges_hung, _hops, _walk_off_y, _end_y,
-			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
+			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _finger_gap_min, _finger_gap_max, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
 	get_tree().quit()
 
 
@@ -403,6 +418,18 @@ func _measure_camera() -> void:
 
 
 func _measure_knees() -> void:
+	if climb != null and climb.ledge_hands != null and climb.ledge_hands.amount > 0.95 and _phase in ["hang", "shimmy"] and climb._time > 0.4: # (the first 0.4 s the hands are still arriving from below the lip)
+		for key in climb.ledge_hands.debug_gap:
+			if climb.shuffle.lift(StringName(String(key).get_slice("/", 0))) > 0.004:
+				continue # (a hand that is moving to its next hold is lifted off the ledge)
+			if "--ledge-debug" in OS.get_cmdline_user_args() and _phase == "shimmy" and key == "right/Index":
+				print("SHIMMY_R ", _phase_frame, " wrist_y ", snappedf(climb.hands.debug_wrist[&"right"].y - 2.5, 0.001), " target_y ", snappedf(climb.hands.targets[&"right"].y - 2.5, 0.001), " lift ", snappedf(climb.shuffle.lift(&"right"), 0.001), " along ", snappedf(climb.shuffle.along(&"right"), 0.01), " body_x ", snappedf(player.global_position.x, 0.01), " hop ", climb.shuffle._hop.has(&"right"), " reach ", snappedf(climb.hands.debug_bones[&"RightArm"].distance_to(climb.hands.targets[&"right"]), 0.001), "/", snappedf(climb.hands.arm_reach(), 0.001), " w ", snappedf(climb.hands.weight, 0.01), " gap ", snappedf(climb.ledge_hands.debug_gap[key], 0.001))
+			if "--ledge-debug" in OS.get_cmdline_user_args() and (climb.ledge_hands.debug_gap[key] < FINGER_GAP_MIN or climb.ledge_hands.debug_gap[key] > FINGER_GAP_MAX):
+				print("FINGER_GAP ", _phase, " ", _phase_frame, " ", key, " ", snappedf(climb.ledge_hands.debug_gap[key], 0.001), " state ", climb.state, " time ", snappedf(climb._time, 0.01))
+			_finger_gap_min = minf(_finger_gap_min, climb.ledge_hands.debug_gap[key])
+			_finger_gap_max = maxf(_finger_gap_max, climb.ledge_hands.debug_gap[key])
+	if "--ledge-debug" in OS.get_cmdline_user_args() and _phase == "hang" and _phase_frame == 25 and climb.ledge_hands != null:
+		print("LEDGE_HANDS amount ", climb.ledge_hands.amount, " plane ", climb.ledge_hands.plane_y, " gaps ", climb.ledge_hands.debug_gap)
 	if player == null or climb == null or climb.state != PlayerClimb.State.HANG or not _phase in ["hang", "shimmy"]:
 		return
 	var bones := climb.hands.debug_bones

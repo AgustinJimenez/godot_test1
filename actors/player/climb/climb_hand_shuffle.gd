@@ -6,9 +6,9 @@ extends RefCounted
 ## (the body's "right") the hand is.
 
 const HOME := 0.22 # m each hand sits from the body when it is still
-const LIMIT := 0.38 # m a hand may trail the body before it hops
-const AHEAD := 0.3 # m in front of the body a hop lands
-const HOP_TIME := 0.2 # s
+const LIMIT := 0.07 # m a hand may trail the body before it hops (the arms are nearly straight: past that the wrist is pulled off the ledge)
+const AHEAD := 0.14 # m in front of the body a hop lands
+const HOP_TIME := 0.14 # s
 const LIFT := 0.08 # m a hopping hand rises off the ledge
 const IDLE_RETURN := 0.3 # s of standing still before the hands settle back
 
@@ -55,6 +55,11 @@ func update(body_u: float, moving: float, delta: float) -> void:
 		if absf(float(_u[side]) - rest) > 0.03:
 			_start(side, rest)
 			return
+
+
+## A hand is in the air: the body slows (the other arm is at its stretch).
+func hopping() -> bool:
+	return not _hop.is_empty()
 
 
 ## Where the hand is along the ledge.

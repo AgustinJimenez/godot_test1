@@ -47,6 +47,7 @@ const UP_SPEED := 2.0 # the pull-up clip plays this much faster than authored
 var state := State.FREE
 var enabled := true
 var hands: PlayerHandHoldIKModifier
+var ledge_hands: PlayerLedgeHandModifier ## the hands lying on the ledge's top (palms down, fingers on the surface); fed by `_place_hands`
 
 var _player: Player
 var _ledge: Dictionary = {}
@@ -231,7 +232,7 @@ func _hang(delta: float) -> void:
 		shuffle.reset((_ledge["point"] as Vector3).dot(right))
 	var moved := 0.0
 	if input.x != 0.0 and _time >= _hang_blend:
-		var next := (_ledge["point"] as Vector3) + right * input.x * SHIMMY_SPEED * delta
+		var next := (_ledge["point"] as Vector3) + right * input.x * SHIMMY_SPEED * (0.5 if shuffle.hopping() else 1.0) * delta
 		var found := ClimbProbe.follow(_player.get_world_3d(), _ledge, next,
 				_player.collision_mask, [_player.get_rid()])
 		if not found.is_empty():
@@ -402,7 +403,11 @@ func _place_hands(weight: float) -> void:
 	hands.targets = {}
 	for side: StringName in [&"left", &"right"]:
 		hands.targets[side] = on_top + right * (shuffle.along(side) - base) \
-				+ Vector3.UP * shuffle.lift(side)
+				+ Vector3.UP * (shuffle.lift(side) + PlayerHandHoldIKModifier.PALM_SKIN) # (the wrist bone is a palm's thickness above the surface: the palm lies on it, not in it)
+	if ledge_hands != null:
+		ledge_hands.plane_y = (_ledge["point"] as Vector3).y
+		ledge_hands.normal = normal
+		ledge_hands.active_until_frame = Engine.get_physics_frames() + 15
 	hands.weight = weight
 	hands.foot_targets.clear()
 	hands.foot_weight = 0.0
