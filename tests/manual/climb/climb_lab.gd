@@ -18,6 +18,7 @@ const FINGER_GAP_MAX := 0.008 ## m a finger may float above it
 const TOE_IN_DEEP := 0.02 ## m a toe bone (skin allowed for) may be inside the wall for no more than TOE_IN_FRAMES frames: the grab's first frames, the feet still arriving
 const TOE_IN_FRAMES := 8
 const PALM_FLOAT_MAX := 0.05 ## m a wrist may be over the platform's top while the body comes up (the palm lies 1.8 cm over it: the wrist bone is that far above the skin)
+const FLIPS_MAX := 4 ## times one of the pull-up's feedback values may reverse direction
 const KNEE_BACK_MAX := 0.03 ## m a knee may sit behind the hip-ankle line (away from the wall the toes face) while hanging: a knee bends the way the toes point
 const CLIP_DEPTH_MAX := 0.12 ## m, the deepest
 const SNAP_TURN_MAX := 80.0 ## deg a joint of the final pose may turn in one frame in any phase (the first frame after the lab put the body somewhere does not count)
@@ -68,6 +69,8 @@ var _eye_inside_frames := 0
 var _clip_frames := 0 ## frames in which a body bone or a wrist is inside the wall volume
 var _finger_gap_min := 1.0 ## the lowest a finger's skin got above the ledge's top (m; negative: in it) while the hands lay on it
 var _finger_gap_max := -1.0 ## and the highest any finger rode (a gap)
+var _flip_prev: Dictionary = {}
+var _flips: Dictionary = {} ## value -> how many times it reversed direction in the pull-up (the shake)
 var _palm_float := -1.0 ## the highest a wrist was over the platform's top in the pull-up (m)
 var _toe_frames := 0 ## frames a toe bone was deeper than TOE_IN_DEEP
 var _toe_worst := -1.0 ## the deepest a toe bone went into the wall (m, skin allowed for)
@@ -445,6 +448,9 @@ func _finish() -> void:
 		_failures.append("the first-person eye was inside the wall for %d frames" % _eye_inside_frames)
 	if _finger_gap_min < FINGER_GAP_MIN or _finger_gap_max > FINGER_GAP_MAX:
 		_failures.append("the fingers on the ledge: %.3f..%.3f m from its top (limits %.3f..%.3f)" % [_finger_gap_min, _finger_gap_max, FINGER_GAP_MIN, FINGER_GAP_MAX])
+	for key: String in _flips:
+		if int(_flips[key]) > FLIPS_MAX:
+			_failures.append("the pull-up's %s value reversed direction %d times (the shake; limit %d)" % [key, int(_flips[key]), FLIPS_MAX])
 	if _palm_float > PALM_FLOAT_MAX:
 		_failures.append("the palms floated %.3f m over the platform in the pull-up (limit %.2f)" % [_palm_float, PALM_FLOAT_MAX])
 	if _toe_frames > TOE_IN_FRAMES:
@@ -454,10 +460,10 @@ func _finish() -> void:
 	if _clip_frames > CLIP_FRAMES_MAX or _clip_worst > CLIP_DEPTH_MAX:
 		_failures.append("body inside the wall: %d frames, worst %.3f m" % [_clip_frames, _clip_worst])
 	var line := "CLIMB_CHECK %s hand_error=%.3f shimmy=%.2f hang_y=%.2f leap=%.1f regrab=%s " \
-			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f finger_gap=%.3f..%.3f palm_float=%.3f toe_in=%.3f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
+			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f finger_gap=%.3f..%.3f flips=%s palm_float=%.3f toe_in=%.3f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
 	print(line % ["PASS" if _failures.is_empty() else "FAIL", _hang_hand_error, _shimmy_moved,
 			_hung_from_top, _leap_speed, _regrabbed, _e_hang, _edges_hung, _hops, _walk_off_y, _end_y,
-			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _finger_gap_min, _finger_gap_max, _palm_float, _toe_worst, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
+			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _finger_gap_min, _finger_gap_max, str(_flips), _palm_float, _toe_worst, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
 	get_tree().quit()
 
 
@@ -488,6 +494,8 @@ func _record_final() -> void:
 			final_bones[role] = player.skeleton.global_transform * player.skeleton.get_bone_global_pose(index).origin
 	_toe_depth()
 	_palm_floor()
+	_control_flips()
+	_jitter_report()
 	_palm_report()
 
 
@@ -497,6 +505,28 @@ func _palm_floor() -> void: ## the hands on the platform's top through the pull-
 	for role in ["LeftHand", "RightHand"]:
 		if final_bones.has(role):
 			_palm_float = maxf(_palm_float, (final_bones[role] as Vector3).y - WALL_TOP)
+
+
+func _control_flips() -> void: ## the pull-up's feedback values must move one way at a time: a value that reverses direction again and again is the shake
+	if climb == null or not (_phase == "mantle" or _phase == "demo_up"):
+		_flip_prev.clear()
+		return
+	var now := {"lean": climb._lean_asked, "pull": climb._mantle_pull, "slide": climb._slide_asked, "drop": climb._drop_asked}
+	for key: String in now:
+		var last: Array = _flip_prev.get(key, [])
+		if last.size() == 2:
+			var d1: float = float(now[key]) - float(last[1])
+			var d0: float = float(last[1]) - float(last[0])
+			if d1 * d0 < -0.00001:
+				_flips[key] = int(_flips.get(key, 0)) + 1
+		_flip_prev[key] = [last[1] if last.size() == 2 else now[key], now[key]]
+
+
+func _jitter_report() -> void: ## every frame of the pull-up: the feedback values and the right wrist (the shake)
+	if not ("--jitter" in OS.get_cmdline_user_args()) or not (_phase == "mantle" or _phase == "demo_up") or climb == null:
+		return
+	var w: Vector3 = final_bones.get("RightHand", Vector3.ZERO)
+	print("JIT f", _phase_frame, " lean ", snappedf(climb.hands.lean, 0.001), " asked ", snappedf(climb._lean_asked, 0.001), " pull ", snappedf(climb._mantle_pull, 0.001), " slide ", snappedf(climb._slide_asked, 0.001), " drop ", snappedf(climb._drop_asked, 0.001), " by ", snappedf(player.global_position.y, 0.001), " bz ", snappedf(player.global_position.z, 0.001), " wrist ", snappedf(w.x, 0.001), " ", snappedf(w.y, 0.001), " ", snappedf(w.z, 0.001))
 
 
 func _palm_report() -> void: ## the right hand's height over the platform's top in the pull-up: the wrist bone, the knuckle, the fingertips (m)

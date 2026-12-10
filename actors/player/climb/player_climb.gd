@@ -47,17 +47,21 @@ const HOOK_RELEASE_TO := 0.4
 const LEAN_MAX := 1.4 ## rad the chest leans over the ledge toward the hands during the pull-up (the shoulders come down and forward, the planted hands stay in reach longer)
 const SIDE_REACH := 0.85 ## of the arm: how far under the shoulder the hand hangs at the body's side
 const SIDE_OUT := 0.1 ## m out to the side of the shoulder
-const SLIDE_FROM := 0.04 ## m the arms are short of the hold before the palms slide on the floor toward the body
-const SLIDE_SPAN := 0.06
+const SLIDE_FROM := 0.04 ## m the arms are short of the hold (with the lean doing what it can) before the palms slide on the floor toward the body
+const SLIDE_GAIN := 20.0 ## 1/s per metre of shortfall past SLIDE_FROM
+const SLIDE_BACK_RATE := 1.5
 const SLIDE_MAX := 0.45 ## m a palm slides at most
 const SIDE_FLOOR_REACH := 0.97 ## of the arm: the shoulders higher over the floor than this, the hands leave the platform
 const DROP_SPAN := 0.1
 const DROP_RATE := 4.0 ## 1/s
+const DROP_DEAD := 0.01 ## m the shoulders may be too high for the floor before the hands go
+const DROP_SLACK_BAND := 0.04
 const DROP_BACK_RATE := 3.0
 const LEAN_SLACK := 0.92 ## of the arm: the lean begins when a hold is further than this from its shoulder
-const LEAN_SHORT_FULL := 0.05 ## m of shortfall for the whole lean
-const LEAN_UP_RATE := 6.0 ## rad/s
-const LEAN_DOWN_RATE := 1.5
+const LEAN_GAIN := 55.0 ## rad/s the lean grows per metre of shortfall (an integrator: it settles where the arms just reach)
+const LEAN_DEAD := 0.004 ## m of shortfall the lean ignores
+const LEAN_SLACK_BAND := 0.05 ## m of slack in the arms before the lean, slide and drop come back
+const LEAN_DOWN_RATE := 1.0 ## rad/s
 const LEAN_HIPS_HEIGHT := 0.95 ## m the hips are above the capsule's base
 const LEAN_CLEARANCE := 0.14 ## m the leaned chest stays above the ledge's top
 const LEAN_OUT_FROM := 0.8 ## of the clip: the chest comes upright again
@@ -65,8 +69,10 @@ const LEAN_OUT_TO := 0.97
 const PUSH_RELEASE_FROM := 0.82 ## the hands let go of the edge, once both feet are over it (the clip's arms hang at the sides by then)
 const PUSH_RELEASE_TO := 0.97
 const PULL_MAX := 0.2 ## m the pull-up draws the body toward the wall to keep the shoulders within the arms' reach of the planted hands (the clip's body swings out to 0.7 m, its arms are longer than this rig's)
-const PULL_FOLLOW := 1.0 ## of the reach excess corrected each frame
-const PULL_RELAX := 0.02 ## m a frame the correction relaxes while the arms have slack
+const PULL_FOLLOW := 0.7 ## of the reach excess corrected a frame, at the PULL_RATE at most
+const PULL_RATE := 1.2 ## m/s the pull may grow
+const PULL_SLACK := 0.04 ## m of slack in the arms before the pull relaxes
+const PULL_RELAX := 0.4 ## m/s the pull relaxes
 const MANTLE_BULGE := 0.0 # m the pull-up and the lowering keep the body out from the wall at their middle
 const IK_FADE := 0.18 # s the hands' and feet's IK takes to come in and to go out (the pose snapped 40-135 deg at each grab, let-go and leap when it stepped from 0 to 1)
 const UP_SPEED := 2.0 # the pull-up clip plays this much faster than authored
@@ -629,38 +635,52 @@ func _stand_grab_clip(delta: float) -> void:
 		state = State.HANG
 
 
-## The body drawn toward the wall as far as the shoulders need to stay within the arms' reach of the planted hands: how far the arms fall short last frame (the hands' IK reads the shoulders)
-## is corrected a share at a time, and relaxes while the arms have slack.
+## What the pull-up asks of the body so the planted hands stay on the platform: it is drawn toward the wall (`_mantle_pull`), the chest leans over the ledge (`_lean_asked`), the palms slide on the floor
+## toward the body (`_slide_asked`) and, when the shoulders are too high for the arms to reach the floor at all, the hands go down to the body's sides (`_drop_asked`). They all read how far the arms
+## fell short last frame (the hands' IK reports the shoulders), and are INTEGRATORS with a dead band: a value only moves while the arms are short (or have plenty of slack), so it settles where the
+## arms just reach and holds there. (Set straight from the shortfall they swung between two values every frame: the shake.)
 func _update_pull(normal: Vector3) -> void:
 	if hands == null:
 		return
-	if hands == null or hands.weight < 0.3 or hands.targets.is_empty():
-		_mantle_pull = move_toward(_mantle_pull, 0.0, PULL_RELAX)
-		_lean_asked = move_toward(_lean_asked, 0.0, LEAN_DOWN_RATE * _last_delta)
-		_drop_asked = move_toward(_drop_asked, 0.0, DROP_BACK_RATE * _last_delta)
-		_slide_asked = move_toward(_slide_asked, 0.0, DROP_BACK_RATE * _last_delta)
+	var dt := _last_delta
+	if hands.weight < 0.3 or hands.targets.is_empty():
+		_mantle_pull = move_toward(_mantle_pull, 0.0, PULL_RELAX * dt)
+		_lean_asked = move_toward(_lean_asked, 0.0, LEAN_DOWN_RATE * dt)
+		_drop_asked = move_toward(_drop_asked, 0.0, DROP_BACK_RATE * dt)
+		_slide_asked = move_toward(_slide_asked, 0.0, SLIDE_BACK_RATE * dt)
 		return
 	var reach := hands.arm_reach() * 0.97
-	var worst := -1.0
-	var vertical := 0.0 # (how far the shoulders are above what the arms reach from the floor, straight down: past that the hands cannot be on the platform at all)
-	var shortfall := 0.0 # (how far the arms are from reaching their holds, the most of the two: the chest leans over the ledge by as much as that asks)
+	var worst := -1.0 # (how far along the wall's normal the body has to go to reach, the most of the two hands)
+	var most_excess := -1.0
+	var vertical := -1.0 # (how far the shoulders are above what the arms reach from the floor, straight down)
+	var shortfall := -1.0 # (how far the arms are from reaching their holds with a little slack, the most of the two)
 	for side: StringName in [&"left", &"right"]:
 		if not hands.shoulders.has(side) or not hands.targets.has(side):
 			continue
 		var gap: Vector3 = (_hold_targets.get(side, hands.targets[side]) as Vector3) - (hands.shoulders[side] as Vector3)
 		var flat := Vector3(gap.x, 0.0, gap.z)
 		var excess := gap.length() - reach
+		most_excess = maxf(most_excess, excess)
 		shortfall = maxf(shortfall, gap.length() - reach * LEAN_SLACK)
 		vertical = maxf(vertical, ((hands.shoulders[side] as Vector3).y - ((_ledge["point"] as Vector3).y + PlayerHandHoldIKModifier.PALM_SKIN)) - reach * SIDE_FLOOR_REACH)
 		if excess > 0.0 and flat.length() > 0.01:
-			worst = maxf(worst, excess * gap.length() / flat.length() * flat.dot(-normal) / flat.length()) # (the part of it along the wall's normal, the way the body is drawn)
-	if worst > 0.0:
-		_mantle_pull = minf(_mantle_pull + worst * PULL_FOLLOW, PULL_MAX)
-	else:
-		_mantle_pull = move_toward(_mantle_pull, 0.0, PULL_RELAX)
-	_slide_asked = move_toward(_slide_asked, clampf((shortfall - SLIDE_FROM) / SLIDE_SPAN, 0.0, 1.0), (DROP_RATE if shortfall > SLIDE_FROM else DROP_BACK_RATE) * _last_delta)
-	_drop_asked = move_toward(_drop_asked, clampf(vertical / DROP_SPAN, 0.0, 1.0), (DROP_RATE if vertical > 0.0 else DROP_BACK_RATE) * _last_delta)
-	_lean_asked = move_toward(_lean_asked, LEAN_MAX * clampf(shortfall / LEAN_SHORT_FULL, 0.0, 1.0), (LEAN_UP_RATE if shortfall > 0.0 else LEAN_DOWN_RATE) * _last_delta)
+			worst = maxf(worst, excess * gap.length() / flat.length() * flat.dot(-normal) / flat.length())
+	if worst > 0.002:
+		_mantle_pull = minf(_mantle_pull + minf(worst * PULL_FOLLOW, PULL_RATE * dt), PULL_MAX)
+	elif most_excess < -PULL_SLACK:
+		_mantle_pull = move_toward(_mantle_pull, 0.0, PULL_RELAX * dt)
+	if shortfall > LEAN_DEAD:
+		_lean_asked = minf(_lean_asked + LEAN_GAIN * shortfall * dt, LEAN_MAX)
+	elif shortfall < -LEAN_SLACK_BAND:
+		_lean_asked = move_toward(_lean_asked, 0.0, LEAN_DOWN_RATE * dt)
+	if shortfall > SLIDE_FROM:
+		_slide_asked = minf(_slide_asked + SLIDE_GAIN * (shortfall - SLIDE_FROM) * dt, 1.0)
+	elif shortfall < -LEAN_SLACK_BAND:
+		_slide_asked = move_toward(_slide_asked, 0.0, SLIDE_BACK_RATE * dt)
+	if vertical > DROP_DEAD:
+		_drop_asked = move_toward(_drop_asked, clampf(vertical / DROP_SPAN, 0.0, 1.0), DROP_RATE * dt)
+	elif vertical < -DROP_SLACK_BAND:
+		_drop_asked = move_toward(_drop_asked, 0.0, DROP_BACK_RATE * dt)
 
 
 func _mantle_clip(delta: float) -> void:
