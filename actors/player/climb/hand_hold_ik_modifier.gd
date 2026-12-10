@@ -95,7 +95,8 @@ var targets: Dictionary = {}
 var weight := 0.0
 var foot_targets: Dictionary = {}
 var foot_weight := 0.0
-var knee_way := Vector3.BACK # world direction the knees point (away from a wall)
+var knee_way := Vector3.BACK # world direction the knees point
+var knee_ways: Dictionary = {} ## side -> world direction for that knee (overrides `knee_way`): a knee bends the way the toes point, so on a wall it goes sideways and up, not out from it
 var debug_bones: Dictionary = {} # role -> bone (world) as this pass left it (labs: the skeleton is posed again after the modifiers, so it cannot be read back later)
 var anim_wrist := Vector3.ZERO ## the right wrist, elbow and shoulder (world) as the animation alone has them: recorded at the start of each pass, before this modifier changes anything (a script reading the skeleton gets the last frame's final pose, this modifier's own result included)
 var anim_elbow := Vector3.ZERO
@@ -398,7 +399,7 @@ func _modify(delta: float) -> void:
 		phase_now["grip_fingers"] = Time.get_ticks_usec() - grip_t
 	for side: StringName in foot_targets:
 		if foot_weight > 0.0 and _leg_bones.has(side):
-			var way := (to_local.basis * knee_way).normalized()
+			var way := (to_local.basis * (knee_ways.get(side, knee_way) as Vector3)).normalized()
 			debug_ankle[side] = _reach(skel, _leg_bones[side],
 					to_local * (foot_targets[side] as Vector3), foot_weight, way, way)
 	if skin_clip_on and Engine.get_physics_frames() % 6 == 1:

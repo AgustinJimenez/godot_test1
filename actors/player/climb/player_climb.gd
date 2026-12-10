@@ -30,6 +30,8 @@ const LEAP_UP := 6.5 # m/s a leap off a hold goes up
 const LEAP_OUT := 3.0 # m/s it goes toward / away from the wall or sideways
 const WRIST_HANG := 1.78 # m the wrists are above the capsule in the hang clip (measured)
 const WRIST_UP := 2.0 # the same at the start of the pull-up clip
+const KNEE_SIDE := 0.9 ## the sideways part of the knee pole while the feet are on the wall
+const KNEE_INTO := 0.25 ## and the part toward the wall
 const HANG_BACK := 0.24 # m out from the wall face the capsule hangs with the clips
 const GRAB_CLIP_SPEED := 3.0 # the jump-to-hang clip plays this much faster than authored
 const GRAB_CLIP_TIME := 0.5 # s before the hang idle takes over
@@ -413,7 +415,9 @@ func _place_hands(weight: float) -> void:
 			var hang_lift := HANG_FOOT_HIGH if side == &"left" else HANG_FOOT_LOW
 			var lift := hang_lift if in_hang else lerpf(0.14, hang_lift, _hang_mix)
 			hands.foot_targets[side] = Vector3(wall_point.x, base_y + lift, wall_point.z) + right * lateral + normal * HANG_FOOT_OUT
-		hands.knee_way = (normal + Vector3.UP * 0.3).normalized()
+		hands.knee_way = (-normal * 0.3 + Vector3.UP * 0.3).normalized()
+		for side: StringName in [&"left", &"right"]: # (the knee bends the way the toes point: toward the wall, so out to the side and up to keep it clear of it; the old pole put the knees out from the wall, backwards)
+			hands.knee_ways[side] = (right * (-1.0 if side == &"left" else 1.0) * KNEE_SIDE - normal * KNEE_INTO + Vector3.UP * 0.5).normalized()
 		if in_hang:
 			hands.foot_weight = HANG_FOOT_WEIGHT * smoothstep(0.0, 0.3, _time + _foot_head)
 		elif _stand_grab: # (the reach: the toes come to the wall as the body springs up it)

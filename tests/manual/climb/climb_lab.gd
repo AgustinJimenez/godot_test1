@@ -13,6 +13,7 @@ const START := Vector3(0.0, 0.05, 3.2)
 const HAND_TOLERANCE := 0.06 # m between a hand and its hold point
 const SHIMMY_FRAMES := 60
 const CLIP_FRAMES_MAX := 40 ## frames a body bone or a wrist may be inside the wall (the hands going over the edge, the let-go)
+const KNEE_BACK_MAX := 0.03 ## m a knee may sit behind the hip-ankle line (away from the wall the toes face) while hanging: a knee bends the way the toes point
 const CLIP_DEPTH_MAX := 0.12 ## m, the deepest
 const SNAP_TURN_MAX := 80.0 ## deg a joint of the final pose may turn in one frame in any phase (the first frame after the lab put the body somewhere does not count)
 const SNAP_MOVE_MAX := 50.0 ## cm a joint may move in one frame
@@ -34,6 +35,8 @@ var _shimmy_start := 0.0
 var _shimmy_moved := 0.0
 var _checking := false
 var _shots := false
+var _follow_camera := false
+var _follow_focus := Vector3.ZERO
 var _shot_camera: Camera3D
 var _shot_dir := "/tmp" ## --shot-dir=PATH
 var _jump_release := false
@@ -57,6 +60,7 @@ var _cam_jerk_max := 0.0 ## the biggest change of that step between two frames (
 var _cam_step_prev := Vector3.ZERO
 var _eye_inside_frames := 0
 var _clip_frames := 0 ## frames in which a body bone or a wrist is inside the wall volume
+var _knee_back := 0.0 ## the farthest a knee was behind its leg's line while hanging or shimmying (m)
 var _clip_worst := 0.0 ## the deepest (m)
 var _clip_bones: Dictionary = {}
 var _joint_log: Node ## --joint-log: the final pose watched for snaps (tests/manual/animation/skeleton_joint_recorder.gd)
@@ -105,6 +109,13 @@ func _ready() -> void:
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--shot-dir="):
 				_shot_dir = arg.substr(11)
+
+
+	if "--video" in OS.get_cmdline_user_args(): # a camera that follows the body from a three-quarter angle, for --write-movie (a windowed run)
+		_shot_camera = Camera3D.new()
+		add_child(_shot_camera)
+		_shot_camera.make_current()
+		_follow_camera = true
 
 
 func _add_box(at: Vector3, size: Vector3) -> void:
@@ -278,6 +289,10 @@ func _press(action: StringName) -> void:
 func _process(_delta: float) -> void:
 	if _shot_camera != null and not _shot_camera.current:
 		_shot_camera.make_current() # the player's own camera takes over on its first frames
+	if _follow_camera and player != null:
+		var focus := player.global_position + Vector3(0.0, 1.2, 0.0)
+		_follow_focus = focus if _follow_focus == Vector3.ZERO else _follow_focus.lerp(focus, clampf(_delta * 4.0, 0.0, 1.0))
+		_shot_camera.look_at_from_position(_follow_focus + Vector3(2.8, 0.6, 3.4), _follow_focus)
 	_last_hand_error = _hand_error() # the skeleton is posed by now (the physics tick runs before it)
 	_measure_clipping()
 	if _shots and ((_phase == "hang" and _phase_frame in [2, 5, 8, 11, 15, 20, 25, 35])
@@ -357,13 +372,15 @@ func _finish() -> void:
 			_failures.append("snaps in %s: %d body-wide jumps, worst turn %.0f deg, worst move %.0f cm" % [phase, entry[0], entry[1], entry[2]])
 	if _eye_inside_frames > 0:
 		_failures.append("the first-person eye was inside the wall for %d frames" % _eye_inside_frames)
+	if _knee_back > KNEE_BACK_MAX:
+		_failures.append("a knee bent backwards (away from the wall) by %.3f m (limit %.2f)" % [_knee_back, KNEE_BACK_MAX])
 	if _clip_frames > CLIP_FRAMES_MAX or _clip_worst > CLIP_DEPTH_MAX:
 		_failures.append("body inside the wall: %d frames, worst %.3f m" % [_clip_frames, _clip_worst])
 	var line := "CLIMB_CHECK %s hand_error=%.3f shimmy=%.2f hang_y=%.2f leap=%.1f regrab=%s " \
-			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
+			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
 	print(line % ["PASS" if _failures.is_empty() else "FAIL", _hang_hand_error, _shimmy_moved,
 			_hung_from_top, _leap_speed, _regrabbed, _e_hang, _edges_hung, _hops, _walk_off_y, _end_y,
-			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
+			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
 	get_tree().quit()
 
 
@@ -385,8 +402,26 @@ func _measure_camera() -> void:
 	_cam_prev = eye
 
 
+func _measure_knees() -> void:
+	if player == null or climb == null or climb.state != PlayerClimb.State.HANG or not _phase in ["hang", "shimmy"]:
+		return
+	var bones := climb.hands.debug_bones
+	for side in ["Left", "Right"]:
+		if not (bones.has(side + "UpLeg") and bones.has(side + "Leg") and bones.has(side + "Foot")):
+			continue
+		var hip: Vector3 = bones[side + "UpLeg"]
+		var knee: Vector3 = bones[side + "Leg"]
+		var foot: Vector3 = bones[side + "Foot"]
+		var chord := foot - hip
+		var bent := chord.length() < 0.93 * (hip.distance_to(knee) + knee.distance_to(foot))
+		var off := (knee - (hip + chord * clampf((knee - hip).dot(chord) / maxf(chord.length_squared(), 0.0001), 0.0, 1.0))).dot(Vector3(0.0, 0.0, -1.0)) # (the wall is at z < 0.5, the toes face -z)
+		if bent:
+			_knee_back = maxf(_knee_back, -off)
+
+
 func _measure_clipping() -> void:
 	_measure_camera()
+	_measure_knees()
 	if player == null or player.skeleton == null or _phase in ["settle", "run"]:
 		return
 	var inside_any := false

@@ -184,5 +184,7 @@ func _place_feet() -> void:
 			continue
 		taken = hold
 		hands.foot_targets[side] = hold.global_position + normal * 0.1 + Vector3.UP * FOOT_ANKLE
-	hands.knee_way = (normal + Vector3.UP * 0.3).normalized()
+	hands.knee_way = (-normal * 0.3 + Vector3.UP * 0.3).normalized()
+	for side: StringName in [&"left", &"right"]: # (as on the ledge: the knee bends toward the wall, out to the side and up to clear it)
+		hands.knee_ways[side] = (right * (-1.0 if side == &"left" else 1.0) * PlayerClimb.KNEE_SIDE - normal * PlayerClimb.KNEE_INTO + Vector3.UP * 0.5).normalized()
 	hands.foot_weight = 1.0 if not hands.foot_targets.is_empty() else 0.0
