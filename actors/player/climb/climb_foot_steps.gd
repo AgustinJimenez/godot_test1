@@ -22,12 +22,18 @@ const FIDGET_PER_SECOND := 0.35 # chance a second, while the hands work, that a 
 const RESEAT_AFTER := Vector2(4.5, 9.0) # s of hanging still before a foot re-seats (a person hangs a while before shifting a foot)
 const RESEAT_SKIP := 0.35 # the chance a re-seat is skipped
 const RESEAT_RISE := 0.05 # m the re-seated foot's height changes (up, then back down the next time)
+const KICK_DECAY := 1.2 # s the legs' swing from a catch dies away in
+const KICK_DEPTH := 0.11 # m toward / away from the wall at most
+const KICK_ALONG := 0.06 # m along it
+const KICK_RATE := 6.0 # rad/s
 const SWAY := 0.012 # m the feet's idle sway (while climbing)
 const DANGLE_HIGH := 0.20 # m above the capsule's base: the feet of a body hanging still (the legs nearly straight, the raised foot a little higher)
 const DANGLE_LOW := 0.08
 const DANGLE_OUT := 0.10 # m the dangling feet hang further from the wall (under the body, not pressed to it)
 const DANGLE_SWING := Vector3(0.006, 0.03, 0.018) # m the dangling legs swing like weights: height, toward / away from the wall, along it
 
+var _kick := 0.0 # how hard the catch swung the legs (0..1); it dies away over a second or two
+var _kick_time := 0.0
 var stance := 0.0 # 0 the legs dangle (a body hanging still), 1 the feet are set on the wall to climb (shimmy, pull-up): the climb moves it
 var steps := 0 # counted for the lab checks
 var step_lengths: Array[float] = [] # the lab checks that they differ
@@ -60,8 +66,15 @@ func reset(body_u: float) -> void:
 		_phases[side] = [rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU]
 
 
+## The catch swings the legs like pendulums, the two out of step, dying away.
+func kick(amount: float) -> void:
+	_kick = clampf(amount, 0.0, 1.0)
+	_kick_time = 0.0
+
+
 ## `shifting`: the body is moving now (a foot waits for it to stop, the hands' cycle is the pace).
 func update(body_u: float, want: float, shifting: bool, delta: float) -> void:
+	_kick_time += delta
 	for side: StringName in _hop.keys():
 		var hop: Dictionary = _hop[side]
 		hop["t"] = float(hop["t"]) + delta / float(hop["time"])
@@ -149,7 +162,10 @@ func sway(side: StringName, time: float, amount := 1.0) -> Vector3:
 	var along := sin(time * 0.8 + float(ph[1]) + 1.3)
 	var climbing := Vector3(height, depth, 0.3 * along) * SWAY * amount
 	var dangling := Vector3(height * DANGLE_SWING.x, sin(time * 0.9 + float(ph[2])) * DANGLE_SWING.y, along * DANGLE_SWING.z)
-	return dangling.lerp(climbing, stance)
+	var swing := _kick * exp(-_kick_time / KICK_DECAY)
+	var sign := 1.0 if side == &"left" else -1.0
+	var kicked := Vector3(0.0, swing * KICK_DEPTH * cos(_kick_time * KICK_RATE + (0.0 if sign > 0.0 else 0.7)), swing * KICK_ALONG * sin(_kick_time * KICK_RATE) * sign)
+	return dangling.lerp(climbing, stance) + kicked
 
 
 ## How wide this knee points (a share of the usual) and how much it points up (m of pole), slowly drifting: the knees are not parallel.

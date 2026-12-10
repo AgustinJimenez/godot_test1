@@ -19,6 +19,12 @@ const PREDICT_EVERY := 3 ## physics frames between two predictions
 const ANTICIPATE_TIME := 0.5 ## s before the catch the arms begin to rise
 const ANTICIPATE_MAX := 0.85 ## of the hands' IK weight before the catch
 const ANTICIPATE_RATE := 5.0 ## 1/s
+const ADAPT_MIN := 0.25 ## s: the shortest the body takes after a catch to be ready to hold and move
+const ADAPT_MAX := 0.8 ## the longest of the draw ...
+const ADAPT_HARD := 0.35 ## ... and up to this much more after a hard catch (a fast fall onto the ledge)
+const ADAPT_CALM := 0.45 ## the share a calm entry takes (lowered over the edge, the standing grab)
+const REGRIP_LIFT := 0.018 ## m a hand lifts to take a better hold
+const REGRIP_TIME := 0.32 ## s
 const GRAB_BLEND := 0.2 # s to settle into the hang
 const SHIMMY_SPEED := 1.0 # m/s
 const MANTLE_TIME := 1.0 # s
@@ -142,6 +148,9 @@ var _grab_pending := false
 var _reverse := false # the pull-up clip plays backwards: lowering into a hang
 var _origin := Vector3.ZERO # capsule position when the pull-up clip is at its start
 var _stand_grab := false # the MANTLE state is the reach from standing (not the pull-up or the lowering)
+var _adapt_len := 0.0 # s after the body has settled into the hang before it can act: it finds its grip and its balance (drawn at each catch)
+var _landing_dip := 0.0 # m the hips dip at the catch (the harder the catch, the more), recovering with a small overshoot
+var _regrip := {} # side -> the time in the hang a hand lifts a little and takes a better hold
 var _hang_blend := GRAB_BLEND # s the capsule takes to settle into the hang place
 var _hands_ready := false # the hands' places along the ledge are set already (a lowering sets them: the hang does not put them back to either side of the body)
 var _foot_head := 0.0 # s of the hang's foot ramp already done when the hang starts (after a lowering the feet are on the wall already: the ramp does not start again from nothing)
@@ -360,8 +369,36 @@ func _try_grab() -> bool:
 	_stand_grab = false
 	_grab_pending = true
 	state = State.HANG
+	_begin_adapt(maxf(-_player.velocity.y, 0.0) + Vector3(_player.velocity.x, 0.0, _player.velocity.z).length() * 0.3)
 	_player.velocity = Vector3.ZERO
 	return true
+
+
+## The catch has landed: how long the body needs to be ready (drawn, and more for a hard catch), how far the hips dip, how the legs swing, whether a hand takes a better hold. `impact` is how
+## fast it came onto the ledge (m/s); 0 for a calm entry (it was lowered over the edge, or the standing grab's own clip ended).
+func _begin_adapt(impact: float) -> void:
+	var hard := clampf(impact / 8.0, 0.0, 1.0)
+	var calm := impact <= 0.01
+	_adapt_len = shuffle.rng.randf_range(ADAPT_MIN, ADAPT_MAX) * (ADAPT_CALM if calm else 1.0) + hard * ADAPT_HARD
+	_landing_dip = clampf(impact * 0.012, 0.0, 0.09)
+	feet.kick(hard)
+	_regrip.clear()
+	for side: StringName in [&"left", &"right"]:
+		if shuffle.rng.randf() < 0.7:
+			_regrip[side] = _hang_blend + shuffle.rng.randf_range(0.1, maxf(_adapt_len * 0.8, 0.2))
+
+
+## The body is ready to hold and move: the adaptation time after a catch has passed (and always, outside a hang).
+func ready_for_input() -> bool:
+	return state != State.HANG or _time >= _hang_blend + _adapt_len
+
+
+## How far a hand lifts off the ledge to take a better hold (m): one small arc in the adaptation, each hand its own time.
+func _regrip_lift(side: StringName) -> float:
+	if not _regrip.has(side):
+		return 0.0
+	var at := _time - float(_regrip[side])
+	return REGRIP_LIFT * sin(PI * at / REGRIP_TIME) if at >= 0.0 and at <= REGRIP_TIME else 0.0
 
 
 func _hang(delta: float) -> void:
@@ -375,7 +412,8 @@ func _hang(delta: float) -> void:
 		shuffle.reset((_ledge["point"] as Vector3).dot(right))
 		feet.reset((_ledge["point"] as Vector3).dot(right))
 	var moved := 0.0
-	var want := signf(input.x) if _time >= _hang_blend else 0.0
+	var ready := ready_for_input()
+	var want := signf(input.x) if ready else 0.0
 	var allowed := shuffle.body_speed(want, (_ledge["point"] as Vector3).dot(right)) # (the hand first: the body waits for the reaching hand, then shifts over it)
 	if allowed > 0.0:
 		var next := (_ledge["point"] as Vector3) + right * input.x * SHIMMY_SPEED * allowed * delta
@@ -388,16 +426,17 @@ func _hang(delta: float) -> void:
 	feet.update((_ledge["point"] as Vector3).dot(right), want, allowed > 0.0, delta)
 	_shimmy_lift = move_toward(_shimmy_lift, SHIMMY_LIFT if shuffle.cycling(want) else 0.0, SHIMMY_LIFT_RATE * delta)
 	feet.stance = move_toward(feet.stance, 1.0 if shuffle.cycling(want) else 0.0, STANCE_RATE * delta) # (the legs dangle while it hangs still, set themselves on the wall to shimmy)
-	if _time >= _hang_blend and input.y < -0.5 and _start_mantle():
+	if ready and input.y < -0.5 and _start_mantle():
 		return
-	if _time >= _hang_blend and Input.is_action_just_pressed(&"jump"):
+	if ready and Input.is_action_just_pressed(&"jump"):
 		_leap(_ledge["normal"], input)
 		return
 	if _time >= _hang_blend and Input.is_action_just_pressed(&"crouch"):
 		_finish(Vector3.ZERO)
 		return
 	_hang_motion(delta, want, right, true)
-	var held := _hang_position() + Vector3.UP * (_shimmy_lift + float(_motion["bob"])) + normal * float(_motion["depth"]) + right * float(_motion["lateral"])
+	var landing := -_landing_dip * exp(-_time * 4.5) * cos(_time * 9.0) # (the catch jolts the hips down, and they come back with a small overshoot)
+	var held := _hang_position() + Vector3.UP * (_shimmy_lift + float(_motion["bob"]) + landing) + normal * float(_motion["depth"]) + right * float(_motion["lateral"])
 	_player.global_position = _from.lerp(held, smoothstep(0.0, _hang_blend, _time))
 	face((-normal).rotated(Vector3.UP, float(_motion["yaw"])), delta)
 	_place_hands(1.0)
@@ -617,7 +656,7 @@ func _top_position() -> Vector3:
 ## How far the hand is lifted off the ledge: a hop's arc in the hang; the pull-up starts from the lift the hand had and eases it out over 0.2 s.
 func _hand_lift(side: StringName) -> float:
 	if state == State.HANG:
-		return shuffle.lift(side)
+		return shuffle.lift(side) + _regrip_lift(side)
 	return float(_lift_at_start.get(side, 0.0)) * (1.0 - smoothstep(0.0, 0.2, _time))
 
 
@@ -816,6 +855,7 @@ func _stand_grab_clip(delta: float) -> void:
 		_hands_ready = false
 		_stand_grab = false
 		state = State.HANG
+		_begin_adapt(0.0)
 
 
 ## What the pull-up asks of the body so the planted hands stay on the platform: it is drawn toward the wall (`_mantle_pull`), the chest leans over the ledge (`_lean_asked`), the palms slide on the floor
@@ -906,5 +946,6 @@ func _mantle_clip(delta: float) -> void:
 			_grab_pending = false
 			_foot_head = 0.3
 			state = State.HANG
+			_begin_adapt(0.0)
 		else:
 			_finish(Vector3.ZERO)
