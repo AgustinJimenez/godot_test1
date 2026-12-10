@@ -8,6 +8,8 @@ extends SkeletonModifier3D
 
 const TOE_TIP_CLEARANCE := 0.012 ## m the toe tip's bone is kept off the wall's face (the skin is about that round it)
 const TOE_BASE_CLEARANCE := 0.02
+const FOOT_DROOP := 0.45 ## rad a dangling foot droops, toes down
+const PITCH_FOLLOW := 0.5 ## the share of the way to the new pitch taken each pass
 const PITCH_UP_RATE := 0.35 ## rad a pass the foot may pitch up (and half that back down)
 const FINGERS := ["Index", "Middle", "Ring", "Pinky", "Thumb"]
 const SKIN_GAP := 0.001 ## m kept between the skin and the surface (a touch, not a push)
@@ -21,6 +23,7 @@ var plane_y := 0.0
 var normal := Vector3.BACK
 var lip := Vector3.ZERO
 var hook := 1.0
+var dangle := 0.0 ## 0..1, set by the climb: how much the legs dangle (hanging still) rather than stand on the wall
 var sides: Array[StringName] = [&"left", &"right"]
 const FINGER_TURN := 0.5 ## rad a finger bone may turn between two passes (a hand arriving at the ledge brings its fingers over in a few frames)
 var _last_bone := {} ## bone -> [basis, frame] this modifier left last pass
@@ -188,23 +191,31 @@ func _foot(skel: Skeleton3D, side: StringName) -> void:
 	var wanted := 0.0
 	if ankle.dot(up) < top - 0.02: # (a foot above the lip is on the top, not against the face)
 		var axis := toward.cross(up).normalized()
-		var best := INF # (the smallest turn, either way about the axis, that keeps the toes off the wall)
-		var chosen := 0.0
-		for sign in [1.0, -1.0]:
-			var angle := 0.0
-			while angle <= 1.5:
-				var turned_tip := ankle + _rotated(tip_at - ankle, axis, angle * sign)
-				var turned_toe := ankle + _rotated(toe_at - ankle, axis, angle * sign)
-				if turned_tip.dot(toward) - face >= TOE_TIP_CLEARANCE and turned_toe.dot(toward) - face >= TOE_BASE_CLEARANCE:
-					break
-				angle += 0.04
-			if angle <= 1.5 and angle < best:
-				best = angle
-				chosen = angle * sign
-		wanted = chosen
 		var before: float = _foot_pitch.get(side, 0.0)
+		# the least turn, each way about the axis, that keeps the toes off the wall (found exactly: a coarse search moved the toe in 5 mm steps, a shake); the way it already turns is kept
+		# unless the other is much smaller (the two crossing made the toe jump 25 mm back and forth)
+		var plus := _clear_angle(ankle, toe_at, tip_at, axis, 1.0, toward, face)
+		var minus := _clear_angle(ankle, toe_at, tip_at, axis, -1.0, toward, face)
+		var keep_sign := signf(before) if absf(before) > 0.01 else 0.0
+		var chosen := 0.0
+		if dangle > 0.5 and minus >= 0.0: # (a dangling foot relaxes toes down, it does not lift them to the wall)
+			chosen = -minus
+		elif plus >= 0.0 and minus >= 0.0:
+			if keep_sign > 0.0:
+				chosen = plus if plus <= minus * 2.0 else -minus
+			elif keep_sign < 0.0:
+				chosen = -minus if minus <= plus * 2.0 else plus
+			else:
+				chosen = plus if plus <= minus else -minus
+		elif plus >= 0.0:
+			chosen = plus
+		elif minus >= 0.0:
+			chosen = -minus
+		if chosen <= 0.0: # (and hangs with a little droop of its own, more the more it dangles, the clearance only adds to it)
+			chosen = minf(chosen, -dangle * FOOT_DROOP)
+		wanted = chosen
 		var step := PITCH_UP_RATE if absf(wanted) > absf(before) else PITCH_UP_RATE * 0.5
-		wanted = move_toward(before, wanted * amount, step)
+		wanted = lerpf(before, move_toward(before, wanted * amount, step), PITCH_FOLLOW) # (and smoothed: the solution itself moves a little every frame)
 		if absf(wanted) > 0.001:
 			pose.basis = Basis(axis, wanted) * pose.basis
 			skel.set_bone_global_pose(foot, pose)
@@ -213,6 +224,31 @@ func _foot(skel: Skeleton3D, side: StringName) -> void:
 	_foot_pitch[side] = wanted
 	var after_tip := skel.get_bone_global_pose(tip_bone).origin if tip_bone >= 0 else skel.get_bone_global_pose(toe).origin
 	debug_toe[side] = [wanted, after_tip.dot(toward) - face]
+
+
+## The smallest turn (rad, 0 up to 1.5) of the foot about `axis` in the direction `sign` that puts the toe base and tip off the wall's face by their clearances; -1 when none does. A coarse
+## search brackets it and a bisection makes it exact.
+func _clear_angle(ankle: Vector3, toe_at: Vector3, tip_at: Vector3, axis: Vector3, sign: float, toward: Vector3, face: float) -> float:
+	if _clear(ankle, toe_at, tip_at, axis, 0.0, toward, face):
+		return 0.0
+	var low := 0.0
+	var high := 0.05
+	while high <= 1.5 and not _clear(ankle, toe_at, tip_at, axis, high * sign, toward, face):
+		low = high
+		high += 0.05
+	if high > 1.5:
+		return -1.0
+	for i in 9:
+		var mid := (low + high) * 0.5
+		if _clear(ankle, toe_at, tip_at, axis, mid * sign, toward, face):
+			high = mid
+		else:
+			low = mid
+	return high
+
+
+func _clear(ankle: Vector3, toe_at: Vector3, tip_at: Vector3, axis: Vector3, angle: float, toward: Vector3, face: float) -> bool:
+	return (ankle + _rotated(tip_at - ankle, axis, angle)).dot(toward) - face >= TOE_TIP_CLEARANCE and (ankle + _rotated(toe_at - ankle, axis, angle)).dot(toward) - face >= TOE_BASE_CLEARANCE
 
 
 func _rotated(v: Vector3, axis: Vector3, angle: float) -> Vector3:

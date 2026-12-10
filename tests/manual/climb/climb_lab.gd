@@ -266,7 +266,7 @@ func _physics_process(_delta: float) -> void:
 				_fail("the demo's lowering did not hang")
 		"demo_hang": # hanging from the edge it was lowered over: a long idle (the feet should stay put for seconds), then let go
 			if "--ledge-debug" in OS.get_cmdline_user_args() and _phase_frame % 60 == 1:
-				print("DEMO_HANG f", _phase_frame, " feet steps ", climb.feet.steps)
+				print("DEMO_HANG f", _phase_frame, " feet steps ", climb.feet.steps, " toe pitch/gap ", climb.ledge_hands.debug_toe)
 			if _phase_frame == DEMO_HANG_FRAMES:
 				_press(&"crouch")
 			elif _phase_frame > DEMO_HANG_FRAMES + 120:
@@ -535,12 +535,45 @@ func _measure_camera() -> void:
 
 var final_bones: Dictionary = {} ## role -> world position after every modifier ran (the skeleton read back later is the animation again)
 
+const FOOT_LOG_ROLES := ["LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "LeftToe_End", "RightUpLeg", "RightLeg", "RightFoot", "RightToeBase", "RightToe_End"]
+var _foot_log: FileAccess
+var _foot_log_frames := 0
+
+
+## `--foot-log=PATH`: one CSV line per rendered frame with every leg joint of the final pose (after all modifiers), the foot IK targets and weights, and the leg state: where the legs shake can be read from it.
+func _write_foot_log() -> void:
+	if _foot_log == null:
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--foot-log="):
+				_foot_log = FileAccess.open(arg.get_slice("=", 1), FileAccess.WRITE)
+		if _foot_log == null:
+			return
+		var header := ["frame", "phase", "state", "stance", "stepping", "foot_w", "ik_blend", "shimmy_lift"]
+		for role in FOOT_LOG_ROLES:
+			for axis in ["x", "y", "z"]:
+				header.append(role + "_" + axis)
+		for side in ["left", "right"]:
+			for axis in ["x", "y", "z"]:
+				header.append("target_" + side + "_" + axis)
+		_foot_log.store_line(",".join(header))
+	var row: Array = [_foot_log_frames, _phase, climb.state if climb != null else -1, "%.3f" % climb.feet.stance, int(climb.feet.stepping()), "%.3f" % climb.hands.foot_weight, "%.3f" % climb._ik_blend, "%.3f" % climb._shimmy_lift]
+	for role in FOOT_LOG_ROLES:
+		var at: Vector3 = final_bones.get(role, Vector3.ZERO)
+		row.append_array(["%.5f" % at.x, "%.5f" % at.y, "%.5f" % at.z])
+	for side in [&"left", &"right"]:
+		var target: Vector3 = climb.hands.foot_targets.get(side, Vector3.ZERO)
+		row.append_array(["%.5f" % target.x, "%.5f" % target.y, "%.5f" % target.z])
+	_foot_log.store_line(",".join(PackedStringArray(row.map(func(v): return str(v)))))
+	_foot_log_frames += 1
+
+
 func _record_final() -> void:
-	for role in ["LeftHand", "RightHand", "LeftHandIndex1", "LeftHandIndex2", "LeftHandIndex3", "LeftHandThumb1", "LeftHandThumb3", "LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase", "LeftToe_End", "RightToe_End", "RightHandIndex1", "RightHandIndex2", "RightHandIndex3", "RightHandMiddle3", "RightHandPinky3", "RightHandThumb3"]:
+	for role in ["LeftHand", "RightHand", "LeftHandIndex1", "LeftHandIndex2", "LeftHandIndex3", "LeftHandThumb1", "LeftHandThumb3", "LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase", "LeftToe_End", "RightToe_End", "RightHandIndex1", "RightHandIndex2", "RightHandIndex3", "RightHandMiddle3", "RightHandPinky3", "RightHandThumb3", "LeftUpLeg", "RightUpLeg", "LeftLeg", "RightLeg"]:
 		var index := player.skeleton.find_bone(player.body.resolve_bone_name(StringName(role)))
 		if index >= 0:
 			final_bones[role] = player.skeleton.global_transform * player.skeleton.get_bone_global_pose(index).origin
 	_toe_depth()
+	_write_foot_log()
 	_palm_floor()
 	_motion_peaks()
 	_control_flips()

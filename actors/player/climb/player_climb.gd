@@ -632,6 +632,7 @@ func _place_hands(weight: float, hook := 1.0, drop := 0.0, slide := 0.0) -> void
 		ledge_hands.normal = normal
 		ledge_hands.lip = _ledge["point"]
 		ledge_hands.hook = hook
+		ledge_hands.dangle = 1.0 - feet.stance
 		ledge_hands.active_until_frame = Engine.get_physics_frames() + 15
 	hands.turn_step = 0.5 # (an arm bone turns 29 degrees a frame at most: the clip's own twist of the arm flips in one frame at the top of the pull-up)
 	hands.elbow_step = 0.05 # (an elbow moves 5 cm a frame at most: the arm flipped its bend in one frame when the shoulders came above the hands in the pull-up)
