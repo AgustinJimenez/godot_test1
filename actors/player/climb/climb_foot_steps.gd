@@ -22,8 +22,13 @@ const FIDGET_PER_SECOND := 0.35 # chance a second, while the hands work, that a 
 const RESEAT_AFTER := Vector2(4.5, 9.0) # s of hanging still before a foot re-seats (a person hangs a while before shifting a foot)
 const RESEAT_SKIP := 0.35 # the chance a re-seat is skipped
 const RESEAT_RISE := 0.05 # m the re-seated foot's height changes (up, then back down the next time)
-const SWAY := 0.012 # m the feet's idle sway
+const SWAY := 0.012 # m the feet's idle sway (while climbing)
+const DANGLE_HIGH := 0.20 # m above the capsule's base: the feet of a body hanging still (the legs nearly straight, the raised foot a little higher)
+const DANGLE_LOW := 0.08
+const DANGLE_OUT := 0.10 # m the dangling feet hang further from the wall (under the body, not pressed to it)
+const DANGLE_SWING := Vector3(0.006, 0.03, 0.018) # m the dangling legs swing like weights: height, toward / away from the wall, along it
 
+var stance := 0.0 # 0 the legs dangle (a body hanging still), 1 the feet are set on the wall to climb (shimmy, pull-up): the climb moves it
 var steps := 0 # counted for the lab checks
 var step_lengths: Array[float] = [] # the lab checks that they differ
 var rng := RandomNumberGenerator.new()
@@ -126,26 +131,33 @@ func along(side: StringName) -> float:
 
 ## The foot's height above the capsule's base (m), a step's lift on top.
 func height(side: StringName) -> float:
-	return float(_h[side]) + float((_hop.get(side, {}) as Dictionary).get("up", 0.0)) * _arc(side)
+	var dangle := (HIGH - DANGLE_HIGH) if side == _raised else (LOW - DANGLE_LOW)
+	return float(_h[side]) - (1.0 - stance) * dangle + float((_hop.get(side, {}) as Dictionary).get("up", 0.0)) * _arc(side)
 
 
 ## How far the foot is out from the wall face (m), on top of its usual distance.
 func out(side: StringName) -> float:
-	return float((_hop.get(side, {}) as Dictionary).get("out", 0.0)) * _arc(side)
+	return float((_hop.get(side, {}) as Dictionary).get("out", 0.0)) * _arc(side) + (1.0 - stance) * DANGLE_OUT
 
 
-## The idle sway of the foot's height and distance from the wall (m), `time` the hang's time, the feet with their own phases; `amount` > 1 while the body moves (the legs swing more then).
-func sway(side: StringName, time: float, amount := 1.0) -> Vector2:
+## The idle sway of the foot: x its height, y its distance from the wall, z along the ledge (m). Climbing it is small; hanging still the legs swing a little, like weights on a pendulum, the two
+## out of step; `amount` > 1 while the body works.
+func sway(side: StringName, time: float, amount := 1.0) -> Vector3:
 	var ph: Array = _phases[side]
 	var height := sin(time * 1.7 + float(ph[0])) + 0.5 * sin(time * 0.9 + float(ph[1]))
 	var depth := sin(time * 1.1 + float(ph[2])) + 0.4 * sin(time * 2.3 + float(ph[0]))
-	return Vector2(height, depth) * SWAY * amount
+	var along := sin(time * 0.8 + float(ph[1]) + 1.3)
+	var climbing := Vector3(height, depth, 0.3 * along) * SWAY * amount
+	var dangling := Vector3(height * DANGLE_SWING.x, sin(time * 0.9 + float(ph[2])) * DANGLE_SWING.y, along * DANGLE_SWING.z)
+	return dangling.lerp(climbing, stance)
 
 
 ## How wide this knee points (a share of the usual) and how much it points up (m of pole), slowly drifting: the knees are not parallel.
 func knee(side: StringName, time: float) -> Vector2:
 	var ph: Array = _phases[side]
-	return Vector2(1.0 + 0.3 * sin(time * 0.71 + float(ph[1])), 0.5 + 0.25 * sin(time * 0.53 + float(ph[2])))
+	var wide := 1.0 + 0.3 * sin(time * 0.71 + float(ph[1]))
+	var up := 0.5 + 0.25 * sin(time * 0.53 + float(ph[2]))
+	return Vector2(lerpf(0.3, wide, stance), lerpf(0.1, up, stance)) # (a dangling knee points forward, hardly out to the side)
 
 
 func stepping() -> bool:

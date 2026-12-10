@@ -36,6 +36,7 @@ const WRIST_HANG := 1.78 # m the wrists are above the capsule in the hang clip (
 const WRIST_UP := 2.0 # the same at the start of the pull-up clip
 const SHIMMY_LIFT := 0.2 ## m the body hangs higher while it shimmies (the elbows bend): a hand then reaches 0.4 m to the side of its shoulder, straight down the arms reach 0.17
 const SHIMMY_LIFT_RATE := 1.0 ## m/s
+const STANCE_RATE := 2.0 ## 1/s: how fast the legs go from dangling to the climbing stance and back
 const MOTION_TWIST := 0.22 ## rad the torso twists toward the reaching hand
 const MOTION_ROLL := 0.10 ## rad it tilts toward the way it goes
 const MOTION_BOB_DIP := 0.025 ## m the hips dip as the weight goes onto the planted hand
@@ -259,6 +260,7 @@ func _try_stand_grab() -> bool:
 	_hang_mix = 0.0
 	shuffle.reset((_ledge["point"] as Vector3).dot((-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized()))
 	feet.reset((_ledge["point"] as Vector3).dot((-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized()))
+	feet.stance = 1.0 # (the standing grab sets the toes on the wall as it springs)
 	_reverse = false
 	_grab_pending = false
 	_clip = &""
@@ -383,6 +385,7 @@ func _hang(delta: float) -> void:
 	shuffle.update((_ledge["point"] as Vector3).dot(right), want, delta)
 	feet.update((_ledge["point"] as Vector3).dot(right), want, allowed > 0.0, delta)
 	_shimmy_lift = move_toward(_shimmy_lift, SHIMMY_LIFT if shuffle.cycling(want) else 0.0, SHIMMY_LIFT_RATE * delta)
+	feet.stance = move_toward(feet.stance, 1.0 if shuffle.cycling(want) else 0.0, STANCE_RATE * delta) # (the legs dangle while it hangs still, set themselves on the wall to shimmy)
 	if _time >= _hang_blend and input.y < -0.5 and _start_mantle():
 		return
 	if _time >= _hang_blend and Input.is_action_just_pressed(&"jump"):
@@ -644,13 +647,13 @@ func _place_hands(weight: float, hook := 1.0, drop := 0.0, slide := 0.0) -> void
 			var hang_lift := feet.height(side) # (the raised foot is the one on the side the body goes)
 			var lift := hang_lift if in_hang else lerpf(0.14, hang_lift, _hang_mix)
 			var stepped := feet.along(side) - wall_point.dot(right) # (the feet stand on the wall: they are not carried with the body, they step, re-seat and sway; the pull-up keeps them where they were)
-			var sway := feet.sway(side, _time, 1.0 if shuffle.phase() == ClimbHandShuffle.READY else 2.5) if in_hang else Vector2.ZERO # (the legs swing more while the body works)
+			var sway := feet.sway(side, _time, 1.0 if shuffle.phase() == ClimbHandShuffle.READY else 2.5) if in_hang else Vector3.ZERO # (the legs swing more while the body works; hanging still they swing like weights)
 			var feet_y := base_y - _shimmy_lift # (the feet stay put as the body rises for the shimmy: the knees bend)
-			hands.foot_targets[side] = Vector3(wall_point.x, feet_y + lift + sway.x, wall_point.z) + right * stepped + normal * (HANG_FOOT_OUT + feet.out(side) + sway.y)
+			hands.foot_targets[side] = Vector3(wall_point.x, feet_y + lift + sway.x, wall_point.z) + right * (stepped + sway.z) + normal * (HANG_FOOT_OUT + feet.out(side) + sway.y)
 		hands.knee_way = (-normal * 0.3 + Vector3.UP * 0.3).normalized()
 		for side: StringName in [&"left", &"right"]: # (the knee bends the way the toes point: toward the wall, so out to the side and up to keep it clear of it; the old pole put the knees out from the wall, backwards)
 			var knee := feet.knee(side, _time) # (the knees drift, not parallel)
-			hands.knee_ways[side] = (right * (-1.0 if side == &"left" else 1.0) * KNEE_SIDE * knee.x - normal * KNEE_INTO + Vector3.UP * knee.y).normalized()
+			hands.knee_ways[side] = (right * (-1.0 if side == &"left" else 1.0) * KNEE_SIDE * knee.x - normal * KNEE_INTO * (1.0 + 2.0 * (1.0 - feet.stance)) + Vector3.UP * knee.y).normalized()
 		if in_hang:
 			hands.foot_weight = HANG_FOOT_WEIGHT * smoothstep(0.0, 0.3, _time + _foot_head)
 		elif _stand_grab: # (the reach: the toes come to the wall as the body springs up it)
@@ -849,6 +852,7 @@ func _update_pull(normal: Vector3) -> void:
 func _mantle_clip(delta: float) -> void:
 	_time += delta
 	_last_delta = delta
+	feet.stance = move_toward(feet.stance, 1.0, STANCE_RATE * delta) # (the pull-up and the lowering have the feet on the wall)
 	_hang_motion(delta, 0.0, (-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized(), false) # (the hang's sway eases out as the pull-up starts)
 	_shimmy_lift = move_toward(_shimmy_lift, 0.0, delta * 0.5) # (the feet stay where they were as the body comes down from the shimmy's height)
 	var length := ClimbClips.length(ClimbClips.UP)
