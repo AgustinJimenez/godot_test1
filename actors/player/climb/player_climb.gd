@@ -241,14 +241,16 @@ func _hang(delta: float) -> void:
 	if _time <= delta * 1.5 and not _hands_ready: # just grabbed: the hands start either side of the body
 		shuffle.reset((_ledge["point"] as Vector3).dot(right))
 	var moved := 0.0
-	if input.x != 0.0 and _time >= _hang_blend:
-		var next := (_ledge["point"] as Vector3) + right * input.x * SHIMMY_SPEED * (0.35 if shuffle.hopping() else 1.0) * delta
+	var want := signf(input.x) if _time >= _hang_blend else 0.0
+	var allowed := shuffle.body_speed(want, (_ledge["point"] as Vector3).dot(right)) # (the hand first: the body waits for the reaching hand, then shifts over it)
+	if allowed > 0.0:
+		var next := (_ledge["point"] as Vector3) + right * input.x * SHIMMY_SPEED * allowed * delta
 		var found := ClimbProbe.follow(_player.get_world_3d(), _ledge, next,
 				_player.collision_mask, [_player.get_rid()])
 		if not found.is_empty():
 			_ledge = found
 			moved = input.x
-	shuffle.update((_ledge["point"] as Vector3).dot(right), signf(moved), delta)
+	shuffle.update((_ledge["point"] as Vector3).dot(right), want, delta)
 	if _time >= _hang_blend and input.y < -0.5 and _start_mantle():
 		return
 	if _time >= _hang_blend and Input.is_action_just_pressed(&"jump"):

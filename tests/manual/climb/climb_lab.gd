@@ -11,7 +11,7 @@ const WALL_TOP := 2.5
 const WALL_HALF_WIDTH := 3.0
 const START := Vector3(0.0, 0.05, 3.2)
 const HAND_TOLERANCE := 0.06 # m between a hand and its hold point
-const SHIMMY_FRAMES := 60
+const SHIMMY_FRAMES := 150
 const CLIP_FRAMES_MAX := 40 ## frames a body bone or a wrist may be inside the wall (the hands going over the edge, the let-go)
 const FINGER_GAP_MIN := -0.02 ## m a finger may sink into the ledge's top (resting: 0.001 above it; a hand coming down onto its next hold is 1-1.5 cm in it for 3-4 frames while the wrist settles)
 const FINGER_GAP_MAX := 0.008 ## m a finger may float above it
@@ -189,15 +189,15 @@ func _physics_process(_delta: float) -> void:
 				_next("shimmy")
 		"demo_right":
 			player.movement_input_override = Vector2(1.0, 0.0)
-			if _phase_frame >= 80:
+			if _phase_frame >= 130:
 				_next("demo_left")
 		"demo_left":
 			player.movement_input_override = Vector2(-1.0, 0.0)
-			if _phase_frame >= 170:
+			if _phase_frame >= 260:
 				_next("demo_right2")
 		"demo_right2":
 			player.movement_input_override = Vector2(1.0, 0.0)
-			if _phase_frame >= 70:
+			if _phase_frame >= 110:
 				_next("demo_pause")
 		"demo_pause":
 			player.movement_input_override = Vector2.ZERO
@@ -479,6 +479,8 @@ func _record_final() -> void:
 
 
 func _measure_knees() -> void:
+	if "--ledge-debug" in OS.get_cmdline_user_args() and _phase == "shimmy" and _phase_frame % 6 == 0 and climb != null:
+		print("SHIMMY_ORDER f", _phase_frame, " body ", snappedf(player.global_position.x, 0.01), " L ", snappedf(climb.shuffle.along(&"left"), 0.01), " R ", snappedf(climb.shuffle.along(&"right"), 0.01), " phase ", climb.shuffle._phase)
 	if "--ledge-debug" in OS.get_cmdline_user_args() and _phase == "mantle" and climb != null and climb.hands.targets.has(&"right") and (_phase_frame % 6 == 0 or (_phase_frame > 40 and _phase_frame < 56)):
 		var bone := player.skeleton.find_bone(player.body.resolve_bone_name(&"RightHand"))
 		var wrist: Vector3 = player.skeleton.global_transform * player.skeleton.get_bone_global_pose(bone).origin
