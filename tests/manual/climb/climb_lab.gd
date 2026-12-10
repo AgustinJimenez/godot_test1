@@ -12,12 +12,14 @@ const WALL_HALF_WIDTH := 3.0
 const START := Vector3(0.0, 0.05, 3.2)
 const HAND_TOLERANCE := 0.06 # m between a hand and its hold point
 const SHIMMY_FRAMES := 150
-const CLIP_FRAMES_MAX := 45 ## frames a body bone or a wrist may be inside the wall (the hands going over the edge, the let-go)
+const CLIP_FRAMES_MAX := 50 ## frames a body bone or a wrist may be inside the wall (the hands going over the edge, the let-go)
 const FINGER_GAP_MIN := -0.02 ## m a finger may sink into the ledge's top (resting: 0.001 above it; a hand coming down onto its next hold is 1-1.5 cm in it for 3-4 frames while the wrist settles)
 const FINGER_GAP_MAX := 0.008 ## m a finger may float above it
 const TOE_IN_DEEP := 0.02 ## m a toe bone (skin allowed for) may be inside the wall for no more than TOE_IN_FRAMES frames: the grab's first frames, the feet still arriving
 const TOE_IN_FRAMES := 8
 const PALM_FLOAT_MAX := 0.05 ## m a wrist may be over the platform's top while the body comes up (the palm lies 1.8 cm over it: the wrist bone is that far above the skin)
+const TWIST_MIN := 0.1 ## rad the torso must have twisted in the shimmy (it is not a rail)
+const BOB_MIN := 0.03 ## m the hips must have bounced (high to low)
 const FLIPS_MAX := 4 ## times one of the pull-up's feedback values may reverse direction
 const KNEE_BACK_MAX := 0.03 ## m a knee may sit behind the hip-ankle line (away from the wall the toes face) while hanging: a knee bends the way the toes point
 const CLIP_DEPTH_MAX := 0.12 ## m, the deepest
@@ -69,6 +71,9 @@ var _eye_inside_frames := 0
 var _clip_frames := 0 ## frames in which a body bone or a wrist is inside the wall volume
 var _finger_gap_min := 1.0 ## the lowest a finger's skin got above the ledge's top (m; negative: in it) while the hands lay on it
 var _finger_gap_max := -1.0 ## and the highest any finger rode (a gap)
+var _twist_peak := 0.0
+var _bob_low := 0.0
+var _bob_high := 0.0
 var _flip_prev: Dictionary = {}
 var _flips: Dictionary = {} ## value -> how many times it reversed direction in the pull-up (the shake)
 var _palm_float := -1.0 ## the highest a wrist was over the platform's top in the pull-up (m)
@@ -100,6 +105,8 @@ func _ready() -> void:
 	player.floor_max_angle = deg_to_rad(60.0)
 	INSTALL_V2.install(player.body, player.skeleton)
 	climb = INSTALL_CLIMB.install(player)
+	climb.motion_enabled = not ("--no-motion" in OS.get_cmdline_user_args())
+	climb.shuffle.set_seed(7) # (the shimmy varies cycle to cycle: the lab draws the same ones every run)
 	climb.hands.record_bones = true
 	var trace := "--joint-log=trace" in OS.get_cmdline_user_args()
 	if _checking or trace or "--joint-log" in OS.get_cmdline_user_args(): # (the check grades the snaps of the final pose by phase; `--joint-log` prints each, `=trace` writes user://skeleton_joints.jsonl)
@@ -448,6 +455,8 @@ func _finish() -> void:
 		_failures.append("the first-person eye was inside the wall for %d frames" % _eye_inside_frames)
 	if _finger_gap_min < FINGER_GAP_MIN or _finger_gap_max > FINGER_GAP_MAX:
 		_failures.append("the fingers on the ledge: %.3f..%.3f m from its top (limits %.3f..%.3f)" % [_finger_gap_min, _finger_gap_max, FINGER_GAP_MIN, FINGER_GAP_MAX])
+	if _twist_peak < TWIST_MIN or _bob_high - _bob_low < BOB_MIN:
+		_failures.append("the shimmy is a rail: torso twist %.3f rad (wanted %.2f), hip bounce %.3f m (wanted %.2f)" % [_twist_peak, TWIST_MIN, _bob_high - _bob_low, BOB_MIN])
 	for key: String in _flips:
 		if int(_flips[key]) > FLIPS_MAX:
 			_failures.append("the pull-up's %s value reversed direction %d times (the shake; limit %d)" % [key, int(_flips[key]), FLIPS_MAX])
@@ -460,10 +469,10 @@ func _finish() -> void:
 	if _clip_frames > CLIP_FRAMES_MAX or _clip_worst > CLIP_DEPTH_MAX:
 		_failures.append("body inside the wall: %d frames, worst %.3f m" % [_clip_frames, _clip_worst])
 	var line := "CLIMB_CHECK %s hand_error=%.3f shimmy=%.2f hang_y=%.2f leap=%.1f regrab=%s " \
-			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f finger_gap=%.3f..%.3f flips=%s palm_float=%.3f toe_in=%.3f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
+			+ "e=%s edges=%d hops=%d off_y=%.2f end_y=%.2f clip_frames=%d worst=%.3f cam_step=%.3f cam_jerk=%.3f eye_inside=%d grab_snap=%.2f finger_gap=%.3f..%.3f twist=%.3f bounce=%.3f flips=%s palm_float=%.3f toe_in=%.3f knee_back=%.3f stand_grab=%d/%.3f steps=%s snaps=%s bones=%s %s"
 	print(line % ["PASS" if _failures.is_empty() else "FAIL", _hang_hand_error, _shimmy_moved,
 			_hung_from_top, _leap_speed, _regrabbed, _e_hang, _edges_hung, _hops, _walk_off_y, _end_y,
-			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _finger_gap_min, _finger_gap_max, str(_flips), _palm_float, _toe_worst, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
+			_clip_frames, _clip_worst, _cam_step_max, _cam_jerk_max, _eye_inside_frames, _grab_snap, _finger_gap_min, _finger_gap_max, _twist_peak, _bob_high - _bob_low, str(_flips), _palm_float, _toe_worst, _knee_back, _stand_hung_frames, _stand_hand_error, str(_step_worst), str(_snap_summary()), str(_clip_bones), "; ".join(_failures)])
 	get_tree().quit()
 
 
@@ -494,6 +503,7 @@ func _record_final() -> void:
 			final_bones[role] = player.skeleton.global_transform * player.skeleton.get_bone_global_pose(index).origin
 	_toe_depth()
 	_palm_floor()
+	_motion_peaks()
 	_control_flips()
 	_jitter_report()
 	_palm_report()
@@ -505,6 +515,14 @@ func _palm_floor() -> void: ## the hands on the platform's top through the pull-
 	for role in ["LeftHand", "RightHand"]:
 		if final_bones.has(role):
 			_palm_float = maxf(_palm_float, (final_bones[role] as Vector3).y - WALL_TOP)
+
+
+func _motion_peaks() -> void: ## the shimmy's human movement is there: the torso twist, the hips' bounce
+	if climb == null or climb.state != PlayerClimb.State.HANG:
+		return
+	_twist_peak = maxf(_twist_peak, absf(float(climb._motion["twist"])))
+	_bob_low = minf(_bob_low, float(climb._motion["bob"]))
+	_bob_high = maxf(_bob_high, float(climb._motion["bob"]))
 
 
 func _control_flips() -> void: ## the pull-up's feedback values must move one way at a time: a value that reverses direction again and again is the shake

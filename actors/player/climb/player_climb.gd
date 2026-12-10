@@ -30,6 +30,13 @@ const WRIST_HANG := 1.78 # m the wrists are above the capsule in the hang clip (
 const WRIST_UP := 2.0 # the same at the start of the pull-up clip
 const SHIMMY_LIFT := 0.2 ## m the body hangs higher while it shimmies (the elbows bend): a hand then reaches 0.4 m to the side of its shoulder, straight down the arms reach 0.17
 const SHIMMY_LIFT_RATE := 1.0 ## m/s
+const MOTION_TWIST := 0.22 ## rad the torso twists toward the reaching hand
+const MOTION_ROLL := 0.10 ## rad it tilts toward the way it goes
+const MOTION_BOB_DIP := 0.025 ## m the hips dip as the weight goes onto the planted hand
+const MOTION_BOB_RISE := 0.03 ## m they rise while the body shifts
+const MOTION_YAW := 0.05 ## rad the shoulders lead the body's turn
+const MOTION_DEPTH := 0.02 ## m the hips swing out from the wall in the shift
+const MOTION_FOLLOW := 9.0 ## 1/s: how fast these follow (smoothed)
 const KNEE_SIDE := 0.9 ## the sideways part of the knee pole while the feet are on the wall
 const KNEE_INTO := 0.25 ## and the part toward the wall
 const HANG_BACK := 0.24 # m out from the wall face the capsule hangs with the clips
@@ -80,8 +87,12 @@ const UP_SPEED := 2.0 # the pull-up clip plays this much faster than authored
 var state := State.FREE
 var enabled := true
 var hands: PlayerHandHoldIKModifier
+var _motion := {"twist": 0.0, "roll": 0.0, "bob": 0.0, "yaw": 0.0, "depth": 0.0, "lateral": 0.0} # the body's human movement while it hangs and shimmies (`_hang_motion`), smoothed
+var _motion_phases: Array[float] = [] # the idle sway's own phases, drawn once: no two climbs sway alike
+var motion_enabled := true
 var feet := ClimbFootSteps.new() ## the feet of the hang: they step on the wall as the body shimmies
 var _shimmy_lift := 0.0 # m the body is above its hang place while it shimmies
+var _lift_at_start := {} # side -> the lift the hand had when the pull-up began
 var _hold_targets := {} # side -> where the ledge holds the hand this frame (before the drop to the sides)
 var _slide_asked := 0.0 # 0..1: how far the planted hands have slid on the platform toward the body (`_update_pull`)
 var _drop_asked := 0.0 # 0..1: how far the hands have gone from the ledge to the body's sides (`_update_pull`: when the arms cannot reach the edge any more)
@@ -294,11 +305,64 @@ func _hang(delta: float) -> void:
 	if _time >= _hang_blend and Input.is_action_just_pressed(&"crouch"):
 		_finish(Vector3.ZERO)
 		return
-	var held := _hang_position() + Vector3.UP * _shimmy_lift
+	_hang_motion(delta, want, right, true)
+	var held := _hang_position() + Vector3.UP * (_shimmy_lift + float(_motion["bob"])) + normal * float(_motion["depth"]) + right * float(_motion["lateral"])
 	_player.global_position = _from.lerp(held, smoothstep(0.0, _hang_blend, _time))
-	face(-normal, delta)
+	face((-normal).rotated(Vector3.UP, float(_motion["yaw"])), delta)
 	_place_hands(1.0)
 	_animate_hang(delta)
+
+
+## The body of a person shimmying, not a rail: with each reach the torso twists and tilts toward the reaching hand and the shoulders lead (the yaw), the hips dip as the weight goes onto the planted
+## hand and rise as the body shifts, swing out a little from the wall, and come back with the catch; each cycle with its own effort (`ClimbHandShuffle.effort`), so no two are alike; hanging still
+## the body sways, breathes and shifts its weight, slowly. Smoothed, so nothing steps. `active` false lets the values ease out (the pull-up).
+func _hang_motion(delta: float, want: float, right: Vector3, active: bool) -> void:
+	if _motion_phases.is_empty():
+		for i in 6:
+			_motion_phases.append(shuffle.rng.randf() * TAU)
+	var target := {"twist": 0.0, "roll": 0.0, "bob": 0.0, "yaw": 0.0, "depth": 0.0, "lateral": 0.0}
+	if active and motion_enabled:
+		var body_u := (_ledge["point"] as Vector3).dot(right)
+		var d := shuffle.direction()
+		var e := shuffle.effort
+		var p := shuffle.progress(body_u)
+		var s := sin(PI * p)
+		var k := smoothstep(0.0, 1.0, p)
+		match shuffle.phase():
+			ClimbHandShuffle.REACH:
+				target["twist"] = -d * MOTION_TWIST * e * k
+				target["roll"] = MOTION_ROLL * e * k
+				target["bob"] = -MOTION_BOB_DIP * e * s
+				target["yaw"] = -d * MOTION_YAW * e * k
+				target["depth"] = -MOTION_DEPTH * 0.5 * e * s
+			ClimbHandShuffle.SHIFT:
+				target["twist"] = -d * MOTION_TWIST * e * (1.0 - k)
+				target["roll"] = MOTION_ROLL * e * (1.0 - k)
+				target["bob"] = MOTION_BOB_RISE * e * s
+				target["yaw"] = -d * MOTION_YAW * e * (1.0 - k)
+				target["depth"] = MOTION_DEPTH * e * s
+			ClimbHandShuffle.CATCH:
+				target["twist"] = d * MOTION_TWIST * 0.45 * e * s
+				target["bob"] = -MOTION_BOB_DIP * 0.5 * e * s
+				target["yaw"] = d * MOTION_YAW * 0.6 * e * s
+		# the idle sway: slow, a few sines with their own phases (always there, a little more when still)
+		var calm := 1.0 if want == 0.0 and shuffle.phase() == ClimbHandShuffle.READY else 0.5
+		target["twist"] = float(target["twist"]) + calm * (0.035 * sin(_time * 0.62 + _motion_phases[0]) + 0.02 * sin(_time * 1.31 + _motion_phases[1]))
+		target["yaw"] = float(target["yaw"]) + calm * 0.03 * sin(_time * 0.47 + _motion_phases[2])
+		target["bob"] = float(target["bob"]) + calm * 0.007 * sin(_time * 1.15 + _motion_phases[3])
+		target["lateral"] = calm * 0.012 * sin(_time * 0.53 + _motion_phases[4])
+		target["roll"] = float(target["roll"]) + calm * 0.02 * (0.5 + 0.5 * sin(_time * 0.71 + _motion_phases[5]))
+	var settled := smoothstep(_hang_blend, _hang_blend + 0.5, _time) if state == State.HANG else 1.0 # (nothing sways while the grab is still settling)
+	for key: String in target:
+		target[key] = float(target[key]) * settled
+	var follow := 1.0 - exp(-MOTION_FOLLOW * delta)
+	for key: String in _motion:
+		_motion[key] = lerpf(float(_motion[key]), float(target[key]), follow)
+	hands.torso_turn = float(_motion["twist"])
+	if state == State.HANG:
+		hands.hinge = false
+		hands.lean = absf(float(_motion["roll"]))
+		hands.lean_direction = right * (shuffle.direction() if shuffle.direction() != 0.0 else 1.0)
 
 
 func _start_mantle() -> bool:
@@ -411,6 +475,10 @@ func _try_drop_to_hang() -> bool:
 func _finish(velocity: Vector3) -> void:
 	state = State.FREE
 	_clear_lean()
+	for key: String in _motion:
+		_motion[key] = 0.0
+	if hands != null:
+		hands.torso_turn = 0.0
 	_stand_grab = false
 	_cooldown = COOLDOWN
 	_player.velocity = velocity
@@ -441,6 +509,13 @@ func _top_position() -> Vector3:
 	return Vector3(point.x, point.y, point.z) - normal * 0.45
 
 
+## How far the hand is lifted off the ledge: a hop's arc in the hang; the pull-up starts from the lift the hand had and eases it out over 0.2 s.
+func _hand_lift(side: StringName) -> float:
+	if state == State.HANG:
+		return shuffle.lift(side)
+	return float(_lift_at_start.get(side, 0.0)) * (1.0 - smoothstep(0.0, 0.2, _time))
+
+
 func _place_hands(weight: float, hook := 1.0, drop := 0.0, slide := 0.0) -> void:
 	if hands == null:
 		return
@@ -452,7 +527,7 @@ func _place_hands(weight: float, hook := 1.0, drop := 0.0, slide := 0.0) -> void
 	for side: StringName in [&"left", &"right"]:
 		var flat_wrist := on_top + right * (shuffle.along(side) - base) + Vector3.UP * PlayerHandHoldIKModifier.PALM_SKIN # (palm down on the top: the wrist bone is a palm's thickness above the surface)
 		var hooked_wrist := flat_wrist + normal * (HAND_BACK + PlayerHandHoldIKModifier.PALM_SKIN + HOOK_GAP) + Vector3.UP * (HOOK_KNUCKLE_UP - PlayerHandHoldIKModifier.PALM_SKIN - hands.palm_length()) # (hooked: the palm against the face, the knuckles at the lip, the wrist a palm's length under it)
-		hands.targets[side] = flat_wrist.lerp(hooked_wrist, hook) + Vector3.UP * (shuffle.lift(side) if state == State.HANG else 0.0) # (a hop frozen half-way when the pull-up began held the hand 7 cm above the platform the whole way up: the lift is only for the hang, where the hops are advanced)
+		hands.targets[side] = flat_wrist.lerp(hooked_wrist, hook) + Vector3.UP * _hand_lift(side) # (a hop frozen half-way when the pull-up began held the hand 7 cm above the platform the whole way up: the lift is for the hang, where the hops are advanced; the pull-up eases it out)
 		_hold_targets[side] = hands.targets[side] # (where the ledge holds the hand: the reach and the lean are worked out against this, not the dropped target)
 		if slide > 0.0 and hands.shoulders.has(side): # (the arms fall short of the hold: the palm slides on the platform toward the body, flat on the floor, to where it can be reached)
 			var shoulder: Vector3 = hands.shoulders[side]
@@ -594,6 +669,7 @@ func _clear_lean() -> void:
 
 ## Starts the pull-up clip (or, `reverse`, its lowering into a hang).
 func _begin_clip(reverse: bool) -> void:
+	_lift_at_start = {&"left": shuffle.lift(&"left"), &"right": shuffle.lift(&"right")} if not reverse else {}
 	_reverse = reverse
 	_mantle_pull = 0.0
 	_clear_lean()
@@ -686,6 +762,7 @@ func _update_pull(normal: Vector3) -> void:
 func _mantle_clip(delta: float) -> void:
 	_time += delta
 	_last_delta = delta
+	_hang_motion(delta, 0.0, (-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized(), false) # (the hang's sway eases out as the pull-up starts)
 	_shimmy_lift = move_toward(_shimmy_lift, 0.0, delta * 0.5) # (the feet stay where they were as the body comes down from the shimmy's height)
 	var length := ClimbClips.length(ClimbClips.UP)
 	var clip_time := _time * UP_SPEED
