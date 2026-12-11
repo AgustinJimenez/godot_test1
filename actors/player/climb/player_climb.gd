@@ -24,6 +24,8 @@ const ADAPT_MAX := 1.6 ## the longest of the draw ...
 const ADAPT_HARD := 0.7 ## ... and up to this much more after a hard catch (a fast fall onto the ledge)
 const ADAPT_CALM := 0.45 ## the share a calm entry takes (lowered over the edge, the standing grab)
 const REGRIP_LIFT := 0.022 ## m a hand lifts to take a better hold
+const HANG_VARIANT_AFTER := Vector2(6.0, 12.0) ## s of idle hanging before a variant clip plays (drawn)
+const HANG_VARIANT_MAX := 3.0 ## s a variant clip plays at most
 const SLIP_LIFT := 3.5 ## times that, for a hand that slips
 const SLIP_DIP := 0.1 ## m the body drops when a hand slips
 const SLIP_TIME := 0.7 ## s a slip lasts
@@ -608,6 +610,33 @@ func _adapt_progress() -> float:
 	return clampf((_time - _hang_blend) / _adapt_len, 0.0, 1.0)
 
 
+## A long idle hang is not one loop of the same clip: after a while (6-12 s, drawn) the body plays a generated hang clip (a swing, a tired shift) for its length, then the idle again.
+var hang_variants_enabled := true
+var hang_variants_played := 0
+var _variant_clip := &""
+var _variant_until := 0.0
+var _variant_next := -1.0
+
+
+func _update_hang_variant() -> void:
+	if not hang_variants_enabled or not _generated_ok or state != State.HANG or not ready_for_input():
+		return
+	if _variant_next < 0.0:
+		_variant_next = _time + shuffle.rng.randf_range(HANG_VARIANT_AFTER.x, HANG_VARIANT_AFTER.y)
+	if _time < _variant_next or (_variant_clip != &"" and _time < _variant_until) or shuffle.phase() != ClimbHandShuffle.READY:
+		return
+	var options: Array[StringName] = []
+	for name: String in ["gvhmr_HY_HangSwing_s0", "gvhmr_HY_HangTired_s0"]:
+		if _player.body.anim_player.has_animation("moves/" + name):
+			options.append(StringName(name))
+	if options.is_empty():
+		return
+	_variant_clip = options[shuffle.rng.randi() % options.size()]
+	_variant_until = _time + minf(_player.body.anim_player.get_animation("moves/" + _variant_clip).length, HANG_VARIANT_MAX)
+	_variant_next = _variant_until + shuffle.rng.randf_range(HANG_VARIANT_AFTER.x, HANG_VARIANT_AFTER.y)
+	hang_variants_played += 1
+
+
 ## The grip tires: a hand slips, then both let go (the body falls). True when it let go.
 func _grip_step(delta: float) -> bool:
 	_slip_age += delta
@@ -672,6 +701,7 @@ func _regrip_shift(side: StringName) -> float:
 
 
 func _hang(delta: float) -> void:
+	_update_hang_variant()
 	if _grip_step(delta):
 		return
 	_time += delta
@@ -1349,7 +1379,7 @@ func _end_wall_run(kick: bool) -> void:
 
 
 ## The generated clips the climb plays (HY-Motion, task 109): the leaps. They are loaded into the player's animation library at setup, only these (the whole pack is off by default).
-const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_HangIdleA_s0", "HY_SlideLow_s2", "HY_RopeC_s0", "HY_SlipOneHand_s0"]
+const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_HangIdleA_s0", "HY_SlideLow_s2", "HY_RopeC_s0", "HY_SlipOneHand_s0", "HY_HangSwing_s0", "HY_HangTired_s0"]
 var generated_clips_enabled := true
 var _generated_ok := false
 var _leap_clip := &""
@@ -1779,7 +1809,9 @@ func _animate_hang(delta: float) -> void:
 		return
 	if _time > GRAB_CLIP_TIME:
 		_grab_pending = false
-	if _slip_age < SLIP_TIME and slip_clip_enabled and _generated_ok and _player.body.anim_player.has_animation("moves/gvhmr_HY_SlipOneHand_s0"): # (a slip: the body's own motion from the generated clip, the hands stay on the ledge by IK)
+	if _variant_clip != &"" and _time < _variant_until and _slip_age >= SLIP_TIME: # (a long idle hang: now and then the body swings or tires, from the generated clips, the hands stay on the ledge by IK)
+		_play(_variant_clip, 0.35, 1.0)
+	elif _slip_age < SLIP_TIME and slip_clip_enabled and _generated_ok and _player.body.anim_player.has_animation("moves/gvhmr_HY_SlipOneHand_s0"): # (a slip: the body's own motion from the generated clip, the hands stay on the ledge by IK)
 		_play(&"gvhmr_HY_SlipOneHand_s0", 0.08, 1.0)
 	elif _grab_pending and _catch_clip != &"":
 		_play(_catch_clip, 0.1, 1.2)

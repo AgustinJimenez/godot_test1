@@ -10,6 +10,9 @@ const TIMEOUT_FRAMES := 7000
 
 var player: Player
 var climb: PlayerClimb
+var _variant := false
+var _variant_frame := 0
+var _variant_error := 0.0
 var _pipe := false
 var _pipe_frame := 0
 var _pipe_x0 := 0.0
@@ -43,6 +46,7 @@ func _ready() -> void:
 	_inside = "--corner=in" in args
 	_grip = "--grip-check" in args
 	_pipe = "--pipe-check" in args
+	_variant = "--variant-check" in args
 	_build()
 	player = PLAYER_SCENE.instantiate() as Player
 	add_child(player)
@@ -154,6 +158,9 @@ func _physics_process(_delta: float) -> void:
 	if _pipe:
 		_pipe_step()
 		return
+	if _variant:
+		_variant_step()
+		return
 	if _grip:
 		_grip_step()
 		return
@@ -238,6 +245,24 @@ func _pipe_end() -> void:
 	set_physics_process(false)
 	print("PIPE_CHECK %s along=%.2f hops=%d %s" % ["PASS" if _failures.is_empty() else "FAIL", player.global_position.x - _pipe_x0, climb.hops_made, "; ".join(_failures)])
 	get_tree().quit(0 if _failures.is_empty() else 1)
+
+
+## Idle hang variants: the variant timer is brought forward; a variant clip plays and the hands stay on the ledge.
+func _variant_step() -> void:
+	_variant_frame += 1
+	if _variant_frame == 5:
+		climb._variant_next = climb._time + 0.2
+	if climb._variant_clip != &"" and climb._time < climb._variant_until and climb.hands != null and climb.hands.weight > 0.9:
+		for side: StringName in [&"left", &"right"]:
+			if climb.hands.targets.has(side) and climb.hands.debug_wrist.has(side):
+				_variant_error = maxf(_variant_error, (climb.hands.debug_wrist[side] as Vector3).distance_to(climb.hands.targets[side] as Vector3))
+	if _variant_frame == 420:
+		if climb.hang_variants_played < 1:
+			_failures.append("no hang variant played in 7 s of idle hanging")
+		if _variant_error > 0.1:
+			_failures.append("a hang variant pulled a hand %.2f m off its hold (limit 0.10)" % _variant_error)
+		print("VARIANT_CHECK %s played=%d hand_error=%.3f %s" % ["PASS" if _failures.is_empty() else "FAIL", climb.hang_variants_played, _variant_error, "; ".join(_failures)])
+		get_tree().quit(0 if _failures.is_empty() else 1)
 
 
 func _fail(reason: String) -> void:
