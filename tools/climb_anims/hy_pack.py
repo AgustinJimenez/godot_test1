@@ -20,6 +20,6 @@ for key, meta in names.items():
         if not js.exists():
             subprocess.run([sys.executable, str(here / "hy_npz_to_json.py"), str(src), str(js)], check=True, stdout=subprocess.DEVNULL)
         mp4 = out_dir / f"{name}.stick.mp4"
-        if seed == 0 and not mp4.exists():
+        if seed == 0 and not mp4.exists() and "--no-render" not in sys.argv:
             subprocess.run([sys.executable, str(here / "stick_render_json.py"), str(js), str(mp4)], check=True)
         print("DONE", name, flush=True)

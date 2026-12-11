@@ -18,6 +18,9 @@ INPLACE = {"hang_idle_a", "hang_idle_tired", "hang_look", "hop_up_hold", "leap_f
 CATEGORY = {"hang": "Climb", "wall": "Climb", "shimmy": "Climb", "hop": "Climb", "drop": "Climb", "pullup": "Climb", "lower": "Climb", "leap": "Jump", "run": "Jump", "corner": "Climb",
             "pole": "Climb", "ladder": "Climb", "pipe": "Climb", "rope": "Climb", "fall": "Jump", "slip": "Jump", "vault": "Climb", "slide": "Roll", "roll": "Roll", "hard": "Jump",
             "climb": "Climb", "balance": "Walk"}
+PICKS_FILE = HY / f"picks_{pack}.json"  # (pick_best.py: the best seed per prompt, for a pack without a hand-made CURATED list)
+PICKS = json.loads(PICKS_FILE.read_text(encoding="utf-8")) if PICKS_FILE.exists() else {}
+FLATTEN_PREFIX = ("pole_up", "rope", "ladder", "wall_up", "wall_down")
 catalog = json.loads((DIR / "catalog.json").read_text(encoding="utf-8"))
 have = {e["name"] for e in catalog}
 names = json.loads((HY / f"prompts_names_{pack}.json").read_text(encoding="utf-8"))
@@ -32,8 +35,8 @@ for meta in names.values():
         name = "HY_" + "".join(p.capitalize() for p in key.split("_")) + f"_s{seed}"
         shutil.copy2(src, DIR / "json" / f"{name}.json")
         catalog[:] = [e for e in catalog if e["name"] != name]  # (re-running updates the rating)
-        catalog.append({"name": name, "category": CATEGORY.get(key.split("_")[0], "Climb"), "rating": "usable" if key in CURATED and seed == 0 else "unrated", "loop": key in LOOPS,
-                        "in_place": key in INPLACE, "flatten_y": key in FLATTEN, "speed": 0.0, "hands": "relaxed", "prompt": meta["prompt"]})
+        catalog.append({"name": name, "category": CATEGORY.get(key.split("_")[0], "Climb"), "rating": "usable" if ((key in CURATED and seed == 0) or (key in PICKS and PICKS[key]["seed"] == seed and not PICKS[key]["bad"])) else "unrated", "loop": key in LOOPS or key.startswith("hang_"),
+                        "in_place": key in INPLACE or key.startswith("hang_"), "flatten_y": key in FLATTEN or key.startswith(FLATTEN_PREFIX), "speed": 0.0, "hands": "relaxed", "prompt": meta["prompt"]})
         added += 1
 (DIR / "catalog.json").write_text(json.dumps(catalog, indent=1), encoding="utf-8")
 print("added", added, "clips; total", len(catalog))

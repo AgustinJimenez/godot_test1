@@ -32,7 +32,8 @@ func _ready() -> void:
 				if animation.track_get_type(track) == Animation.TYPE_POSITION_3D:
 					hips_height = (animation.track_get_key_value(track, animation.track_get_key_count(track) / 2) as Vector3).y
 					break
-			if animation.length < 1.0 or animation.get_track_count() < 20 or hips_height < 0.3 or hips_height > 2.5:
+			var low_ok := String(name).contains("Slide") or String(name).contains("Roll") # (a body lying on the ground has its hips under 0.3 m)
+			if animation.length < 1.0 or animation.get_track_count() < 20 or (hips_height < 0.3 and not low_ok) or hips_height > 2.5:
 				bad += 1
 				print("  BAD ", name, " length ", animation.length, " tracks ", animation.get_track_count(), " hips y ", hips_height)
 		print("%s: %d/%d clips in %.1f s, %d bad" % [manifest.get("display_name", path), added, wanted, seconds, bad])

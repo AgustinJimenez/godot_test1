@@ -1,0 +1,82 @@
+{
+ "401": {
+  "name": "rope_a",
+  "prompt": "A person climbs up a rope hand over hand, pulling with the arms and gripping the rope with the feet.",
+  "frames": 90
+ },
+ "402": {
+  "name": "rope_b",
+  "prompt": "A person climbs a rope upward, both hands gripping the rope, legs wrapped around it.",
+  "frames": 90
+ },
+ "403": {
+  "name": "rope_c",
+  "prompt": "A person pulls themselves up a rope with arm over arm.",
+  "frames": 90
+ },
+ "404": {
+  "name": "ladder_down_a",
+  "prompt": "A person descends a ladder backwards, facing the ladder, one hand and one foot at a time.",
+  "frames": 90
+ },
+ "405": {
+  "name": "ladder_down_b",
+  "prompt": "A person climbs down a ladder with both hands on the rungs, stepping down.",
+  "frames": 90
+ },
+ "406": {
+  "name": "wall_down_a",
+  "prompt": "A person climbs down a rock climbing wall, hanging by the hands and lowering one foot at a time.",
+  "frames": 90
+ },
+ "407": {
+  "name": "wall_down_b",
+  "prompt": "A person descends a cliff face, facing the rock, reaching down with a hand and a foot.",
+  "frames": 90
+ },
+ "408": {
+  "name": "hang_swing",
+  "prompt": "A person hangs from a bar with both hands above the head, the legs dangling, swaying gently back and forth.",
+  "frames": 90
+ },
+ "409": {
+  "name": "hang_tired",
+  "prompt": "A person hangs from a ledge by both hands, arms stretched, breathing heavily, and shifts the grip.",
+  "frames": 90
+ },
+ "410": {
+  "name": "shimmy_a",
+  "prompt": "A person hangs from a ledge by both hands and moves along it sideways to the left, hand over hand.",
+  "frames": 90
+ },
+ "411": {
+  "name": "shimmy_b",
+  "prompt": "A person hangs from a horizontal bar and moves sideways to the right, hand over hand, legs hanging.",
+  "frames": 90
+ },
+ "412": {
+  "name": "wall_up_c",
+  "prompt": "A person climbs up a rock wall, reaching up with the left hand, then pulling up and stepping up with the right foot.",
+  "frames": 90
+ },
+ "413": {
+  "name": "wall_up_d",
+  "prompt": "A person climbs a ladder-like wall upward, one hand and the opposite foot at a time.",
+  "frames": 90
+ },
+ "414": {
+  "name": "slide_low",
+  "prompt": "A person slides along the ground on their back, feet first, with the legs out in front.",
+  "frames": 75
+ },
+ "415": {
+  "name": "pullup_ledge",
+  "prompt": "A person hangs from a ledge by both hands, pulls the body up until the chest is above the ledge, then climbs onto it.",
+  "frames": 105
+ },
+ "416": {
+  "name": "drop_hang",
+  "prompt": "A person lowers themselves from standing on a ledge, turns, and hangs by both hands over the edge.",
+  "frames": 90
+ }
+}

@@ -1,0 +1,66 @@
+{
+ "rope_a": {
+  "seed": 1,
+  "bad": false
+ },
+ "rope_b": {
+  "seed": 0,
+  "bad": false
+ },
+ "rope_c": {
+  "seed": 0,
+  "bad": false
+ },
+ "ladder_down_a": {
+  "seed": 1,
+  "bad": false
+ },
+ "ladder_down_b": {
+  "seed": 1,
+  "bad": true
+ },
+ "wall_down_a": {
+  "seed": 0,
+  "bad": true
+ },
+ "wall_down_b": {
+  "seed": 3,
+  "bad": true
+ },
+ "hang_swing": {
+  "seed": 0,
+  "bad": false
+ },
+ "hang_tired": {
+  "seed": 0,
+  "bad": false
+ },
+ "shimmy_a": {
+  "seed": 1,
+  "bad": false
+ },
+ "shimmy_b": {
+  "seed": 3,
+  "bad": false
+ },
+ "wall_up_c": {
+  "seed": 1,
+  "bad": false
+ },
+ "wall_up_d": {
+  "seed": 2,
+  "bad": false
+ },
+ "slide_low": {
+  "seed": 2,
+  "bad": false
+ },
+ "pullup_ledge": {
+  "seed": 0,
+  "bad": false
+ },
+ "drop_hang": {
+  "seed": 1,
+  "bad": false
+ }
+}
