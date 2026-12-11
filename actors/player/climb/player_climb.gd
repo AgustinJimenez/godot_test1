@@ -1207,7 +1207,7 @@ func _end_wall_run(velocity: Vector3) -> void:
 
 
 ## The generated clips the climb plays (HY-Motion, task 109): the leaps. They are loaded into the player's animation library at setup, only these (the whole pack is off by default).
-const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_HangIdleA_s0", "HY_SlideLow_s2", "HY_RopeC_s0", "HY_SlipOneHand_s0", "HY_HangSwing_s0", "HY_HangTired_s0", "HY_ZipHang_s3", "HY_RopeSwing_s2", "HY_WallUpA_s0", "HY_WallDownR_s1"]
+const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_HangIdleA_s0", "HY_SlideLow_s2", "HY_RopeC_s0", "HY_SlipOneHand_s0", "HY_HangSwing_s0", "HY_HangTired_s0", "HY_ZipHang_s3", "HY_RopeSwing_s2", "HY_WallUpA_s0", "HY_WallDownR_s1", "HY_BeamWalk_s2", "HY_BeamIdle_s3"]
 var generated_clips_enabled := true
 var wall_clips_enabled := true ## the climb up / down clips play on a wall of holds
 var _generated_ok := false
@@ -1527,6 +1527,30 @@ func _wall_animate(delta: float, input: Vector2) -> void:
 
 ## Switches to the hang clips: the wrists sit WRIST_HANG above the capsule, the body HANG_BACK
 ## out from the wall face.
+## On a beam (`PlayerBalance.balancing`, not wobbling): the generated beam walk while it moves and the beam idle while it stands, played over the locomotion's clip after the player's `update_motion`; when the beam is
+## over the body's own locomotion is given back (the blend the climb exits use).
+var beam_clips_enabled := true
+var _beam_clip_on := false
+
+
+func balance_animate() -> void:
+	if balance == null or _player == null or _player.body == null or not _generated_ok or not beam_clips_enabled:
+		return
+	var anim := _player.body.anim_player
+	var on_beam := balance.balancing and state == State.FREE and _player.is_on_floor() and balance.wobble < 0.2
+	if on_beam:
+		var moving := Vector2(_player.velocity.x, _player.velocity.z).length() > 0.3 and not balance.turning
+		var clip := "moves/gvhmr_HY_BeamWalk_s2" if moving else "moves/gvhmr_HY_BeamIdle_s3"
+		if anim.has_animation(clip) and anim.current_animation != clip:
+			anim.play(clip, 0.25, 1.0)
+		_beam_clip_on = true
+	elif _beam_clip_on:
+		_beam_clip_on = false
+		_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 300
+		_player.body._airborne = false
+		anim.play("moves/unarmed_idle", 0.25, 1.0)
+
+
 func use_clips(wrist_hang := WRIST_HANG, wrist_up := WRIST_UP, hang_back := HANG_BACK,
 		hand_home := ClimbHandShuffle.HOME) -> void:
 	clips_ok = true

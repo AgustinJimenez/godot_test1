@@ -829,6 +829,8 @@ func _physics_process(delta: float) -> void:
 			report_on_floor, velocity.y, delta, flashlight.visible,
 			anim_input,
 			_safe_zone_descent_active and not is_on_floor())
+	if climb != null:
+		climb.balance_animate() # (a body on a beam plays the generated beam clips over the locomotion's)
 	if _safe_zone_descent_active and not is_on_floor():
 		_safe_zone_descent_was_airborne = true
 	elif _safe_zone_descent_was_airborne and is_on_floor():
