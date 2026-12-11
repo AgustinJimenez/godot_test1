@@ -20,3 +20,15 @@ from those games that is missing. Branch `climb-grab`; do not commit gameplay ch
   available; the mirror is the same weights.
 - HY-Motion 1.0 is at `E:/repo/HY-Motion-1.0` (own `.venv`, weights in `ckpts/`; the Lite model: the standard one lists 26 GB VRAM, the 4090 has 24).
 - Generated clips are body motion only (no wall contact): the hands are placed by the existing IK on top; the clip supplies the weight shift, the legs and the timing.
+
+## State (2026-12-11, end of the first night)
+Done and checked in the labs (all on `climb-grab`, not played live by the user yet):
+- [x] 1 Continuous climbing (action key held repeats hops): `climb_tall_wall_lab` hold phase.
+- [x] 2 Gap leaps: `PlayerClimb._try_gap_leap`, `climb_tall_wall_lab --gaps`; plays the generated HY leap clips.
+- [x] 3 Corners (outside / inside): native `find_corner`, `climb_corner_lab`.
+- [~] 4 Other grabs: ladders done (`ClimbLadder`, `climb_wall_lab --ladder`); poles / pipes / rounded edges NOT done (clips for them exist, unrated: HY_PoleUp, RopeClimb).
+- [x] 5 Falling and slipping: native `ClimbGripNative` (slip, fall, recovery; off by default); the generated slip / fall-catch clips exist (HY_SlipOneHand, SlipFall, FallCatch) but are not yet played by the climb.
+- [x] 6 Generated animations: Kimodo (21, weak for climbing: unused) and HY-Motion (82: 41 prompts x 2); 31 clips rated usable; the climb plays the leap and vault ones.
+- [x] 7 Other locomotion: vaulting done (`State.VAULT`, native `find_vault`, `climb_vault_lab`). NOT done: slide (clips exist: HY_SlideFeet), wall run (HY_WallRun), roll on landing (HY_RollLand, the player already has a roll), hard landing, rope / zipline, balance beam turns, cover.
+- Native C++ (`native/planet_crust/src`): ClimbProbeNative (find, follow, find_below, ground_within, find_next, find_corner, find_vault), ClimbGripNative; both precisions rebuilt.
+Next: play the slip / fall-catch / pull-up / hang clips in the climb states; slide + wall run states; poles; HY-Motion variants for more prompts (seeds s1 are installed, unrated); the user's live test of everything.
