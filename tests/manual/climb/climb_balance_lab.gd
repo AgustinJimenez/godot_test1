@@ -27,6 +27,8 @@ var _lowest_y := INF
 var _frame := 0
 var _shots := false
 var _turn_mode := false
+var _push_mode := false
+var _push_lowest := INF
 var _turn_phase := 0 # 0 walking out, 1 pivoting / walking back, 2 done
 var _turn_start_frame := 0
 var _turn_end_frame := 0
@@ -42,6 +44,7 @@ var _turn_arrived_z := -INF
 func _ready() -> void:
 	_checking = "--balance-check" in OS.get_cmdline_user_args()
 	_turn_mode = "--beam-turn" in OS.get_cmdline_user_args()
+	_push_mode = "--beam-push" in OS.get_cmdline_user_args()
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
 	add_child(light)
@@ -92,6 +95,9 @@ func _physics_process(_delta: float) -> void:
 	if _turn_mode:
 		_turn_step()
 		return
+	if _push_mode:
+		_push_step()
+		return
 	player.movement_input_override = Vector2(0.0, -1.0) if _frame > 60 else Vector2.ZERO
 	var z := player.global_position.z
 	var speed := Vector2(player.velocity.x, player.velocity.z).length()
@@ -106,6 +112,21 @@ func _physics_process(_delta: float) -> void:
 		_end_speed = maxf(_end_speed, speed)
 	if z < BEAM_TO - 3.0 or _frame > 1500:
 		_finish()
+
+
+## `--beam-push`: it walks onto the beam, then the keys push it sideways (off the beam) for 1.5 s: BEAM_PUSH_CHECK says whether it stayed on (the ledge-safety clamp) or fell.
+func _push_step() -> void:
+	var z := player.global_position.z
+	_push_lowest = minf(_push_lowest, player.global_position.y)
+	if _frame < 60:
+		player.movement_input_override = Vector2.ZERO
+	elif z > (BEAM_FROM + BEAM_TO) * 0.5 and _frame < 600:
+		player.movement_input_override = Vector2(0.0, -1.0)
+	elif _frame < 700:
+		player.movement_input_override = Vector2(1.0, 0.0) # (sideways: off the beam)
+	else:
+		print("BEAM_PUSH_CHECK %s lowest_y=%.2f x=%.2f z=%.2f balancing=%s" % ["STAYED" if _push_lowest > HEIGHT - 0.2 else "FELL", _push_lowest, player.global_position.x, player.global_position.z, climb.balance.balancing])
+		get_tree().quit()
 
 
 func _turn_step() -> void:

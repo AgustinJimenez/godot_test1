@@ -74,3 +74,10 @@ a body hanging by both arms from a cable with the legs tucked. `gvhmr_library_ch
 `soma_bvh_to_json.py` and read as stick strips. Verdict: Kimodo returns mostly near-standing poses for these prompts (bar traverse, ledge sidle, rope swing, ladder top out, wall jump hardly move; the hands never go
 overhead); only stumble catch, beam walk, beam wobble and the jump-like clips (bar release, drop and land) show real motion. HY-Motion pack 3 was clearly better for every one of these features, so none of the Kimodo
 clips were added to the catalog (their BVH / FBX are in `E:\repo\kimodo\generated\climb`). Kimodo stays the choice for plain walking-style motion; the climbing-specific ones come from HY-Motion.
+
+## Stumble catch: what the beam does now (2026-12-11)
+
+`climb_balance_lab -- --balance-check --beam-push` walks onto the beam, then holds the sideways key for 1.5 s: the player FELL (lowest y 0.00), i.e. the ledge-safety clamp (`Player.ledge_safety_enabled`, `_ledge_commit`) lets a held
+direction commit to walking off, and nothing catches or recovers the body at the edge. So a stumble catch (a near-fall on the edge, arms flailing, a step back or a drop) is a real missing feature, not covered by the
+existing code. Open design choice: automatic (the body recovers when the push is short, falls when it is held, the commit time on a beam longer than on a floor edge) or on a key. The generated clips for it are
+`HY_BeamWobble_s3` and `HY_StumbleCatch_s2` (pack 3, rated usable on the stick strips; not tried on the character).
