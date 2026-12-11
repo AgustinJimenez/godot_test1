@@ -11,6 +11,7 @@ const RUN_FRAMES := 260
 
 var player: Player
 var climb: PlayerClimb
+var _rope := false
 var _pole := false
 var _pole_frame := 0
 var _pole_y0 := 0.0
@@ -23,6 +24,7 @@ var _slide_min_capsule := 9.0
 var _land := false ## the landing-roll check: drops from a height, a hard one rolls
 var _land_case := 0
 var _land_before := 0
+var _hard_before := 0
 var _check := false
 var _video := false
 var _camera: Camera3D
@@ -43,7 +45,14 @@ func _ready() -> void:
 	light.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
 	add_child(light)
 	_box(Vector3(0.0, -0.2, 0.0), Vector3(80.0, 0.4, 80.0))
-	if _pole:
+	if "--rope-check" in OS.get_cmdline_user_args():
+		_rope = true
+		_pole = true
+		var rope := ClimbRope.new()
+		rope.length = 7.0
+		add_child(rope)
+		rope.position = Vector3(-20.0, 7.0, 0.0)
+	elif _pole:
 		var pole := StaticBody3D.new()
 		pole.collision_layer = 1
 		var pshape := CollisionShape3D.new()
@@ -105,7 +114,7 @@ func _begin_case() -> void:
 	_vaults_before = climb.vaults_made
 
 
-const LAND_CASES := [[3.4, true], [0.9, false], [4.5, true]] # (drop height, should roll)
+const LAND_CASES := [[3.4, true, true], [0.9, false, true], [4.5, true, true], [3.4, false, false]] # (drop height, should roll, a direction held; a hard drop standing still: the crouch clip)
 
 
 func _begin_land() -> void:
@@ -114,16 +123,20 @@ func _begin_land() -> void:
 	player.rotation.y = 0.0
 	_frame_in_case = 0
 	_land_before = player.landing_rolls
+	_hard_before = player.hard_landings
 
 
 func _land_step() -> void:
 	_frame_in_case += 1
-	player.movement_input_override = Vector2(0.0, -1.0)
+	player.movement_input_override = Vector2(0.0, -1.0) if bool(LAND_CASES[_land_case][2]) else Vector2.ZERO
 	if _frame_in_case >= 150:
 		var c: Array = LAND_CASES[_land_case]
 		var rolled := player.landing_rolls - _land_before
+		var hard := player.hard_landings - _hard_before
 		var ok := (rolled == 1) if (c[1] as bool) else (rolled == 0)
-		_results.append("%.1fm:%s" % [c[0], "roll" if rolled > 0 else "land"])
+		if not (c[2] as bool): # (standing still: no roll, the hard-landing clip)
+			ok = rolled == 0 and hard == 1
+		_results.append("%.1fm:%s" % [c[0], "roll" if rolled > 0 else ("crouch" if hard > 0 else "land")])
 		if not ok:
 			_failures.append("a drop of %.1f m: %d landing rolls (expected %s)" % [c[0], rolled, "one" if c[1] else "none"])
 		_land_case += 1
@@ -207,6 +220,8 @@ func _pole_step_lab() -> void:
 
 func _pole_end() -> void:
 	set_physics_process(false)
+	if _rope and climb._pole_clip != &"gvhmr_HY_RopeClimb_s0":
+		_failures.append("the rope did not use the rope clip (%s)" % climb._pole_clip)
 	print("POLE_CHECK %s rise=%.2f top=%.2f then=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", _pole_top_y - _pole_y0, _pole_top_y, _pole_low_y, "; ".join(_failures)])
 	get_tree().quit(0 if _failures.is_empty() else 1)
 

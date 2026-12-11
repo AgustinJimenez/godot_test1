@@ -47,6 +47,7 @@ const LOOK_STRENGTH := Vector2(0.75, 1.2) ## how far it goes (drawn each time)
 const LOOK_RISE := 5.0
 const LOOK_BACK := 3.0
 const FALL_CATCH_SPEED := 5.5 ## m/s of fall speed at a catch above which the generated fall-catch clip plays
+const POLE_ROPE_RADIUS := 0.05 ## m: a thinner one is a rope (its own clip)
 const POLE_UP_SPEED := 1.5 ## m/s up a pole
 const POLE_DOWN_SPEED := 2.4 ## m/s down
 const POLE_TURN_SPEED := 1.0 ## m/s round it
@@ -999,6 +1000,7 @@ var _pole_angle := 0.0
 var _pole_y := 0.0
 var _pole_moving := 0.0
 var _pole_probe := 0.0
+var _pole_phase := 0.0
 var _pole_clip := &""
 
 
@@ -1017,7 +1019,7 @@ func _try_pole() -> bool:
 	_pole_angle = atan2(n.x, n.z)
 	_pole_y = clampf(_player.global_position.y, (found["bottom"] as float) - 1.0, (found["top"] as float) - POLE_BODY_TOP)
 	_pole_moving = 0.0
-	_pole_clip = &"gvhmr_HY_PoleUp_s0"
+	_pole_clip = &"gvhmr_HY_RopeClimb_s0" if (found["radius"] as float) < POLE_ROPE_RADIUS else &"gvhmr_HY_PoleUp_s0" # (a rope: the thin one)
 	if not (_generated_ok and _player.body.anim_player.has_animation("moves/" + _pole_clip)):
 		_pole_clip = &""
 	state = State.POLE
@@ -1060,8 +1062,8 @@ func _pole_step(delta: float) -> void:
 		ap.speed_scale = 1.0
 		var anim := ap.get_animation("moves/" + _pole_clip)
 		if anim != null and absf(vertical) > 0.05:
-			var t := fposmod(ap.current_animation_position + vertical * delta * 1.2, anim.length)
-			ap.seek(t, true)
+			_pole_phase = fposmod(_pole_phase + vertical * delta * 1.2, anim.length * 2.0) # (back and forth through the clip: its loop would pop the body's height)
+			ap.seek(_pole_phase if _pole_phase < anim.length else anim.length * 2.0 - _pole_phase, true)
 	if Input.is_action_just_pressed(&"jump"):
 		_end_pole(out * POLE_JUMP_OUT + Vector3.UP * POLE_JUMP_UP)
 	elif Input.is_action_just_pressed(&"crouch") or _pole_y < bottom - 1.0:
@@ -1215,7 +1217,7 @@ func _end_wall_run(kick: bool) -> void:
 
 
 ## The generated clips the climb plays (HY-Motion, task 109): the leaps. They are loaded into the player's animation library at setup, only these (the whole pack is off by default).
-const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0"]
+const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_RopeClimb_s0"]
 var generated_clips_enabled := true
 var _generated_ok := false
 var _leap_clip := &""

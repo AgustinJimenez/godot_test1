@@ -524,6 +524,7 @@ func _begin_roll(direction: Vector3) -> bool:
 @export var landing_roll_speed := 7.5 ## m/s of fall speed (a drop of about 3 m)
 var _air_fall_speed := 0.0
 var landing_rolls := 0
+var hard_landings := 0
 
 
 func _update_landing_roll() -> void:
@@ -539,7 +540,9 @@ func _update_landing_roll() -> void:
 		return
 	var flat := Vector3(velocity.x, 0.0, velocity.z)
 	var way := flat if flat.length() > 1.5 else (Basis(Vector3.UP, rotation.y + _look_yaw) * Vector3(_smoothed_input_dir.x, 0.0, _smoothed_input_dir.y))
-	if way.length() < 0.3:
+	if way.length() < 0.3: # (a hard landing standing still: the body takes it in a crouch: the generated clip)
+		if body.play_action_animation(&"gvhmr_HY_HardLand_s0", 1.7, 0.08):
+			hard_landings += 1
 		return
 	if _begin_roll(way.normalized()):
 		landing_rolls += 1
