@@ -229,6 +229,7 @@ var continuous_hop := true
 ## empty, both let go and the body falls. Off unless `gameplay/climb/grip_loss` is on (the climb is not tiring by default).
 var grip_enabled: bool = ProjectSettings.get_setting("gameplay/climb/grip_loss", false)
 var grip: Object = null
+var _states: Object = null
 var slips_made := 0
 var slip_clip_enabled := true
 var grip_falls := 0
@@ -286,6 +287,8 @@ func setup(player: Player, hand_modifier: PlayerHandHoldIKModifier) -> PlayerCli
 	feet.rng = shuffle.rng # (one source of chance: a seed repeats the shimmy and the legs)
 	_wall = ClimbWall.new().setup(self, player)
 	_add_generated_clips()
+	if ClassDB.class_exists(&"ClimbStatesNative"):
+		_states = ClassDB.instantiate(&"ClimbStatesNative") # (the vault, zipline, pole and wall run keep their state here, in C++: without the library those four are off)
 	if ClassDB.class_exists(&"ClimbGripNative"):
 		grip = ClassDB.instantiate(&"ClimbGripNative")
 		grip.call(&"set_seed", 7)
@@ -964,7 +967,7 @@ var _vault_clip := &""
 
 
 func _try_vault() -> bool:
-	if not vault_enabled or _cooldown > 0.0 or not _player.is_on_floor() or _player.body == null:
+	if _states == null or not vault_enabled or _cooldown > 0.0 or not _player.is_on_floor() or _player.body == null:
 		return false
 	var flat := Vector3(_player.velocity.x, 0.0, _player.velocity.z)
 	if flat.length() < VAULT_MIN_SPEED:
@@ -980,9 +983,9 @@ func _try_vault() -> bool:
 		return false
 	_vault = found
 	_vault_from = _player.global_position
-	_vault_t = 0.0
 	_vault_speed = flat.length()
-	_vault_len = clampf(VAULT_BASE_TIME + (found["depth"] as float) * 0.25, 0.55, 1.1)
+	_states.call(&"vault_begin", _player.global_position, found["land"], found["normal"], found["top"], found["depth"], flat.length(), VAULT_BASE_TIME, VAULT_CLEARANCE)
+	_vault_len = _states.call(&"vault_length")
 	_vault_clip = &"gvhmr_HY_VaultLow_s0" if (found["top"] as float) - _player.global_position.y < 0.95 else &"gvhmr_HY_VaultWaist_s0"
 	if not (_generated_ok and _player.body.anim_player.has_animation("moves/" + _vault_clip)):
 		_vault_clip = &""
@@ -995,22 +998,18 @@ func _try_vault() -> bool:
 
 
 func _vault_step(delta: float) -> void:
-	_vault_t = minf(_vault_t + delta / _vault_len, 1.0)
-	var p := _vault_t
-	var f: Vector3 = -(_vault["normal"] as Vector3)
-	var land: Vector3 = _vault["land"]
-	var top_y: float = _vault["top"]
-	_player.global_position = ClimbMotion.vault_position(_vault_from, land, top_y, VAULT_CLEARANCE, p) # (the body's base peaks above the top: a hand on it, the legs swing over)
-	face(f, delta)
-	if p >= 1.0:
-		_end_vault(f)
+	var r: Dictionary = _states.call(&"vault_step", delta) # (the arc over the obstacle: native; the body's base peaks above the top, a hand on it, the legs swing over)
+	_player.global_position = r["position"]
+	face(r["facing"], delta)
+	if bool(r["done"]):
+		_end_vault(r["velocity"])
 
 
-func _end_vault(forward: Vector3) -> void:
+func _end_vault(velocity: Vector3) -> void:
 	state = State.FREE
 	_cooldown = 0.25
 	_vault = {}
-	_player.velocity = forward * maxf(_vault_speed * 0.85, 3.0)
+	_player.velocity = velocity
 	if clips_ok:
 		_clip = &""
 		_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 400
@@ -1097,7 +1096,7 @@ var _zip_speed := 0.0
 
 
 func _try_zipline() -> bool:
-	if not zipline_enabled or _cooldown > 0.0 or _player.body == null or not Input.is_action_just_pressed(&"jump"):
+	if _states == null or not zipline_enabled or _cooldown > 0.0 or _player.body == null or not Input.is_action_just_pressed(&"jump"):
 		return false
 	var hands_at := _player.global_position + Vector3.UP * ZIP_HANDS_HEIGHT
 	var best_d := ZIP_GRAB_RADIUS
@@ -1122,6 +1121,7 @@ func _try_zipline() -> bool:
 	_zip_to = best_line.end_point()
 	_zip_t = best_t
 	_zip_speed = maxf(_player.velocity.dot((_zip_to - _zip_from).normalized()), 1.0)
+	_states.call(&"zip_begin", _zip_from, _zip_to, _zip_t, _zip_speed, ZIP_ACCEL, ZIP_MAX_SPEED, ZIP_HANDS_HEIGHT)
 	var clip := &"gvhmr_HY_HangIdleA_s0"
 	if _generated_ok and _player.body.anim_player.has_animation("moves/" + clip):
 		_player.body.anim_player.play("moves/" + clip, 0.15, 1.0)
@@ -1132,19 +1132,11 @@ func _try_zipline() -> bool:
 
 
 func _zip_step(delta: float) -> void:
-	var line := _zip_to - _zip_from
-	var length := line.length()
-	var dir := line / length
-	var advanced := ClimbMotion.zip_advance(_zip_speed, _zip_t, length, dir.y, ZIP_ACCEL, ZIP_MAX_SPEED, delta)
-	_zip_speed = advanced.x
-	_zip_t = advanced.y
-	var on_line := _zip_from + dir * _zip_t
-	_player.global_position = on_line - Vector3.UP * ZIP_HANDS_HEIGHT
-	face(Vector3(dir.x, 0.0, dir.z).normalized(), delta)
-	if Input.is_action_just_pressed(&"jump") and _zip_t > 0.5:
-		_end_zip(dir * _zip_speed * 0.8 + Vector3.UP * 3.0)
-	elif _zip_t >= length - 0.05:
-		_end_zip(dir * _zip_speed * 0.7)
+	var r: Dictionary = _states.call(&"zip_step", delta, Input.is_action_just_pressed(&"jump"))
+	_player.global_position = r["position"]
+	face(r["facing"], delta)
+	if bool(r["done"]):
+		_end_zip(r["velocity"])
 
 
 func _end_zip(velocity: Vector3) -> void:
@@ -1167,11 +1159,12 @@ var _pole_y := 0.0
 var _pole_moving := 0.0
 var _pole_probe := 0.0
 var _pole_phase := 0.0
+var _pole_out := Vector3.BACK
 var _pole_clip := &""
 
 
 func _try_pole() -> bool:
-	if not pole_enabled or _cooldown > 0.0 or _player.body == null:
+	if _states == null or not pole_enabled or _cooldown > 0.0 or _player.body == null:
 		return false
 	var grounded := _player.is_on_floor()
 	if not (Input.is_action_just_pressed(&"jump") if grounded else (_player.velocity.y < 4.0 and Input.is_action_pressed(&"jump"))):
@@ -1183,8 +1176,10 @@ func _try_pole() -> bool:
 	_pole = found
 	var n: Vector3 = found["normal"]
 	_pole_angle = atan2(n.x, n.z)
+	_pole_out = Vector3(sin(_pole_angle), 0.0, cos(_pole_angle))
 	_pole_y = clampf(_player.global_position.y, (found["bottom"] as float) - 1.0, (found["top"] as float) - POLE_BODY_TOP)
 	_pole_moving = 0.0
+	_states.call(&"pole_begin", found["axis"], found["radius"], found["top"], found["bottom"], _pole_angle, _pole_y, POLE_UP_SPEED, POLE_DOWN_SPEED, POLE_TURN_SPEED, POLE_OFFSET, POLE_BODY_TOP, POLE_JUMP_OUT, POLE_JUMP_UP)
 	_pole_clip = &"gvhmr_HY_RopeC_s0" if (found["radius"] as float) < POLE_ROPE_RADIUS else &"gvhmr_HY_PoleUp_s0" # (a rope: the thin one, the picked rope variant)
 	if not (_generated_ok and _player.body.anim_player.has_animation("moves/" + _pole_clip)):
 		_pole_clip = &"gvhmr_HY_PoleUp_s0" # (no rope clip loaded: the pole one)
@@ -1201,27 +1196,25 @@ func _pole_step(delta: float) -> void:
 	var override: Variant = _player.movement_input_override
 	if override is Vector2:
 		input = override as Vector2
-	var radius: float = _pole["radius"]
 	var axis: Vector3 = _pole["axis"]
-	var top: float = _pole["top"]
-	var bottom: float = _pole["bottom"]
-	var vertical := -input.y # up is forward
-	var speed := POLE_UP_SPEED * vertical if vertical > 0.0 else POLE_DOWN_SPEED * vertical
-	_pole_y += speed * delta
-	_pole_angle -= input.x * POLE_TURN_SPEED * delta / (radius + POLE_OFFSET)
-	_pole_moving = move_toward(_pole_moving, absf(vertical), 6.0 * delta)
-	var out := Vector3(sin(_pole_angle), 0.0, cos(_pole_angle))
+	var radius: float = _pole["radius"]
 	_pole_probe -= delta
 	if _pole_probe <= 0.0: # (the pole's ends are looked for again as the body climbs: the first look only sees a few metres of it)
 		_pole_probe = 0.2
-		var again := ClimbProbe.find_pole(_player.get_world_3d(), Vector3(axis.x, _pole_y, axis.z) + out * (radius + 0.5), -out, _player.collision_mask, [_player.get_rid()])
+		var again := ClimbProbe.find_pole(_player.get_world_3d(), Vector3(axis.x, _pole_y, axis.z) + _pole_out * (radius + 0.5), -_pole_out, _player.collision_mask, [_player.get_rid()])
 		if not again.is_empty():
 			_pole["top"] = maxf(float(_pole["top"]), float(again["top"]))
 			_pole["bottom"] = minf(float(_pole["bottom"]), float(again["bottom"]))
+			_states.call(&"pole_set_ends", _pole["top"], _pole["bottom"])
 		elif _pole_y > float(_pole["bottom"]) + 1.0:
 			_pole["top"] = _pole_y + POLE_BODY_TOP - 0.3 # (nothing there: the top of the pole is at the hands)
-	_player.global_position = ClimbMotion.pole_position(axis, radius, POLE_OFFSET, _pole_angle, _pole_y)
-	face(-out, delta)
+			_states.call(&"pole_set_ends", _pole["top"], _pole["bottom"])
+	var r: Dictionary = _states.call(&"pole_step", delta, input, Input.is_action_just_pressed(&"jump"), Input.is_action_just_pressed(&"crouch"))
+	_pole_y = r["y"]
+	_pole_out = -(r["facing"] as Vector3)
+	var vertical: float = r["vertical"]
+	_player.global_position = r["position"]
+	face(r["facing"], delta)
 	if _pole_clip != &"":
 		var ap := _player.body.anim_player
 		if ap.current_animation != "moves/" + _pole_clip:
@@ -1231,14 +1224,8 @@ func _pole_step(delta: float) -> void:
 		if anim != null and absf(vertical) > 0.05:
 			_pole_phase = fposmod(_pole_phase + vertical * delta * 1.2, anim.length * 2.0) # (back and forth through the clip: its loop would pop the body's height)
 			ap.seek(_pole_phase if _pole_phase < anim.length else anim.length * 2.0 - _pole_phase, true)
-	if Input.is_action_just_pressed(&"jump"):
-		_end_pole(out * POLE_JUMP_OUT + Vector3.UP * POLE_JUMP_UP)
-	elif Input.is_action_just_pressed(&"crouch") or _pole_y < bottom - 1.0:
-		_end_pole(Vector3.ZERO)
-	elif _pole_y > top - POLE_BODY_TOP + 0.3: # (past the top: it lets go and steps over it)
-		_pole_y = top - POLE_BODY_TOP + 0.3
-		if vertical > 0.3:
-			_end_pole(-out * 2.0 + Vector3.UP * 3.0)
+	if bool(r["done"]):
+		_end_pole(r["velocity"])
 
 
 func _end_pole(velocity: Vector3) -> void:
@@ -1324,7 +1311,7 @@ var _wr_clip := &""
 
 func _try_wall_run(delta: float) -> bool:
 	_wr_cool = maxf(_wr_cool - delta, 0.0)
-	if not wall_run_enabled or _wr_cool > 0.0 or _cooldown > 0.0 or _player.is_on_floor() or _player.body == null:
+	if _states == null or not wall_run_enabled or _wr_cool > 0.0 or _cooldown > 0.0 or _player.is_on_floor() or _player.body == null:
 		return false
 	var flat := Vector3(_player.velocity.x, 0.0, _player.velocity.z)
 	if flat.length() < WALLRUN_MIN_SPEED or not Input.is_action_pressed(&"sprint") or _player.velocity.y < -3.0:
@@ -1338,6 +1325,7 @@ func _try_wall_run(delta: float) -> bool:
 	_wr_speed = maxf(flat.length(), WALLRUN_MIN_SPEED)
 	_wr_vy = maxf(_player.velocity.y, WALLRUN_RISE)
 	_wr_t = 0.0
+	_states.call(&"wallrun_begin", _wr_dir, _wr_speed, _wr_vy, _wr_normal, WALLRUN_TIME, WALLRUN_SINK, WALLRUN_DISTANCE, WALLRUN_KICK_OUT, WALLRUN_KICK_UP)
 	_wr_clip = &"gvhmr_HY_WallRun_s0"
 	if not (_generated_ok and _player.body.anim_player.has_animation("moves/" + _wr_clip)):
 		_wr_clip = &""
@@ -1350,29 +1338,20 @@ func _try_wall_run(delta: float) -> bool:
 
 
 func _wall_run_step(delta: float) -> void:
-	_wr_t += delta
-	var jump := Input.is_action_just_pressed(&"jump")
 	var found := ClimbProbe.find_run_wall(_player.get_world_3d(), _player.global_position, _wr_dir, _player.collision_mask, [_player.get_rid()])
-	var ended := _wr_t >= WALLRUN_TIME or found.is_empty() or (found["ahead"] as float) < 0.4 or _wr_vy < -3.0 or not Input.is_action_pressed(&"sprint")
-	var dist := WALLRUN_DISTANCE
-	if not found.is_empty():
-		_wr_normal = found["normal"]
-		dist = found["distance"] # (kept at the body's distance from the wall: closer / further is eased to it)
-	_wr_vy -= WALLRUN_SINK * delta
-	_player.global_position += ClimbMotion.wall_run_step(_wr_dir, _wr_speed, _wr_vy, _wr_normal, dist, WALLRUN_DISTANCE, delta)
-	face(_wr_dir, delta)
-	if ended or jump:
-		_end_wall_run(jump)
+	var r: Dictionary = _states.call(&"wallrun_step", delta, not found.is_empty(), found.get("normal", Vector3.ZERO), found.get("distance", 0.0), found.get("ahead", 0.0),
+			Input.is_action_just_pressed(&"jump"), Input.is_action_pressed(&"sprint"))
+	_player.global_position += r["step"]
+	face(r["facing"], delta)
+	if bool(r["done"]):
+		_end_wall_run(r["velocity"])
 
 
-func _end_wall_run(kick: bool) -> void:
+func _end_wall_run(velocity: Vector3) -> void:
 	state = State.FREE
 	_cooldown = 0.2
 	_wr_cool = 0.8
-	if kick: # (off the wall, away from it and up)
-		_player.velocity = _wr_dir * _wr_speed * 0.8 + _wr_normal * WALLRUN_KICK_OUT + Vector3.UP * WALLRUN_KICK_UP
-	else:
-		_player.velocity = _wr_dir * _wr_speed * 0.9 + Vector3.UP * minf(_wr_vy, 1.0)
+	_player.velocity = velocity
 	if clips_ok:
 		_clip = &""
 		_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 300

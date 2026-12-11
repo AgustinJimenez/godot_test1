@@ -1,0 +1,178 @@
+#include "climb_states_native.h"
+#include "climb_motion_native.h"
+
+#include <godot_cpp/core/class_db.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+using namespace godot;
+
+void ClimbStatesNative::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("vault_begin", "from", "land", "face_normal", "top_y", "depth", "run_speed", "base_time", "clearance"), &ClimbStatesNative::vault_begin);
+	ClassDB::bind_method(D_METHOD("vault_step", "delta"), &ClimbStatesNative::vault_step);
+	ClassDB::bind_method(D_METHOD("vault_length"), &ClimbStatesNative::vault_length);
+	ClassDB::bind_method(D_METHOD("zip_begin", "line_from", "line_to", "start_t", "start_speed", "accel", "max_speed", "hands_height"), &ClimbStatesNative::zip_begin);
+	ClassDB::bind_method(D_METHOD("zip_step", "delta", "jump"), &ClimbStatesNative::zip_step);
+	ClassDB::bind_method(D_METHOD("pole_begin", "axis_point", "radius", "top", "bottom", "start_angle", "start_y", "up_speed", "down_speed", "turn_speed", "body_offset", "body_top_gap", "jump_out", "jump_up"), &ClimbStatesNative::pole_begin);
+	ClassDB::bind_method(D_METHOD("pole_set_ends", "top", "bottom"), &ClimbStatesNative::pole_set_ends);
+	ClassDB::bind_method(D_METHOD("pole_step", "delta", "input", "jump", "crouch"), &ClimbStatesNative::pole_step);
+	ClassDB::bind_method(D_METHOD("wallrun_begin", "dir", "speed", "start_vy", "normal", "time", "sink", "distance", "kick_out", "kick_up"), &ClimbStatesNative::wallrun_begin);
+	ClassDB::bind_method(D_METHOD("wallrun_step", "delta", "found", "probe_normal", "probe_distance", "ahead", "jump", "sprint"), &ClimbStatesNative::wallrun_step);
+}
+
+// ---- vault
+
+void ClimbStatesNative::vault_begin(const Vector3 &p_from_pos, const Vector3 &p_land_pos, const Vector3 &p_face_normal, double p_top_y, double p_depth, double p_run_speed, double p_base_time, double p_clearance) {
+	v_from = p_from_pos;
+	v_land = p_land_pos;
+	v_normal = p_face_normal;
+	v_top = p_top_y;
+	v_t = 0.0;
+	v_speed = p_run_speed;
+	v_clear = p_clearance;
+	v_len = std::min(std::max(p_base_time + p_depth * 0.25, 0.55), 1.1);
+}
+
+Dictionary ClimbStatesNative::vault_step(double p_delta) {
+	v_t = std::min(v_t + p_delta / v_len, 1.0);
+	Dictionary r;
+	r["position"] = ClimbMotionNative::vault_position(v_from, v_land, v_top, v_clear, v_t);
+	Vector3 face = -v_normal;
+	r["facing"] = face;
+	r["done"] = v_t >= 1.0;
+	r["velocity"] = face * (real_t)std::max(v_speed * 0.85, 3.0);
+	return r;
+}
+
+// ---- zipline
+
+void ClimbStatesNative::zip_begin(const Vector3 &p_line_from, const Vector3 &p_line_to, double p_start_t, double p_start_speed, double p_accel, double p_max_speed, double p_hands_height) {
+	z_from = p_line_from;
+	z_to = p_line_to;
+	z_t = p_start_t;
+	z_speed = p_start_speed;
+	z_accel = p_accel;
+	z_max = p_max_speed;
+	z_hands = p_hands_height;
+}
+
+Dictionary ClimbStatesNative::zip_step(double p_delta, bool p_jump) {
+	Vector3 line = z_to - z_from;
+	double length = line.length();
+	Vector3 dir = line / (real_t)length;
+	Vector2 adv = ClimbMotionNative::zip_advance(z_speed, z_t, length, dir.y, z_accel, z_max, p_delta);
+	z_speed = adv.x;
+	z_t = adv.y;
+	Dictionary r;
+	r["position"] = z_from + dir * (real_t)z_t - Vector3(0, 1, 0) * (real_t)z_hands;
+	Vector3 flat(dir.x, 0.0, dir.z);
+	r["facing"] = flat.length() > 0.001 ? flat.normalized() : Vector3(0, 0, -1);
+	bool done = false;
+	Vector3 velocity;
+	if (p_jump && z_t > 0.5) {
+		done = true;
+		velocity = dir * (real_t)(z_speed * 0.8) + Vector3(0, 1, 0) * (real_t)3.0;
+	} else if (z_t >= length - 0.05) {
+		done = true;
+		velocity = dir * (real_t)(z_speed * 0.7);
+	}
+	r["done"] = done;
+	r["velocity"] = velocity;
+	return r;
+}
+
+// ---- pole
+
+void ClimbStatesNative::pole_begin(const Vector3 &p_axis_point, double p_pole_radius, double p_pole_top, double p_pole_bottom, double p_start_angle, double p_start_y, double p_up_speed, double p_down_speed, double p_turn_speed, double p_body_offset, double p_body_top_gap, double p_jump_out_speed, double p_jump_up_speed) {
+	p_axis = p_axis_point;
+	p_radius = p_pole_radius;
+	p_top = p_pole_top;
+	p_bottom = p_pole_bottom;
+	p_angle = p_start_angle;
+	p_y = p_start_y;
+	p_moving = 0.0;
+	p_up = p_up_speed;
+	p_down = p_down_speed;
+	p_turn = p_turn_speed;
+	p_offset = p_body_offset;
+	p_body_top = p_body_top_gap;
+	p_jump_out = p_jump_out_speed;
+	p_jump_up = p_jump_up_speed;
+}
+
+void ClimbStatesNative::pole_set_ends(double p_pole_top, double p_pole_bottom) {
+	p_top = p_pole_top;
+	p_bottom = p_pole_bottom;
+}
+
+Dictionary ClimbStatesNative::pole_step(double p_delta, const Vector2 &p_input, bool p_jump, bool p_crouch) {
+	double vertical = -p_input.y; // up is forward
+	double speed = vertical > 0.0 ? p_up * vertical : p_down * vertical;
+	p_y += speed * p_delta;
+	p_angle -= p_input.x * p_turn * p_delta / (p_radius + p_offset);
+	Vector3 out((real_t)std::sin(p_angle), 0.0, (real_t)std::cos(p_angle));
+	Dictionary r;
+	r["position"] = ClimbMotionNative::pole_position(p_axis, p_radius, p_offset, p_angle, p_y);
+	r["facing"] = -out;
+	r["vertical"] = vertical;
+	r["y"] = p_y;
+	bool done = false;
+	Vector3 velocity;
+	if (p_jump) {
+		done = true;
+		velocity = out * (real_t)p_jump_out + Vector3(0, 1, 0) * (real_t)p_jump_up;
+	} else if (p_crouch || p_y < p_bottom - 1.0) {
+		done = true;
+	} else if (p_y > p_top - p_body_top + 0.3) { // past the top: it lets go and steps over it
+		p_y = p_top - p_body_top + 0.3;
+		if (vertical > 0.3) {
+			done = true;
+			velocity = -out * (real_t)2.0 + Vector3(0, 1, 0) * (real_t)3.0;
+		}
+	}
+	r["done"] = done;
+	r["velocity"] = velocity;
+	return r;
+}
+
+// ---- wall run
+
+void ClimbStatesNative::wallrun_begin(const Vector3 &p_dir, double p_speed, double p_start_vy, const Vector3 &p_normal, double p_time, double p_sink, double p_distance, double p_kick_out, double p_kick_up) {
+	w_dir = p_dir;
+	w_speed = p_speed;
+	w_vy = p_start_vy;
+	w_normal = p_normal;
+	w_t = 0.0;
+	w_time = p_time;
+	w_sink = p_sink;
+	w_distance = p_distance;
+	w_kick_out = p_kick_out;
+	w_kick_up = p_kick_up;
+}
+
+Dictionary ClimbStatesNative::wallrun_step(double p_delta, bool p_found, const Vector3 &p_probe_normal, double p_probe_distance, double p_ahead, bool p_jump, bool p_sprint) {
+	w_t += p_delta;
+	bool ended = w_t >= w_time || !p_found || p_ahead < 0.4 || w_vy < -3.0 || !p_sprint;
+	double dist = w_distance;
+	if (p_found) {
+		w_normal = p_probe_normal;
+		dist = p_probe_distance;
+	}
+	w_vy -= w_sink * p_delta;
+	Dictionary r;
+	r["step"] = ClimbMotionNative::wall_run_step(w_dir, w_speed, w_vy, w_normal, dist, w_distance, p_delta);
+	r["facing"] = w_dir;
+	bool done = ended || p_jump;
+	r["done"] = done;
+	Vector3 velocity;
+	if (done) {
+		if (p_jump) {
+			velocity = w_dir * (real_t)(w_speed * 0.8) + w_normal * (real_t)w_kick_out + Vector3(0, 1, 0) * (real_t)w_kick_up;
+		} else {
+			velocity = w_dir * (real_t)(w_speed * 0.9) + Vector3(0, 1, 0) * (real_t)std::min(w_vy, 1.0);
+		}
+	}
+	r["velocity"] = velocity;
+	return r;
+}
