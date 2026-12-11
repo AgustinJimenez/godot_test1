@@ -17,6 +17,13 @@ var _cover_frame := 0
 var _cover_x0 := 0.0
 var _zip := false
 var _bars := false
+var _swing := false
+var _swing_frame := 0
+var _swing_peak := 0.0
+var _swing_land_x := 0.0
+var _swing_released := false
+var _swing_theta_last := 0.0
+var _swing_release_frame := 0
 var _bar_frame := 0
 var _bar_x0 := 0.0
 var _bar_x1 := 0.0
@@ -54,6 +61,7 @@ func _ready() -> void:
 	_pole = "--pole-check" in OS.get_cmdline_user_args()
 	_zip = "--zip-check" in OS.get_cmdline_user_args()
 	_bars = "--bar-check" in OS.get_cmdline_user_args()
+	_swing = "--swing-check" in OS.get_cmdline_user_args()
 	_cover = "--cover-check" in OS.get_cmdline_user_args()
 	if "--motion-check" in OS.get_cmdline_user_args():
 		_motion_check()
@@ -70,6 +78,11 @@ func _ready() -> void:
 		_zip_line.end = Vector3(12.0, -0.3, 0.0)
 		add_child(_zip_line)
 		_zip_line.position = Vector3(-30.0, 2.8, 0.0)
+	if _swing:
+		var rope := ClimbRopeSwing.new()
+		rope.length = 3.2
+		add_child(rope)
+		rope.position = Vector3(-30.0, 5.4, 0.0)
 	if _bars:
 		var bars := ClimbMonkeyBars.new()
 		bars.end = Vector3(6.0, 0.0, 0.0)
@@ -107,7 +120,7 @@ func _ready() -> void:
 	add_child(player)
 	INSTALL_V2.install(player.body, player.skeleton)
 	climb = INSTALL_CLIMB.install(player)
-	if _slide or _land or _pole or _zip or _cover or _bars:
+	if _slide or _land or _pole or _zip or _cover or _bars or _swing:
 		if _land:
 			_begin_land()
 	else:
@@ -284,6 +297,56 @@ func _zip_step_lab() -> void:
 		_zip_end()
 
 
+## Rope swing: jump up to the rope's free end, pump forward (the swing grows), let go at the top of a forward swing: it flies on beyond the rope's reach. `-- --swing-check` prints SWING_CHECK.
+func _swing_step_lab() -> void:
+	_swing_frame += 1
+	if _swing_frame == 1:
+		player.global_position = Vector3(-30.0, 0.9, 0.0) # (under the rope's free end: its tip is 2.2 m up, the hands 2 m over the feet)
+		player.velocity = Vector3.ZERO
+		player.rotation.y = -PI * 0.5
+	elif _swing_frame == 20:
+		Input.action_press(&"jump")
+	elif _swing_frame == 22:
+		Input.action_release(&"jump")
+	if _swing_frame == 40:
+		if climb.state != PlayerClimb.State.SWING:
+			_failures.append("did not take hold of the rope (state %d)" % climb.state)
+			_swing_end()
+			return
+		player.movement_input_override = Vector2(0.0, -1.0)
+	if climb.state == PlayerClimb.State.SWING:
+		_swing_peak = maxf(_swing_peak, climb.swing_peak)
+		if _swing_frame > 300 and not _swing_released and _swing_theta_last < 0.0 and climb.swing_theta >= 0.0:
+			Input.action_press(&"jump") # (the bottom of a forward swing: the fastest point)
+			_swing_released = true
+			_swing_release_frame = _swing_frame
+		_swing_theta_last = climb.swing_theta
+	if _swing_release_frame > 0 and _swing_frame == _swing_release_frame + 2:
+		Input.action_release(&"jump")
+	if _swing_release_frame > 0 and _swing_frame == _swing_release_frame + 3:
+		if climb.state != PlayerClimb.State.FREE:
+			_failures.append("did not let go (state %d)" % climb.state)
+		if Vector2(player.velocity.x, player.velocity.z).length() < 1.5:
+			_failures.append("let go with no speed (%.2f m/s)" % Vector2(player.velocity.x, player.velocity.z).length())
+		if _swing_peak < 0.6:
+			_failures.append("the swing only reached %.2f rad (pumping should grow it past 0.6)" % _swing_peak)
+		player.movement_input_override = null
+	if _swing_frame == 700:
+		if not _swing_released:
+			_failures.append("never reached the bottom of a forward swing to let go")
+		_swing_land_x = player.global_position.x
+		if absf(_swing_land_x - -30.0) < 2.0:
+			_failures.append("landed %.1f m from the rope (the swing carried it nowhere)" % absf(_swing_land_x - -30.0))
+		_swing_end()
+
+
+func _swing_end() -> void:
+	set_physics_process(false)
+	player.movement_input_override = null
+	print("SWING_CHECK %s peak=%.2f land_x=%.1f swings=%d %s" % ["PASS" if _failures.is_empty() else "FAIL", _swing_peak, _swing_land_x, climb.swings_made, "; ".join(_failures)])
+	get_tree().quit(0 if _failures.is_empty() else 1)
+
+
 ## Monkey bars: jump up under the bar, hold forward (it moves 1.3 m/s along the bars, hanging below them), then crouch to drop. `-- --bar-check` prints BAR_CHECK.
 func _bar_step_lab() -> void:
 	_bar_frame += 1
@@ -446,6 +509,9 @@ func _physics_process(_delta: float) -> void:
 	if _bars:
 		_bar_step_lab()
 		return
+	if _swing:
+		_swing_step_lab()
+		return
 	if _pole:
 		_pole_step_lab()
 		return
@@ -483,7 +549,7 @@ func _end_case() -> void:
 func _process(_delta: float) -> void:
 	if _camera != null and player != null:
 		var focus := player.global_position + Vector3(0.0, 0.9, 0.0)
-		_camera.look_at_from_position(focus + Vector3(0.0, 0.6, 3.6) if (_pole or _zip or _cover or _bars) else focus + Vector3(3.6, 0.5, 0.0), focus)
+		_camera.look_at_from_position(focus + Vector3(0.0, 0.6, 3.6) if (_pole or _zip or _cover or _bars or _swing) else focus + Vector3(3.6, 0.5, 0.0), focus)
 
 
 func _finish() -> void:

@@ -8,7 +8,7 @@ extends RefCounted
 ## With the Mixamo hang clips (ClimbClips) the body plays them and the hand IK only fine-tunes the
 ## hands onto the ledge; without them the legs play the fall clip and the arms are IK alone.
 
-enum State { FREE, HANG, MANTLE, WALL, HOP, VAULT, WALLRUN, SLIDE, POLE, ZIP, COVER, BAR }
+enum State { FREE, HANG, MANTLE, WALL, HOP, VAULT, WALLRUN, SLIDE, POLE, ZIP, COVER, BAR, SWING }
 
 const GRAB_SPEED_Y := 3.5 # m/s: faster upward than this the jump is still launching
 const PREDICT_STEP := 0.05 ## s between two looks along the predicted flight
@@ -31,6 +31,7 @@ const ZIP_HANDS_HEIGHT := 2.0 ## m from the feet to the line
 const ZIP_GRAB_RADIUS := 0.9 ## m the hands may be from the line to catch it
 const ZIP_ACCEL := 5.0 ## m/s^2 (more downhill)
 const ZIP_MAX_SPEED := 8.0
+const SWING_GRAB_RADIUS := 1.0 ## m the hands may be from a rope's free end to take it
 const BAR_SPEED := 1.3 ## m/s hand over hand along monkey bars
 const POLE_ROPE_RADIUS := 0.05 ## m: a thinner one is a rope (its own clip)
 const POLE_UP_SPEED := 1.5 ## m/s up a pole
@@ -243,7 +244,7 @@ func update(delta: float) -> bool:
 				anticipating = false
 				return true
 			_anticipate(delta)
-			if _try_cover() or _try_zipline() or _try_bar() or _try_pole() or _try_slide() or _try_wall_run(delta) or _try_vault() or _try_drop_to_hang() or _try_stand_grab() or _try_grab():
+			if _try_cover() or _try_zipline() or _try_bar() or _try_swing() or _try_pole() or _try_slide() or _try_wall_run(delta) or _try_vault() or _try_drop_to_hang() or _try_stand_grab() or _try_grab():
 				weight_at_catch = hands.weight if hands != null else 0.0
 				anticipating = false
 				return true
@@ -271,6 +272,8 @@ func update(delta: float) -> bool:
 			_cover_step(delta)
 		State.BAR:
 			_bar_step(delta)
+		State.SWING:
+			_swing_step(delta)
 	if state != State.FREE: # (a handler may have let go in this very frame: its fade-out is next frame's)
 		_fade_in_step(delta)
 	return true
@@ -860,6 +863,63 @@ func _end_zip(velocity: Vector3) -> void:
 		_player.body._airborne = false
 
 
+## Rope swings (Uncharted): the action key with the hands near the free end of a `ClimbRopeSwing` rope takes hold of it; the body swings on it as a pendulum (`ClimbStatesNative.swing_*`, it keeps the speed it came with),
+## forward / back pump it, the action key lets go with the swing's speed (up and out), crouch drops. The pose is the generated rope swing clip (`HY_RopeSwing_s2`, the hang without it).
+var swing_enabled := true
+var swings_made := 0
+var swing_peak := 0.0 ## the biggest angle the swing has reached (rad, for the lab)
+var swing_theta := 0.0 ## the angle now (rad, + along the swing's axis)
+var _swing_rope: ClimbRopeSwing = null
+var _swing_axis := Vector3.RIGHT
+
+
+func _try_swing() -> bool:
+	if _states == null or not swing_enabled or _cooldown > 0.0 or _player.body == null or not Input.is_action_just_pressed(&"jump"):
+		return false
+	var hands_at := _player.global_position + Vector3.UP * ZIP_HANDS_HEIGHT
+	var best: ClimbRopeSwing = null
+	var best_d := SWING_GRAB_RADIUS
+	for node: Node in _player.get_tree().get_nodes_in_group(&"rope_swing"):
+		var rope := node as ClimbRopeSwing
+		if rope != null and rope.rest_tip().distance_to(hands_at) < best_d:
+			best_d = rope.rest_tip().distance_to(hands_at)
+			best = rope
+	if best == null:
+		return false
+	var flat_velocity := Vector3(_player.velocity.x, 0.0, _player.velocity.z)
+	_swing_axis = flat_velocity.normalized() if flat_velocity.length() > 0.5 else -_player.global_basis.z
+	_states.call(&"swing_begin", best.global_position, best.length, hands_at, _player.velocity, _swing_axis, _player.get_gravity().length(), ZIP_HANDS_HEIGHT)
+	_swing_rope = best
+	state = State.SWING
+	swings_made += 1
+	swing_peak = 0.0
+	_bar_clip = &""
+	_player.velocity = Vector3.ZERO
+	return true
+
+
+func _swing_step(delta: float) -> void:
+	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+	if _player.movement_input_override is Vector2:
+		input = _player.movement_input_override
+	var r: Dictionary = _states.call(&"swing_step", delta, -input.y, Input.is_action_just_pressed(&"jump"), Input.is_action_just_pressed(&"crouch"))
+	_player.global_position = r["position"]
+	face(r["facing"], delta)
+	swing_theta = float(r["theta"])
+	swing_peak = maxf(swing_peak, absf(swing_theta))
+	if is_instance_valid(_swing_rope):
+		_swing_rope.swing_to(_swing_axis, float(r["theta"]))
+	if _generated_ok:
+		var clip := &"gvhmr_HY_RopeSwing_s2" if _player.body.anim_player.has_animation("moves/gvhmr_HY_RopeSwing_s2") else &"gvhmr_HY_ZipHang_s3"
+		if clip != _bar_clip and _player.body.anim_player.has_animation("moves/" + clip):
+			_bar_clip = clip
+			_player.body.anim_player.play("moves/" + clip, 0.2, 1.0)
+	if bool(r["done"]):
+		if is_instance_valid(_swing_rope):
+			_swing_rope.swing_to(_swing_axis, 0.0)
+		_end_bar(r["velocity"])
+
+
 ## Monkey bars (Uncharted): the action key with a `ClimbMonkeyBars` bar within reach over the head takes hold of it; forward / back move the body along it hand over hand (the generated cable hang clip), the action key lets go forward, crouch drops, the end of the bars steps off. The state is `ClimbStatesNative.bar_*`.
 var bars_enabled := true
 var bars_grabbed := 0
@@ -1128,7 +1188,7 @@ func _end_wall_run(velocity: Vector3) -> void:
 
 
 ## The generated clips the climb plays (HY-Motion, task 109): the leaps. They are loaded into the player's animation library at setup, only these (the whole pack is off by default).
-const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_HangIdleA_s0", "HY_SlideLow_s2", "HY_RopeC_s0", "HY_SlipOneHand_s0", "HY_HangSwing_s0", "HY_HangTired_s0", "HY_ZipHang_s3"]
+const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_HangIdleA_s0", "HY_SlideLow_s2", "HY_RopeC_s0", "HY_SlipOneHand_s0", "HY_HangSwing_s0", "HY_HangTired_s0", "HY_ZipHang_s3", "HY_RopeSwing_s2"]
 var generated_clips_enabled := true
 var _generated_ok := false
 var _leap_clip := &""
