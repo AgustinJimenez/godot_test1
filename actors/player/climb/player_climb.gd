@@ -8,7 +8,7 @@ extends RefCounted
 ## With the Mixamo hang clips (ClimbClips) the body plays them and the hand IK only fine-tunes the
 ## hands onto the ledge; without them the legs play the fall clip and the arms are IK alone.
 
-enum State { FREE, HANG, MANTLE, WALL, HOP, VAULT, WALLRUN }
+enum State { FREE, HANG, MANTLE, WALL, HOP, VAULT, WALLRUN, SLIDE }
 
 const GRAB_SPEED_Y := 3.5 # m/s: faster upward than this the jump is still launching
 const HANG_FOOT_OUT := 0.12 # m the ankle is out from the wall face (the foot's thickness)
@@ -46,6 +46,8 @@ const LOOK_DELAY := Vector2(0.04, 0.28) ## s: the reaction time before the head 
 const LOOK_STRENGTH := Vector2(0.75, 1.2) ## how far it goes (drawn each time)
 const LOOK_RISE := 5.0
 const LOOK_BACK := 3.0
+const SLIDE_MIN_SPEED := 4.3 ## m/s to start a slide
+const SLIDE_TIME := 0.9 ## s
 const WALLRUN_MIN_SPEED := 4.2 ## m/s along the wall to start
 const WALLRUN_TIME := 1.3 ## s at most
 const WALLRUN_RISE := 2.2 ## m/s up it starts with at least
@@ -291,7 +293,7 @@ func update(delta: float) -> bool:
 				anticipating = false
 				return true
 			_anticipate(delta)
-			if _try_wall_run(delta) or _try_vault() or _try_drop_to_hang() or _try_stand_grab() or _try_grab():
+			if _try_slide() or _try_wall_run(delta) or _try_vault() or _try_drop_to_hang() or _try_stand_grab() or _try_grab():
 				weight_at_catch = hands.weight if hands != null else 0.0
 				anticipating = false
 				return true
@@ -309,6 +311,8 @@ func update(delta: float) -> bool:
 			_vault_step(delta)
 		State.WALLRUN:
 			_wall_run_step(delta)
+		State.SLIDE:
+			_slide_step(delta)
 	if state != State.FREE: # (a handler may have let go in this very frame: its fade-out is next frame's)
 		_fade_in_step(delta)
 	return true
@@ -972,6 +976,60 @@ func _end_vault(forward: Vector3) -> void:
 		_player.body._airborne = false
 
 
+## Sliding (Assassin's Creed / Uncharted): crouch while running (sprint held, >= 4.3 m/s) slides along the ground feet first, low (the crouch capsule), slowing to a stop over 0.9 s; the action key jumps out of it.
+## The player's own physics carry the body (move_and_slide), so it goes under what the low capsule fits under and stops at what is in the way.
+var slide_enabled := true
+var slides_made := 0
+var _slide_dir := Vector3.ZERO
+var _slide_speed := 0.0
+var _slide_t := 0.0
+
+
+func _try_slide() -> bool:
+	if not slide_enabled or _cooldown > 0.0 or not _player.is_on_floor() or _player.body == null:
+		return false
+	if not (Input.is_action_just_pressed(&"crouch") and Input.is_action_pressed(&"sprint")):
+		return false
+	var flat := Vector3(_player.velocity.x, 0.0, _player.velocity.z)
+	if flat.length() < SLIDE_MIN_SPEED:
+		return false
+	_slide_dir = flat.normalized()
+	_slide_speed = flat.length()
+	_slide_t = 0.0
+	_player._crouched = true
+	var clip := &"gvhmr_HY_SlideFeet_s0"
+	if _generated_ok and _player.body.anim_player.has_animation("moves/" + clip):
+		_player.body.anim_player.play("moves/" + clip, 0.1, 1.4)
+	state = State.SLIDE
+	slides_made += 1
+	return true
+
+
+func _slide_step(delta: float) -> void:
+	_slide_t += delta
+	var k := clampf(_slide_t / SLIDE_TIME, 0.0, 1.0)
+	var speed := _slide_speed * pow(1.0 - k, 1.4)
+	_player.velocity.x = _slide_dir.x * speed
+	_player.velocity.z = _slide_dir.z * speed
+	if not _player.is_on_floor():
+		_player.velocity += _player.get_gravity() * delta
+	_player.move_and_slide()
+	_player._update_capsule(delta)
+	face(_slide_dir, delta)
+	var jump := Input.is_action_just_pressed(&"jump")
+	var flat := Vector3(_player.velocity.x, 0.0, _player.velocity.z).length()
+	if k >= 1.0 or flat < 0.6 or jump or not _player.is_on_floor() and _slide_t > 0.2:
+		state = State.FREE
+		_cooldown = 0.15
+		_player._crouched = false
+		if jump:
+			_player.velocity.y = _player.jump_velocity
+		if clips_ok:
+			_clip = &""
+			_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 300
+			_player.body._airborne = false
+
+
 ## Wall running (Prince of Persia / Assassin's Creed): in the air, sprint held, moving fast along a wall that is beside the body (a tall near-vertical wall within 0.75 m at the knee, chest and head),
 ## the body runs along it for up to 1.3 s, rising a little then sinking slowly, then comes off it (or kicks off with the action key, away from the wall and up). `ClimbProbe.find_run_wall` (native).
 var wall_run_enabled := true
@@ -1050,7 +1108,7 @@ func _end_wall_run(kick: bool) -> void:
 
 
 ## The generated clips the climb plays (HY-Motion, task 109): the leaps. They are loaded into the player's animation library at setup, only these (the whole pack is off by default).
-const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0"]
+const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0"]
 var generated_clips_enabled := true
 var _generated_ok := false
 var _leap_clip := &""

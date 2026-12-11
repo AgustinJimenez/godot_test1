@@ -1269,7 +1269,7 @@
   "category": "Roll",
   "rating": "usable",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person runs and slides on the ground feet first."
@@ -1279,7 +1279,7 @@
   "category": "Roll",
   "rating": "unrated",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person runs and slides on the ground feet first."

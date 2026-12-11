@@ -11,6 +11,10 @@ const RUN_FRAMES := 260
 
 var player: Player
 var climb: PlayerClimb
+var _slide := false
+var _slide_start := Vector3.ZERO
+var _slide_frame := 0
+var _slide_min_capsule := 9.0
 var _land := false ## the landing-roll check: drops from a height, a hard one rolls
 var _land_case := 0
 var _land_before := 0
@@ -27,6 +31,7 @@ var _failures: Array[String] = []
 func _ready() -> void:
 	_check = "--vault-check" in OS.get_cmdline_user_args()
 	_land = "--land-check" in OS.get_cmdline_user_args()
+	_slide = "--slide-check" in OS.get_cmdline_user_args()
 	_video = "--video" in OS.get_cmdline_user_args()
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
@@ -39,8 +44,9 @@ func _ready() -> void:
 	add_child(player)
 	INSTALL_V2.install(player.body, player.skeleton)
 	climb = INSTALL_CLIMB.install(player)
-	if _land:
-		_begin_land()
+	if _slide or _land:
+		if _land:
+			_begin_land()
 	else:
 		_begin_case()
 	if _video:
@@ -105,7 +111,39 @@ func _land_step() -> void:
 			_begin_land()
 
 
+func _slide_step_lab() -> void:
+	_slide_frame += 1
+	player.movement_input_override = Vector2(0.0, -1.0)
+	Input.action_press(&"sprint")
+	if _slide_frame == 1:
+		player.global_position = Vector3(-10.0, 0.05, 10.0)
+		player.velocity = Vector3.ZERO
+	if _slide_frame == 50:
+		_slide_start = player.global_position
+		Input.action_press(&"crouch")
+	elif _slide_frame == 52:
+		Input.action_release(&"crouch")
+	if climb.state == PlayerClimb.State.SLIDE:
+		_slide_min_capsule = minf(_slide_min_capsule, player.capsule.height)
+	if _slide_frame == 200:
+		var along := _slide_start.z - player.global_position.z
+		if climb.slides_made != 1:
+			_failures.append("%d slides (wanted 1)" % climb.slides_made)
+		if along < 3.0:
+			_failures.append("the run and slide covered only %.1f m after the key (wanted 3+)" % along)
+		if _slide_min_capsule > 1.4:
+			_failures.append("the capsule stayed %.2f m high in the slide" % _slide_min_capsule)
+		if climb.state != PlayerClimb.State.FREE or player.capsule.height < 1.5:
+			_failures.append("did not stand up after the slide (state %d, capsule %.2f)" % [climb.state, player.capsule.height])
+		set_physics_process(false)
+		print("SLIDE_CHECK %s slides=%d along=%.1f capsule_min=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", climb.slides_made, along, _slide_min_capsule, "; ".join(_failures)])
+		get_tree().quit(0 if _failures.is_empty() else 1)
+
+
 func _physics_process(_delta: float) -> void:
+	if _slide:
+		_slide_step_lab()
+		return
 	if _land:
 		_land_step()
 		return
