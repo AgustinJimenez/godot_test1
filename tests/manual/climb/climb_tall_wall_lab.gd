@@ -39,6 +39,10 @@ var _pace_down_start := 0
 var _pace_down_end := 0
 var _pace_down_y := 0.0
 var _pace_down_y_end := 0.0
+var _look_up_peak := 0.0 ## the head lifted for up (rad)
+var _look_right_peak := 0.0 ## the head turned to the right for up-right (rad)
+var _look_mult_a := 0.0
+var _look_mult_b := 0.0
 var _hint_stage := 0
 var _hint_frames := 0
 var _hint_peak := 0.0
@@ -219,6 +223,7 @@ func _physics_process(_delta: float) -> void:
 				var rest_target: Vector3 = climb._hold_targets.get(climb._hint_side, Vector3.ZERO)
 				if _hint_frames > 6:
 					_hint_peak = maxf(_hint_peak, climb._hint_amount)
+					_look_up_peak = maxf(_look_up_peak, climb.ledge_hands.head_pitch)
 					if climb.hands.targets.has(climb._hint_side):
 						_hint_rise = maxf(_hint_rise, (climb.hands.targets[climb._hint_side] as Vector3).y - ((climb._ledge["point"] as Vector3).y - 0.1))
 				if climb.state != PlayerClimb.State.HANG:
@@ -226,7 +231,23 @@ func _physics_process(_delta: float) -> void:
 					_finish()
 					return
 				if _hint_frames > 60:
+					_look_mult_a = climb._look_mult
 					_hint_stage = 1
+					_hint_frames = 0
+			elif _hint_stage == 1: # (the direction let go, then up-right held: the head faces right (a turn to the right is negative), with a different strength this time)
+				_set_move(Vector2.ZERO)
+				_hint_frames += 1
+				if _hint_frames > 40:
+					_hint_stage = 2
+					_hint_frames = 0
+			elif _hint_stage == 2:
+				_set_move(Vector2(1.0, -1.0))
+				_hint_frames += 1
+				if _hint_frames > 8:
+					_look_right_peak = maxf(_look_right_peak, -climb.ledge_hands.head_yaw)
+				if _hint_frames > 70:
+					_look_mult_b = climb._look_mult
+					_hint_stage = 3
 					_hint_frames = 0
 			else:
 				_set_move(Vector2.ZERO)
@@ -740,6 +761,8 @@ func _finish() -> void:
 		_failures.append("%d of %d hops went the wrong way for the keys held" % [_human_off_target, _human_hops])
 	if _hint_peak < 0.8 or _hint_rise < 0.2 or _hint_after > 0.1:
 		_failures.append("the direction hint: arm stretched %.2f (wanted 0.8+), hand %.2f m above its hold (wanted 0.2+), %.2f left after letting go (wanted under 0.1)" % [_hint_peak, _hint_rise, _hint_after])
+	if _look_up_peak < 0.15 or _look_right_peak < 0.15 or is_equal_approx(_look_mult_a, _look_mult_b):
+		_failures.append("the head did not face the direction held with its own strength each time: up %.2f rad (wanted 0.15+), right %.2f rad (wanted 0.15+), strengths %.2f / %.2f (must differ)" % [_look_up_peak, _look_right_peak, _look_mult_a, _look_mult_b])
 	if _hops_diag < 2:
 		_failures.append("only %d diagonal hops" % _hops_diag)
 	if _hand_error_worst > 0.1:
@@ -747,6 +770,6 @@ func _finish() -> void:
 	var up_pace := (_highest - _pace_up_y) / maxf(float(_pace_up_end - _pace_up_start) / 60.0, 0.01)
 	var down_pace := (_pace_down_y - _pace_down_y_end) / maxf(float(_pace_down_end - _pace_down_start) / 60.0, 0.01)
 	print("TALL_PACE up %.2f m/s (%.1f m in %.1f s), down %.2f m/s (%.1f m in %.1f s)" % [up_pace, _highest - _pace_up_y, float(_pace_up_end - _pace_up_start) / 60.0, down_pace, _pace_down_y - _pace_down_y_end, float(_pace_down_end - _pace_down_start) / 60.0])
-	print("TALL_CHECK %s human=%s/%d/miss%d/off%d real_input=%s detours=%d highest=%.2f hops up/down/side/diag=%d/%d/%d/%d snaps=turn%.0f/move%.0f/body%d hint=%.2f/%.2f/%.2f hand_error=%.3f tiles=%d hang_frames=%d %s" % [
-			"PASS" if _failures.is_empty() else "FAIL", str(_human), _human_hops, _human_misses, _human_off_target, str(_real_input), _detours, _highest, _hops_up, _hops_down, _hops_side, _hops_diag, worst_turn, worst_move, body_wide, _hint_peak, _hint_rise, _hint_after, _hand_error_worst, _tiles.size(), _hang_frames, "; ".join(_failures)])
+	print("TALL_CHECK %s human=%s/%d/miss%d/off%d real_input=%s detours=%d highest=%.2f hops up/down/side/diag=%d/%d/%d/%d snaps=turn%.0f/move%.0f/body%d hint=%.2f/%.2f/%.2f look=up%.2f/right%.2f hand_error=%.3f tiles=%d hang_frames=%d %s" % [
+			"PASS" if _failures.is_empty() else "FAIL", str(_human), _human_hops, _human_misses, _human_off_target, str(_real_input), _detours, _highest, _hops_up, _hops_down, _hops_side, _hops_diag, worst_turn, worst_move, body_wide, _hint_peak, _hint_rise, _hint_after, _look_up_peak, _look_right_peak, _hand_error_worst, _tiles.size(), _hang_frames, "; ".join(_failures)])
 	get_tree().quit()

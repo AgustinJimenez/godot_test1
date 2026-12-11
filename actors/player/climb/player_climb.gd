@@ -29,6 +29,13 @@ const SETTLE_RISE := 0.06 ## m the body hangs higher at the start of the settlin
 const SETTLE_PULLS := 3.0 ## small pulls (how many times it hauls itself a little higher) in the settling
 const SETTLE_TWIST := 0.10 ## rad the torso shifts its weight to either side while it settles
 const SETTLE_LOOK := 0.5 ## rad the head turns to check each hand (third person)
+const LOOK_YAW := 0.6 ## rad the head turns to a side held
+const LOOK_UP := 0.32 ## rad it lifts for up
+const LOOK_DOWN := 0.22 ## rad it drops for down
+const LOOK_DELAY := Vector2(0.04, 0.28) ## s: the reaction time before the head follows a direction (drawn each time)
+const LOOK_STRENGTH := Vector2(0.75, 1.2) ## how far it goes (drawn each time)
+const LOOK_RISE := 5.0
+const LOOK_BACK := 3.0
 const HINT_REACH := 0.42 ## of the way from the held edge to the next the nearer hand stretches
 const HINT_RISE_RATE := 4.0 ## 1/s the arm stretches
 const HINT_BACK_RATE := 5.0 ## and comes back
@@ -174,6 +181,12 @@ var _hint_side := &"right" # the arm that stretches: the nearer one
 var _hint_dv := 0.0 # and how far up (m)
 var _hint_du := 0.0 # how far along the wall the edge is (m, to the right)
 var _hint_timer := 0.0
+## The head faces the direction held (up, down, diagonal; third person): after a reaction time drawn each time the direction is taken up, by a strength drawn too, with a slow wander on top.
+var _look_dir := Vector2.ZERO # x to the right, y up
+var _look_amount := 0.0 # 0..1
+var _look_mult := 1.0
+var _look_delay := 0.0
+var _look_held := 0.0 # s the direction has been held
 var _hop_hint_k := 0.0
 var _hop_hint_side := &"right"
 var _hop_from: Dictionary = {}
@@ -583,10 +596,11 @@ func _hang_motion(delta: float, want: float, right: Vector3, active: bool) -> vo
 		target["bob"] = float(target["bob"]) + calm * 0.007 * sin(_time * 1.15 + _motion_phases[3])
 		target["lateral"] = calm * 0.012 * sin(_time * 0.53 + _motion_phases[4])
 		target["roll"] = float(target["roll"]) + calm * 0.02 * (0.5 + 0.5 * sin(_time * 0.71 + _motion_phases[5]))
-		if _hint_amount > 0.01: # (the head looks where the arm reaches: toward the edge, up or down a little)
-			var look := smoothstep(0.0, 1.0, _hint_amount)
-			target["head"] = float(target["head"]) - signf(_hint_du) * minf(absf(_hint_du) * 0.5, 0.5) * look
-			target["nod"] = float(target["nod"]) + (0.25 if _hint_dv > 0.0 else -0.15) * look
+		if _look_amount > 0.01: # (the head faces the direction held: to that side, up or down; stronger when there is an edge there, with its own wander)
+			var look := smoothstep(0.0, 1.0, _look_amount) * _look_mult * (1.15 if _hint_amount > 0.3 else 1.0)
+			var wander := sin(_time * 1.3 + _motion_phases[3]) * 0.07 + sin(_time * 0.7 + _motion_phases[5]) * 0.05
+			target["head"] = float(target["head"]) - (_look_dir.x * LOOK_YAW + wander) * look
+			target["nod"] = float(target["nod"]) + (LOOK_UP * maxf(_look_dir.y, 0.0) - LOOK_DOWN * maxf(-_look_dir.y, 0.0) + wander * 0.5) * look
 		var a := _adapt_progress()
 		if a < 1.0: # (settling into the hang: the weight shifts from side to side, the chest eases, and the head checks the holds, left then right (or the other way), after a look up at the ledge)
 			var fade := 1.0 - a
@@ -616,6 +630,17 @@ func _hang_motion(delta: float, want: float, right: Vector3, active: bool) -> vo
 ## The action key with a direction: the next edge that way, and the hop to it. False when there is none.
 ## The look for an edge in the direction held (up, down, diagonal: not along the wall, that is the shimmy), a few times a second; the arm nearer it stretches while there is one.
 func _update_hint(input: Vector2, ready: bool, delta: float) -> void:
+	var holding := ready and absf(input.y) >= 0.35
+	if holding:
+		if _look_held <= 0.0: # (a direction taken up: this time's reaction time and strength)
+			_look_delay = shuffle.rng.randf_range(LOOK_DELAY.x, LOOK_DELAY.y)
+			_look_mult = shuffle.rng.randf_range(LOOK_STRENGTH.x, LOOK_STRENGTH.y)
+		_look_held += delta
+		_look_dir = Vector2(input.x, -input.y).normalized()
+	else:
+		_look_held = 0.0
+	var looking := holding and _look_held > _look_delay
+	_look_amount = move_toward(_look_amount, 1.0 if looking else 0.0, (LOOK_RISE if looking else LOOK_BACK) * delta)
 	var wants := hint_enabled and free_climb_enabled and ready and absf(input.y) >= 0.35 and not Input.is_action_pressed(&"jump")
 	_hint_timer -= delta
 	if wants and _hint_timer <= 0.0:
