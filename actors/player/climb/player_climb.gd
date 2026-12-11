@@ -1101,10 +1101,40 @@ func _try_pole() -> bool:
 		_pole_clip = &"gvhmr_HY_PoleUp_s0" # (no rope clip loaded: the pole one)
 	if not (_generated_ok and _player.body.anim_player.has_animation("moves/" + _pole_clip)):
 		_pole_clip = &""
+	_begin_overhead()
 	state = State.POLE
 	poles_made += 1
 	_player.velocity = Vector3.ZERO
 	return true
+
+
+## Fits the body sideways to the pole: its posed shoulders at arm's reach (0.85 of it) from the pole's surface (the rope clip leans the body away from a thin rope; the height is the climb's own).
+func _fit_pole(axis: Vector3, radius: float) -> void:
+	if hands != null and _overhead_known and hands.shoulders.has(&"left") and hands.shoulders.has(&"right"):
+		var middle := ((hands.shoulders[&"left"] as Vector3) + (hands.shoulders[&"right"] as Vector3)) * 0.5
+		_overhead_offset = _overhead_offset.lerp(middle - _overhead_last, 0.3)
+		var want := Vector3(axis.x, 0.0, axis.z) + _pole_out * (radius + 0.85 * hands.arm_reach())
+		var body := want - Vector3(_overhead_offset.x, 0.0, _overhead_offset.z)
+		_player.global_position = Vector3(body.x, _player.global_position.y, body.z)
+	_overhead_last = _player.global_position
+	_overhead_known = true
+
+
+## The hands on the pole: one a little above the other, each wrist on its side of the pole's surface facing the body (the fingers wrap round it); the hand IK holds them there while the body climbs.
+func _grip_pole(axis: Vector3, radius: float) -> void:
+	if hands == null:
+		return
+	var base := Vector3(axis.x, _player.global_position.y, axis.z)
+	var side := _pole_out.cross(Vector3.UP).normalized()
+	var reach := radius + 0.06
+	hands.targets = {&"left": base + Vector3.UP * 1.55 + _pole_out * reach - side * 0.08, &"right": base + Vector3.UP * 1.3 + _pole_out * reach + side * 0.08}
+	hands.weight = 1.0
+	hands.foot_weight = 0.0
+	hands.foot_targets.clear()
+	hands.hinge = false
+	hands.lean = 0.0
+	hands.turn_step = 0.5
+	hands.elbow_step = 0.05
 
 
 func _pole_step(delta: float) -> void:
@@ -1131,6 +1161,8 @@ func _pole_step(delta: float) -> void:
 	var vertical: float = r["vertical"]
 	_player.global_position = r["position"]
 	face(r["facing"], delta)
+	_fit_pole(axis, radius)
+	_grip_pole(axis, radius)
 	if _pole_clip != &"":
 		var ap := _player.body.anim_player
 		if ap.current_animation != "moves/" + _pole_clip:
@@ -1146,6 +1178,7 @@ func _pole_step(delta: float) -> void:
 
 func _end_pole(velocity: Vector3) -> void:
 	state = State.FREE
+	_fade_out = hands != null and _ik_blend > 0.0 # (the hands let go of the pole over the IK fade)
 	_cooldown = 0.4
 	_pole = {}
 	_player.velocity = velocity

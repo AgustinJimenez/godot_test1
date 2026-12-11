@@ -45,6 +45,7 @@ var _pole_frame := 0
 var _pole_y0 := 0.0
 var _pole_top_y := 0.0
 var _pole_low_y := 0.0
+var _pole_hand_gap := 0.0
 var _slide := false
 var _slide_start := Vector3.ZERO
 var _slide_frame := 0
@@ -254,6 +255,11 @@ func _pole_step_lab() -> void:
 			_pole_end()
 			return
 		_pole_y0 = player.global_position.y
+	if _pole_frame > 70 and climb.state == PlayerClimb.State.POLE and climb.hands != null and climb.hands.debug_wrist.has(&"left") and not climb._pole.is_empty(): # (the wrists near the pole's surface)
+		var pole_axis: Vector3 = climb._pole["axis"]
+		for side: StringName in [&"left", &"right"]:
+			var wrist: Vector3 = climb.hands.debug_wrist[side]
+			_pole_hand_gap = maxf(_pole_hand_gap, Vector2(wrist.x - pole_axis.x, wrist.z - pole_axis.z).length() - float(climb._pole["radius"]))
 	if _pole_frame > 40 and _pole_frame <= 190:
 		player.movement_input_override = Vector2(0.0, -1.0) # (up)
 	elif _pole_frame > 190 and _pole_frame <= 260:
@@ -276,6 +282,8 @@ func _pole_step_lab() -> void:
 			_failures.append("did not come down (top %.2f, then %.2f)" % [_pole_top_y, _pole_low_y])
 		if climb.state != PlayerClimb.State.FREE:
 			_failures.append("did not let go of the pole (state %d)" % climb.state)
+		if _pole_hand_gap > 0.3:
+			_failures.append("a wrist was %.2f m off the pole's surface (the hands are floating)" % _pole_hand_gap)
 		_pole_end()
 
 
@@ -283,7 +291,7 @@ func _pole_end() -> void:
 	set_physics_process(false)
 	if _rope and climb._pole_clip == &"":
 		_failures.append("the rope played no clip")
-	print("POLE_CHECK %s rise=%.2f top=%.2f then=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", _pole_top_y - _pole_y0, _pole_top_y, _pole_low_y, "; ".join(_failures)])
+	print("POLE_CHECK %s rise=%.2f top=%.2f then=%.2f hand_gap=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", _pole_top_y - _pole_y0, _pole_top_y, _pole_low_y, _pole_hand_gap, "; ".join(_failures)])
 	get_tree().quit(0 if _failures.is_empty() else 1)
 
 
