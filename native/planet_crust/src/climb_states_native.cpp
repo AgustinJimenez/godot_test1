@@ -17,6 +17,8 @@ void ClimbStatesNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("pole_begin", "axis_point", "radius", "top", "bottom", "start_angle", "start_y", "up_speed", "down_speed", "turn_speed", "body_offset", "body_top_gap", "jump_out", "jump_up"), &ClimbStatesNative::pole_begin);
 	ClassDB::bind_method(D_METHOD("pole_set_ends", "top", "bottom"), &ClimbStatesNative::pole_set_ends);
 	ClassDB::bind_method(D_METHOD("pole_step", "delta", "input", "jump", "crouch"), &ClimbStatesNative::pole_step);
+	ClassDB::bind_method(D_METHOD("bar_begin", "line_from", "line_to", "start_t", "speed", "hands_height", "player_facing"), &ClimbStatesNative::bar_begin);
+	ClassDB::bind_method(D_METHOD("bar_step", "delta", "along", "jump", "crouch"), &ClimbStatesNative::bar_step);
 	ClassDB::bind_method(D_METHOD("slide_begin", "dir", "speed", "time"), &ClimbStatesNative::slide_begin);
 	ClassDB::bind_method(D_METHOD("slide_step", "delta"), &ClimbStatesNative::slide_step);
 	ClassDB::bind_method(D_METHOD("slide_done", "flat_speed_after_move", "on_floor", "jump"), &ClimbStatesNative::slide_done);
@@ -81,6 +83,48 @@ Dictionary ClimbStatesNative::zip_step(double p_delta, bool p_jump) {
 	} else if (z_t >= length - 0.05) {
 		done = true;
 		velocity = dir * (real_t)(z_speed * 0.7);
+	}
+	r["done"] = done;
+	r["velocity"] = velocity;
+	return r;
+}
+
+// ---- monkey bars
+
+void ClimbStatesNative::bar_begin(const Vector3 &p_line_from, const Vector3 &p_line_to, double p_start_t, double p_speed, double p_hands_height, const Vector3 &p_player_facing) {
+	b_from = p_line_from;
+	b_to = p_line_to;
+	b_t = p_start_t;
+	b_speed = p_speed;
+	b_hands = p_hands_height;
+	Vector3 dir = (p_line_to - p_line_from).normalized();
+	b_sign = dir.dot(p_player_facing) >= 0.0 ? 1.0 : -1.0; // (the body faces the way along the bars it was facing when it took hold)
+	b_moved = 0.0;
+}
+
+Dictionary ClimbStatesNative::bar_step(double p_delta, double p_along, bool p_jump, bool p_crouch) {
+	Vector3 line = b_to - b_from;
+	double length = line.length();
+	Vector3 dir = line / (real_t)length;
+	double move = std::min(std::max(p_along, -1.0), 1.0) * b_sign * b_speed * p_delta;
+	b_t = std::min(std::max(b_t + move, 0.0), length);
+	b_moved = std::fabs(p_along) > 0.1 ? 1.0 : 0.0;
+	Dictionary r;
+	r["position"] = b_from + dir * (real_t)b_t - Vector3(0, 1, 0) * (real_t)b_hands;
+	Vector3 along_dir = dir * (real_t)b_sign;
+	Vector3 flat(along_dir.x, 0.0, along_dir.z);
+	r["facing"] = flat.length() > 0.001 ? flat.normalized() : Vector3(0, 0, -1);
+	r["moving"] = b_moved > 0.5;
+	bool done = false;
+	Vector3 velocity;
+	if (p_jump) { // (let go forward, up and out)
+		done = true;
+		velocity = along_dir * (real_t)3.0 + Vector3(0, 1, 0) * (real_t)3.5;
+	} else if (p_crouch) {
+		done = true; // (a drop)
+	} else if (p_along > 0.3 && ((b_sign > 0.0 && b_t >= length - 0.02) || (b_sign < 0.0 && b_t <= 0.02))) {
+		done = true; // (the keys ask for more bar than there is: it steps off the end)
+		velocity = along_dir * (real_t)1.5;
 	}
 	r["done"] = done;
 	r["velocity"] = velocity;

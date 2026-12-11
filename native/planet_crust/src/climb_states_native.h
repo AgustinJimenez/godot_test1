@@ -23,6 +23,9 @@ class ClimbStatesNative : public RefCounted {
 	Vector3 p_axis;
 	double p_radius = 0.05, p_top = 0.0, p_bottom = 0.0, p_angle = 0.0, p_y = 0.0, p_moving = 0.0;
 	double p_up = 1.5, p_down = 2.4, p_turn = 1.0, p_offset = 0.3, p_body_top = 1.8, p_jump_out = 3.0, p_jump_up = 4.0;
+	// monkey bars
+	Vector3 b_from, b_to;
+	double b_t = 0.0, b_speed = 1.3, b_hands = 2.0, b_sign = 1.0, b_moved = 0.0;
 	// slide
 	Vector3 s_dir;
 	double s_speed = 0.0, s_t = 0.0, s_time = 0.9;
@@ -48,6 +51,9 @@ public:
 	void pole_set_ends(double p_pole_top, double p_pole_bottom);
 	Dictionary pole_step(double p_delta, const Vector2 &p_input, bool p_jump, bool p_crouch);
 
+	void bar_begin(const Vector3 &p_line_from, const Vector3 &p_line_to, double p_start_t, double p_speed, double p_hands_height, const Vector3 &p_player_facing);
+	// {position, facing, moving, done, velocity}: `p_along` -1..1 the way along the body's facing the keys ask (forward is up the facing direction)
+	Dictionary bar_step(double p_delta, double p_along, bool p_jump, bool p_crouch);
 	void slide_begin(const Vector3 &p_dir, double p_speed, double p_time);
 	Dictionary slide_step(double p_delta); // {velocity (horizontal), t} for this frame; the script moves the body, then asks slide_done
 	bool slide_done(double p_flat_speed_after_move, bool p_on_floor, bool p_jump) const;

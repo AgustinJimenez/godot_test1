@@ -5,10 +5,11 @@ extends Node3D
 
 @export var end := Vector3(12.0, -2.0, 0.0)
 @export var thickness := 0.02
+var group := &"zipline" ## the group the climb finds the line in (`ClimbMonkeyBars` has its own)
 
 
 func _ready() -> void:
-	add_to_group(&"zipline")
+	add_to_group(group)
 	var length := end.length()
 	var mesh := MeshInstance3D.new()
 	var cylinder := CylinderMesh.new()

@@ -16,6 +16,11 @@ var _cover := false
 var _cover_frame := 0
 var _cover_x0 := 0.0
 var _zip := false
+var _bars := false
+var _bar_frame := 0
+var _bar_x0 := 0.0
+var _bar_x1 := 0.0
+var _bar_state_frames := 0
 var _zip_frame := 0
 var _zip_start := Vector3.ZERO
 var _zip_line: ClimbZipline
@@ -48,6 +53,7 @@ func _ready() -> void:
 	_slide = "--slide-check" in OS.get_cmdline_user_args()
 	_pole = "--pole-check" in OS.get_cmdline_user_args()
 	_zip = "--zip-check" in OS.get_cmdline_user_args()
+	_bars = "--bar-check" in OS.get_cmdline_user_args()
 	_cover = "--cover-check" in OS.get_cmdline_user_args()
 	if "--motion-check" in OS.get_cmdline_user_args():
 		_motion_check()
@@ -64,6 +70,11 @@ func _ready() -> void:
 		_zip_line.end = Vector3(12.0, -0.3, 0.0)
 		add_child(_zip_line)
 		_zip_line.position = Vector3(-30.0, 2.8, 0.0)
+	if _bars:
+		var bars := ClimbMonkeyBars.new()
+		bars.end = Vector3(6.0, 0.0, 0.0)
+		add_child(bars)
+		bars.position = Vector3(-30.0, 2.75, 0.0)
 	if "--rope-check" in OS.get_cmdline_user_args():
 		_rope = true
 		_pole = true
@@ -96,7 +107,7 @@ func _ready() -> void:
 	add_child(player)
 	INSTALL_V2.install(player.body, player.skeleton)
 	climb = INSTALL_CLIMB.install(player)
-	if _slide or _land or _pole or _zip or _cover:
+	if _slide or _land or _pole or _zip or _cover or _bars:
 		if _land:
 			_begin_land()
 	else:
@@ -273,6 +284,55 @@ func _zip_step_lab() -> void:
 		_zip_end()
 
 
+## Monkey bars: jump up under the bar, hold forward (it moves 1.3 m/s along the bars, hanging below them), then crouch to drop. `-- --bar-check` prints BAR_CHECK.
+func _bar_step_lab() -> void:
+	_bar_frame += 1
+	if _bar_frame == 1:
+		player.global_position = Vector3(-29.0, 0.05, 0.0)
+		player.velocity = Vector3.ZERO
+		player.rotation.y = -PI * 0.5 # (facing +x, along the bars)
+	elif _bar_frame == 20:
+		Input.action_press(&"jump")
+	elif _bar_frame == 22:
+		Input.action_release(&"jump")
+	if _bar_frame == 40:
+		if climb.state != PlayerClimb.State.BAR:
+			_failures.append("did not take hold of the bars (state %d)" % climb.state)
+			_bar_end()
+			return
+		_bar_x0 = player.global_position.x
+	if _bar_frame == 41:
+		player.movement_input_override = Vector2(0.0, -1.0) # (forward)
+	if _bar_frame >= 40 and climb.state == PlayerClimb.State.BAR:
+		_bar_state_frames += 1
+	if _bar_frame == 200:
+		_bar_x1 = player.global_position.x
+		var moved := _bar_x1 - _bar_x0
+		if moved < 3.0 or moved > 3.9:
+			_failures.append("moved %.2f m along the bars in 2.65 s (1.3 m/s wanted: 3.0-3.9)" % moved)
+		if climb.state != PlayerClimb.State.BAR:
+			_failures.append("let go of the bars by itself (state %d)" % climb.state)
+		if player.global_position.y > 1.0 or player.global_position.y < 0.5:
+			_failures.append("hangs at y %.2f (want about 0.75, hands 2 m up)" % player.global_position.y)
+		player.movement_input_override = Vector2(0.0, 0.0)
+		Input.action_press(&"crouch")
+	elif _bar_frame == 203:
+		Input.action_release(&"crouch")
+	if _bar_frame == 215:
+		if climb.state != PlayerClimb.State.FREE:
+			_failures.append("crouch did not drop it (state %d)" % climb.state)
+		if climb.bars_grabbed != 1:
+			_failures.append("%d grabs" % climb.bars_grabbed)
+		_bar_end()
+
+
+func _bar_end() -> void:
+	set_physics_process(false)
+	player.movement_input_override = null
+	print("BAR_CHECK %s moved=%.2f held_frames=%d %s" % ["PASS" if _failures.is_empty() else "FAIL", _bar_x1 - _bar_x0, _bar_state_frames, "; ".join(_failures)])
+	get_tree().quit(0 if _failures.is_empty() else 1)
+
+
 func _zip_end() -> void:
 	set_physics_process(false)
 	print("ZIP_CHECK %s rode=%.1f x=%.1f %s" % ["PASS" if _failures.is_empty() else "FAIL", player.global_position.x - _zip_start.x, player.global_position.x, "; ".join(_failures)])
@@ -383,6 +443,9 @@ func _physics_process(_delta: float) -> void:
 	if _zip:
 		_zip_step_lab()
 		return
+	if _bars:
+		_bar_step_lab()
+		return
 	if _pole:
 		_pole_step_lab()
 		return
@@ -420,7 +483,7 @@ func _end_case() -> void:
 func _process(_delta: float) -> void:
 	if _camera != null and player != null:
 		var focus := player.global_position + Vector3(0.0, 0.9, 0.0)
-		_camera.look_at_from_position(focus + Vector3(0.0, 0.6, 3.6) if (_pole or _zip or _cover) else focus + Vector3(3.6, 0.5, 0.0), focus)
+		_camera.look_at_from_position(focus + Vector3(0.0, 0.6, 3.6) if (_pole or _zip or _cover or _bars) else focus + Vector3(3.6, 0.5, 0.0), focus)
 
 
 func _finish() -> void:

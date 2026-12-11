@@ -8,7 +8,7 @@ extends RefCounted
 ## With the Mixamo hang clips (ClimbClips) the body plays them and the hand IK only fine-tunes the
 ## hands onto the ledge; without them the legs play the fall clip and the arms are IK alone.
 
-enum State { FREE, HANG, MANTLE, WALL, HOP, VAULT, WALLRUN, SLIDE, POLE, ZIP, COVER }
+enum State { FREE, HANG, MANTLE, WALL, HOP, VAULT, WALLRUN, SLIDE, POLE, ZIP, COVER, BAR }
 
 const GRAB_SPEED_Y := 3.5 # m/s: faster upward than this the jump is still launching
 const PREDICT_STEP := 0.05 ## s between two looks along the predicted flight
@@ -31,6 +31,7 @@ const ZIP_HANDS_HEIGHT := 2.0 ## m from the feet to the line
 const ZIP_GRAB_RADIUS := 0.9 ## m the hands may be from the line to catch it
 const ZIP_ACCEL := 5.0 ## m/s^2 (more downhill)
 const ZIP_MAX_SPEED := 8.0
+const BAR_SPEED := 1.3 ## m/s hand over hand along monkey bars
 const POLE_ROPE_RADIUS := 0.05 ## m: a thinner one is a rope (its own clip)
 const POLE_UP_SPEED := 1.5 ## m/s up a pole
 const POLE_DOWN_SPEED := 2.4 ## m/s down
@@ -242,7 +243,7 @@ func update(delta: float) -> bool:
 				anticipating = false
 				return true
 			_anticipate(delta)
-			if _try_cover() or _try_zipline() or _try_pole() or _try_slide() or _try_wall_run(delta) or _try_vault() or _try_drop_to_hang() or _try_stand_grab() or _try_grab():
+			if _try_cover() or _try_zipline() or _try_bar() or _try_pole() or _try_slide() or _try_wall_run(delta) or _try_vault() or _try_drop_to_hang() or _try_stand_grab() or _try_grab():
 				weight_at_catch = hands.weight if hands != null else 0.0
 				anticipating = false
 				return true
@@ -268,6 +269,8 @@ func update(delta: float) -> bool:
 			_zip_step(delta)
 		State.COVER:
 			_cover_step(delta)
+		State.BAR:
+			_bar_step(delta)
 	if state != State.FREE: # (a handler may have let go in this very frame: its fade-out is next frame's)
 		_fade_in_step(delta)
 	return true
@@ -848,6 +851,67 @@ func _zip_step(delta: float) -> void:
 
 
 func _end_zip(velocity: Vector3) -> void:
+	state = State.FREE
+	_cooldown = 0.5
+	_player.velocity = velocity
+	if clips_ok:
+		_clip = &""
+		_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 300
+		_player.body._airborne = false
+
+
+## Monkey bars (Uncharted): the action key with a `ClimbMonkeyBars` bar within reach over the head takes hold of it; forward / back move the body along it hand over hand (the generated cable hang clip), the action key lets go forward, crouch drops, the end of the bars steps off. The state is `ClimbStatesNative.bar_*`.
+var bars_enabled := true
+var bars_grabbed := 0
+var _bar_clip := &""
+
+
+func _try_bar() -> bool:
+	if _states == null or not bars_enabled or _cooldown > 0.0 or _player.body == null or not Input.is_action_just_pressed(&"jump"):
+		return false
+	var hands_at := _player.global_position + Vector3.UP * ZIP_HANDS_HEIGHT
+	var best_d := ZIP_GRAB_RADIUS
+	var best_t := -1.0
+	var best_line: ClimbZipline = null
+	for node: Node in _player.get_tree().get_nodes_in_group(&"monkey_bars"):
+		var line := node as ClimbZipline
+		if line == null:
+			continue
+		var a := line.start_point()
+		var ab := line.end_point() - a
+		var along := clampf((hands_at - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+		var d := (a + ab * along).distance_to(hands_at)
+		if d < best_d:
+			best_d = d
+			best_t = along * ab.length()
+			best_line = line
+	if best_line == null:
+		return false
+	_states.call(&"bar_begin", best_line.start_point(), best_line.end_point(), best_t, BAR_SPEED, ZIP_HANDS_HEIGHT, -_player.global_basis.z)
+	_bar_clip = &""
+	state = State.BAR
+	bars_grabbed += 1
+	_player.velocity = Vector3.ZERO
+	return true
+
+
+func _bar_step(delta: float) -> void:
+	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+	if _player.movement_input_override is Vector2:
+		input = _player.movement_input_override
+	var r: Dictionary = _states.call(&"bar_step", delta, -input.y, Input.is_action_just_pressed(&"jump"), Input.is_action_just_pressed(&"crouch"))
+	_player.global_position = r["position"]
+	face(r["facing"], delta)
+	if _generated_ok:
+		var clip := &"gvhmr_HY_ZipHang_s3" # (the generated monkey bars clip tilted the body nearly flat while moving: the cable hang does for both, the hands are overhead)
+		if clip != _bar_clip and _player.body.anim_player.has_animation("moves/" + clip):
+			_bar_clip = clip
+			_player.body.anim_player.play("moves/" + clip, 0.2, 1.0)
+	if bool(r["done"]):
+		_end_bar(r["velocity"])
+
+
+func _end_bar(velocity: Vector3) -> void:
 	state = State.FREE
 	_cooldown = 0.5
 	_player.velocity = velocity
