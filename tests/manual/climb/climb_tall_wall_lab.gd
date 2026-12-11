@@ -99,6 +99,16 @@ func _ready() -> void:
 		for tile in _tiles:
 			if tile.y < 3.0 and absf(tile.x) < 2.0:
 				print("TILE ", tile)
+	if not _check and not _video: # (played by hand: a reminder of the controls)
+		var layer := CanvasLayer.new()
+		var label := Label.new()
+		label.text = "Tall wall of small ledges (play it by hand)
+Run at the wall (W) and jump (Space) to catch the lowest ledge.
+Hanging: hold a direction (W up, S down, A / D along, or two for a diagonal) and press Space to hop to the next edge that way.
+W alone at the wall's top pulls up. Ctrl / crouch lets go. E at the top edge lowers you over it."
+		label.position = Vector2(16.0, 16.0)
+		layer.add_child(label)
+		add_child(layer)
 	if _video:
 		_camera = Camera3D.new()
 		add_child(_camera)
