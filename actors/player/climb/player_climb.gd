@@ -46,6 +46,7 @@ const LOOK_DELAY := Vector2(0.04, 0.28) ## s: the reaction time before the head 
 const LOOK_STRENGTH := Vector2(0.75, 1.2) ## how far it goes (drawn each time)
 const LOOK_RISE := 5.0
 const LOOK_BACK := 3.0
+const FALL_CATCH_SPEED := 5.5 ## m/s of fall speed at a catch above which the generated fall-catch clip plays
 const POLE_UP_SPEED := 1.5 ## m/s up a pole
 const POLE_DOWN_SPEED := 2.4 ## m/s down
 const POLE_TURN_SPEED := 1.0 ## m/s round it
@@ -553,6 +554,10 @@ func _catch(ledge: Dictionary) -> void:
 	_hang_blend = clampf(_from.distance_to(_hang_position()) / 1.5, GRAB_BLEND, STAND_HANG_BLEND) # (a catch far from the hang place takes longer to settle: 2 m/s at most)
 	_stand_grab = false
 	_grab_pending = true
+	_catch_clip = &""
+	if -_player.velocity.y > FALL_CATCH_SPEED and _generated_ok and _player.body.anim_player.has_animation("moves/gvhmr_HY_FallCatch_s0"): # (a hard catch from a fall: the generated slam-and-swing clip, not the standard grab)
+		_catch_clip = &"gvhmr_HY_FallCatch_s0"
+		fall_catches += 1
 	state = State.HANG
 	_begin_adapt(maxf(-_player.velocity.y, 0.0) + Vector3(_player.velocity.x, 0.0, _player.velocity.z).length() * 0.3)
 	_player.velocity = Vector3.ZERO
@@ -1210,10 +1215,12 @@ func _end_wall_run(kick: bool) -> void:
 
 
 ## The generated clips the climb plays (HY-Motion, task 109): the leaps. They are loaded into the player's animation library at setup, only these (the whole pack is off by default).
-const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0"]
+const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0"]
 var generated_clips_enabled := true
 var _generated_ok := false
 var _leap_clip := &""
+var _catch_clip := &""
+var fall_catches := 0
 
 
 func _add_generated_clips() -> void:
@@ -1638,7 +1645,9 @@ func _animate_hang(delta: float) -> void:
 		return
 	if _time > GRAB_CLIP_TIME:
 		_grab_pending = false
-	if _grab_pending:
+	if _grab_pending and _catch_clip != &"":
+		_play(_catch_clip, 0.1, 1.2)
+	elif _grab_pending:
 		_play(ClimbClips.GRAB, 0.1, GRAB_CLIP_SPEED)
 	else:
 		_play(ClimbClips.IDLE, 0.2, 1.0)

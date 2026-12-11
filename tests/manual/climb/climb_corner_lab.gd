@@ -103,6 +103,8 @@ func _physics_process(_delta: float) -> void:
 	Input.action_release(&"jump")
 	if _phase == "wait":
 		if _phase_frame == 1:
+			if "--hard-catch" in OS.get_cmdline_user_args():
+				player.velocity = Vector3(0.0, -8.0, 0.0) # (a catch out of a fall)
 			climb._catch(_start_ledge())
 			climb._begin_adapt(0.0, 0.2)
 		if climb.state == PlayerClimb.State.HANG and climb.ready_for_input():
@@ -177,7 +179,9 @@ func _process(_delta: float) -> void:
 func _finish() -> void:
 	set_physics_process(false)
 	var hops := climb.hops_made
-	if climb.corners_made < 4 and not _grip:
+	if "--hard-catch" in OS.get_cmdline_user_args() and climb.fall_catches != 1:
+		_failures.append("a catch at 8 m/s did not play the fall-catch clip (%d)" % climb.fall_catches)
+	if climb.corners_made < 4 and not _grip and not ("--hard-catch" in OS.get_cmdline_user_args()):
 		_failures.append("only %d corners (wanted 4)" % climb.corners_made)
 	var back := Vector2(player.global_position.x, player.global_position.z).distance_to(Vector2(_start_pos.x, _start_pos.z))
 	print("CORNER_CHECK %s mode=%s corners=%d hops=%d y=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", "in" if _inside else "out", climb.corners_made, hops, player.global_position.y, "; ".join(_failures)])
