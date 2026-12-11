@@ -6,6 +6,7 @@ extends Node3D
 
 @export var length := 3.0
 @export var thickness := 0.03
+@export var color := Color(0.9, 0.76, 0.3) ## the rope's colour (a yellowish hemp)
 
 var _pivot := Node3D.new()
 
@@ -19,6 +20,10 @@ func _ready() -> void:
 	cylinder.bottom_radius = thickness
 	cylinder.height = length
 	mesh.mesh = cylinder
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = 0.9
+	mesh.material_override = material
 	_pivot.add_child(mesh)
 	mesh.position = Vector3(0.0, -length * 0.5, 0.0)
 

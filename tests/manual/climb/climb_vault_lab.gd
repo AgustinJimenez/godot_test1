@@ -89,8 +89,11 @@ func _ready() -> void:
 	if _swing:
 		var rope := ClimbRopeSwing.new()
 		rope.length = 3.2
+		for arg in OS.get_cmdline_user_args():
+			if arg.begins_with("--rope-length="):
+				rope.length = arg.get_slice("=", 1).to_float() # (a long rope: the playground's is 8 m)
 		add_child(rope)
-		rope.position = Vector3(-30.0, 5.4, 0.0)
+		rope.position = Vector3(-30.0, rope.length + 2.2, 0.0)
 	if _bars:
 		var bars := ClimbMonkeyBars.new()
 		bars.end = Vector3(6.0, 0.0, 0.0)

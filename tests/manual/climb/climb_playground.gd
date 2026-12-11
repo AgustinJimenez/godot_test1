@@ -51,10 +51,10 @@ func _stations() -> void:
 	_sign(Vector3(-24.0, 2.2, 1.0), "1  WALL OF HOLDS\nJump at the wall, then move keys\n(up past the top to pull up)")
 	# 2: a rope swing (x = -16): stand under the rope's end and press jump, forward / back pump, jump lets go
 	var swing := ClimbRopeSwing.new()
-	swing.length = 3.2
+	swing.length = 8.0 # (the free end hangs 2.2 m up: the hands reach it from the ground)
 	add_child(swing)
-	swing.position = Vector3(-16.0, 5.4, 0.0)
-	_box(Vector3(-16.0, 5.6, 0.0), Vector3(0.6, 0.4, 0.6))
+	swing.position = Vector3(-16.0, 10.2, 0.0)
+	_box(Vector3(-16.0, 10.5, 0.0), Vector3(0.9, 0.6, 0.9), Color(0.62, 0.27, 0.2)) # (the brick block the rope hangs from)
 	_sign(Vector3(-16.0, 3.4, 2.0), "2  ROPE SWING\nStand under the rope end, jump to grab\nW / S pump, jump lets go, crouch drops")
 	# 3: monkey bars (x = -8): stand under the bar and press jump, W / S along it, jump lets go forward, crouch drops
 	var bars := ClimbMonkeyBars.new()
@@ -114,7 +114,7 @@ func _pole(at: Vector3, radius: float, height: float) -> void:
 	body.position = at + Vector3(0.0, height * 0.5, 0.0)
 
 
-func _box(at: Vector3, size: Vector3) -> void:
+func _box(at: Vector3, size: Vector3, color := Color(-1.0, 0.0, 0.0)) -> void:
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
 	var shape := CollisionShape3D.new()
@@ -126,6 +126,11 @@ func _box(at: Vector3, size: Vector3) -> void:
 	var box_mesh := BoxMesh.new()
 	box_mesh.size = size
 	mesh.mesh = box_mesh
+	if color.r >= 0.0:
+		var material := StandardMaterial3D.new()
+		material.albedo_color = color
+		material.roughness = 0.95
+		mesh.material_override = material
 	body.add_child(mesh)
 	add_child(body)
 	body.position = at
