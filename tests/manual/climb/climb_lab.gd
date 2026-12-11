@@ -705,9 +705,9 @@ func _toe_depth() -> void: ## how far the toes are inside the wall (m, positive:
 
 func _measure_knees() -> void:
 	if "--ledge-debug" in OS.get_cmdline_user_args() and _demo and _phase.begins_with("demo_") and _phase_frame % 45 == 0 and climb != null:
-		print("DEMO_FEET ", _phase, " f", _phase_frame, " raised L ", snappedf(climb.feet._h[&"left"], 0.01), " R ", snappedf(climb.feet._h[&"right"], 0.01), " body_x ", snappedf(player.global_position.x, 0.01))
+		print("DEMO_FEET ", _phase, " f", _phase_frame, " raised L ", snappedf(climb.feet.standing_height(&"left"), 0.01), " R ", snappedf(climb.feet.standing_height(&"right"), 0.01), " body_x ", snappedf(player.global_position.x, 0.01))
 	if "--ledge-debug" in OS.get_cmdline_user_args() and _phase == "shimmy" and _phase_frame % 6 == 0 and climb != null:
-		print("SHIMMY_ORDER f", _phase_frame, " body ", snappedf(player.global_position.x, 0.01), " L ", snappedf(climb.shuffle.along(&"left"), 0.01), " R ", snappedf(climb.shuffle.along(&"right"), 0.01), " phase ", climb.shuffle._phase, " feet L ", snappedf(climb.feet.along(&"left"), 0.01), " R ", snappedf(climb.feet.along(&"right"), 0.01), " stepping ", climb.feet.stepping(), " steps ", climb.feet.steps)
+		print("SHIMMY_ORDER f", _phase_frame, " body ", snappedf(player.global_position.x, 0.01), " L ", snappedf(climb.shuffle.along(&"left"), 0.01), " R ", snappedf(climb.shuffle.along(&"right"), 0.01), " phase ", climb.shuffle.phase(), " feet L ", snappedf(climb.feet.along(&"left"), 0.01), " R ", snappedf(climb.feet.along(&"right"), 0.01), " stepping ", climb.feet.stepping(), " steps ", climb.feet.steps)
 	if "--ledge-debug" in OS.get_cmdline_user_args() and (_phase == "mantle" or _phase == "demo_up") and climb != null and climb.hands.targets.has(&"right") and _phase_frame % 3 == 0:
 		var bone := player.skeleton.find_bone(player.body.resolve_bone_name(&"RightHand"))
 		var wrist: Vector3 = player.skeleton.global_transform * player.skeleton.get_bone_global_pose(bone).origin
@@ -717,7 +717,7 @@ func _measure_knees() -> void:
 			if climb._hand_lift(StringName(String(key).get_slice("/", 0))) > 0.004:
 				continue # (a hand that is moving to its next hold is lifted off the ledge)
 			if "--ledge-debug" in OS.get_cmdline_user_args() and _phase == "shimmy" and key == "right/Index":
-				print("SHIMMY_R ", _phase_frame, " wrist_y ", snappedf(climb.hands.debug_wrist[&"right"].y - 2.5, 0.001), " target_y ", snappedf(climb.hands.targets[&"right"].y - 2.5, 0.001), " lift ", snappedf(climb.shuffle.lift(&"right"), 0.001), " along ", snappedf(climb.shuffle.along(&"right"), 0.01), " body_x ", snappedf(player.global_position.x, 0.01), " hop ", climb.shuffle._hop.has(&"right"), " reach ", snappedf(climb.hands.debug_bones[&"RightArm"].distance_to(climb.hands.targets[&"right"]), 0.001), "/", snappedf(climb.hands.arm_reach(), 0.001), " w ", snappedf(climb.hands.weight, 0.01), " gap ", snappedf(climb.ledge_hands.debug_gap[key], 0.001))
+				print("SHIMMY_R ", _phase_frame, " wrist_y ", snappedf(climb.hands.debug_wrist[&"right"].y - 2.5, 0.001), " target_y ", snappedf(climb.hands.targets[&"right"].y - 2.5, 0.001), " lift ", snappedf(climb.shuffle.lift(&"right"), 0.001), " along ", snappedf(climb.shuffle.along(&"right"), 0.01), " body_x ", snappedf(player.global_position.x, 0.01), " hop ", climb.shuffle.in_air(&"right"), " reach ", snappedf(climb.hands.debug_bones[&"RightArm"].distance_to(climb.hands.targets[&"right"]), 0.001), "/", snappedf(climb.hands.arm_reach(), 0.001), " w ", snappedf(climb.hands.weight, 0.01), " gap ", snappedf(climb.ledge_hands.debug_gap[key], 0.001))
 			if "--ledge-debug" in OS.get_cmdline_user_args() and (climb.ledge_hands.debug_gap[key] < FINGER_GAP_MIN or climb.ledge_hands.debug_gap[key] > FINGER_GAP_MAX):
 				print("FINGER_GAP ", _phase, " ", _phase_frame, " ", key, " ", snappedf(climb.ledge_hands.debug_gap[key], 0.001), " state ", climb.state, " time ", snappedf(climb._time, 0.01))
 			_finger_gap_min = minf(_finger_gap_min, climb.ledge_hands.debug_gap[key])
