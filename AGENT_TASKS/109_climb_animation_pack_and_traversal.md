@@ -81,3 +81,6 @@ clips were added to the catalog (their BVH / FBX are in `E:\repo\kimodo\generate
 direction commit to walking off, and nothing catches or recovers the body at the edge. So a stumble catch (a near-fall on the edge, arms flailing, a step back or a drop) is a real missing feature, not covered by the
 existing code. Open design choice: automatic (the body recovers when the push is short, falls when it is held, the commit time on a beam longer than on a floor edge) or on a key. The generated clips for it are
 `HY_BeamWobble_s3` and `HY_StumbleCatch_s2` (pack 3, rated usable on the stick strips; not tried on the character).
+
+- **Built (the same day):** the edge catch above is `PlayerBalance`'s: pushing toward the void off a beam is fought for 0.5 s (arms flailing, the walk collapsing), then it commits and falls; a short push is caught. Labs
+  `--beam-push` and `--beam-push --short` pass; all other labs print the same results. The ledge safety was not the mechanism (it only holds back drops above `ledge_short_fall_height`).

@@ -29,6 +29,10 @@ var _shots := false
 var _turn_mode := false
 var _push_mode := false
 var _push_lowest := INF
+var _push_short := false
+var _push_start := -1
+var _push_arm_motion := 0.0
+var _push_last_left := Vector3.ZERO
 var _turn_phase := 0 # 0 walking out, 1 pivoting / walking back, 2 done
 var _turn_start_frame := 0
 var _turn_end_frame := 0
@@ -45,6 +49,7 @@ func _ready() -> void:
 	_checking = "--balance-check" in OS.get_cmdline_user_args()
 	_turn_mode = "--beam-turn" in OS.get_cmdline_user_args()
 	_push_mode = "--beam-push" in OS.get_cmdline_user_args()
+	_push_short = "--short" in OS.get_cmdline_user_args()
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
 	add_child(light)
@@ -114,7 +119,14 @@ func _physics_process(_delta: float) -> void:
 		_finish()
 
 
-## `--beam-push`: it walks onto the beam, then the keys push it sideways (off the beam) for 1.5 s: BEAM_PUSH_CHECK says whether it stayed on (the ledge-safety clamp) or fell.
+## `--beam-push [--short]`: it walks onto the beam, then the keys push it sideways (off the beam) for 1.5 s (`--short`: 0.3 s). The ledge safety holds it back for half a second before it commits to the fall, and the
+## body fights for its balance meanwhile (the arms flail): BEAM_PUSH_CHECK wants that, a fall for the held push and none for the short one.
+func _pushed_until() -> int:
+	if _push_start < 0:
+		_push_start = _frame
+	return _push_start + (18 if _push_short else 90)
+
+
 func _push_step() -> void:
 	var z := player.global_position.z
 	_push_lowest = minf(_push_lowest, player.global_position.y)
@@ -122,10 +134,26 @@ func _push_step() -> void:
 		player.movement_input_override = Vector2.ZERO
 	elif z > (BEAM_FROM + BEAM_TO) * 0.5 and _frame < 600:
 		player.movement_input_override = Vector2(0.0, -1.0)
-	elif _frame < 700:
+	elif _frame < (_pushed_until()):
 		player.movement_input_override = Vector2(1.0, 0.0) # (sideways: off the beam)
+		if climb.hands.targets.has(&"left"):
+			var left: Vector3 = climb.hands.targets[&"left"]
+			_push_arm_motion = maxf(_push_arm_motion, absf(left.y - _push_last_left.y) if _push_last_left != Vector3.ZERO else 0.0)
+			_push_last_left = left
+	elif _frame < _push_start + 240:
+		player.movement_input_override = Vector2.ZERO
 	else:
-		print("BEAM_PUSH_CHECK %s lowest_y=%.2f x=%.2f z=%.2f balancing=%s" % ["STAYED" if _push_lowest > HEIGHT - 0.2 else "FELL", _push_lowest, player.global_position.x, player.global_position.z, climb.balance.balancing])
+		var failures: Array[String] = []
+		var stayed := _push_lowest > HEIGHT - 0.2
+		if _push_short and not stayed:
+			failures.append("a short push fell")
+		if not _push_short and stayed:
+			failures.append("a held push did not fall (the commit to the drop is gone)")
+		if climb.balance.wobble_peak < 0.5:
+			failures.append("the body did not fight for its balance (wobble peak %.2f)" % climb.balance.wobble_peak)
+		if _push_arm_motion < 0.02:
+			failures.append("the arms did not flail (biggest step %.3f m a frame)" % _push_arm_motion)
+		print("BEAM_PUSH_CHECK %s %s lowest_y=%.2f wobble=%.2f arm_step=%.3f wobbles=%d %s" % ["PASS" if failures.is_empty() else "FAIL", "short" if _push_short else "held", _push_lowest, climb.balance.wobble_peak, _push_arm_motion, climb.balance.wobbles_made, "; ".join(failures)])
 		get_tree().quit()
 
 
