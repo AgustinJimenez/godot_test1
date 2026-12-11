@@ -886,23 +886,12 @@ func _try_gap_leap(direction: Vector2) -> bool:
 	_ledge = found
 	var target_body := _hang_position()
 	_ledge = saved
-	var from := _player.global_position
-	var gravity := _player.get_gravity()
-	var g := maxf(gravity.length(), 1.0)
-	var delta_pos := target_body - from
-	var flat := Vector3(delta_pos.x, 0.0, delta_pos.z)
-	var dy := delta_pos.y
-	var t := 0.0
-	if dy > 0.3: # (up: the arc ends rising slowly, the way a jump catches an edge from below)
-		var ve := LEAP_ARRIVE_SPEED
-		t = (-ve + sqrt(ve * ve + 2.0 * g * dy)) / g
-	t = maxf(t, flat.length() / LEAP_MAX_SPEED)
-	t = maxf(t, LEAP_MIN_TIME)
-	var vy := (dy + 0.5 * g * t * t) / t
-	if vy - g * t > GRAB_SPEED_Y or vy > LEAP_MAX_UP:
-		leap_reject = "vy %.2f end %.2f t %.2f dy %.2f flat %.2f g %.2f" % [vy, vy - g * t, t, dy, flat.length(), g]
+	var launch := ClimbMotion.leap_launch(_player.global_position, target_body, _player.get_gravity().length(), LEAP_ARRIVE_SPEED, LEAP_MAX_SPEED, LEAP_MIN_TIME, LEAP_MAX_UP, GRAB_SPEED_Y)
+	if not bool(launch["ok"]):
+		leap_reject = launch["reject"]
 		return false # (an arc that does not end in a catch, or a jump that high the body cannot make)
-	var velocity := flat / t + Vector3.UP * vy
+	var t: float = launch["time"]
+	var velocity: Vector3 = launch["velocity"]
 	_leap_target = found
 	_leap_clip = _leap_clip_for(direction)
 	_leap_total = t
@@ -980,12 +969,7 @@ func _vault_step(delta: float) -> void:
 	var f: Vector3 = -(_vault["normal"] as Vector3)
 	var land: Vector3 = _vault["land"]
 	var top_y: float = _vault["top"]
-	var s := smoothstep(0.0, 1.0, p)
-	var pos := _vault_from.lerp(land, s)
-	var clear := maxf(top_y - _vault_from.y, 0.0) + VAULT_CLEARANCE # (the body's base peaks above the top: a hand on it, the legs swing over)
-	var arc := sin(PI * smoothstep(0.1, 0.9, p)) * clear
-	pos.y = lerpf(_vault_from.y, land.y, s) + arc
-	_player.global_position = pos
+	_player.global_position = ClimbMotion.vault_position(_vault_from, land, top_y, VAULT_CLEARANCE, p) # (the body's base peaks above the top: a hand on it, the legs swing over)
 	face(f, delta)
 	if p >= 1.0:
 		_end_vault(f)
@@ -1045,9 +1029,7 @@ func _cover_step(delta: float) -> void:
 		return
 	var gap := ((hit["position"] as Vector3) - mid).dot(-normal)
 	_cover["normal"] = Vector3((hit["normal"] as Vector3).x, 0.0, (hit["normal"] as Vector3).z).normalized()
-	var move := along * input.x * COVER_SPEED
-	var pull := (-normal) * (gap - COVER_DISTANCE) * 6.0 * _cover_blend # (to the right distance from the wall)
-	_player.velocity = move + pull
+	_player.velocity = ClimbMotion.cover_velocity(along, input.x, COVER_SPEED, normal, gap, COVER_DISTANCE, _cover_blend) # (along the wall, and to the right distance from it)
 	_player.move_and_slide()
 	face(normal, delta)
 	_player._update_capsule(delta)
@@ -1122,9 +1104,9 @@ func _zip_step(delta: float) -> void:
 	var line := _zip_to - _zip_from
 	var length := line.length()
 	var dir := line / length
-	var downhill := clampf(-dir.y, 0.0, 1.0)
-	_zip_speed = minf(_zip_speed + (ZIP_ACCEL * (0.4 + downhill)) * delta, ZIP_MAX_SPEED)
-	_zip_t = minf(_zip_t + _zip_speed * delta, length)
+	var advanced := ClimbMotion.zip_advance(_zip_speed, _zip_t, length, dir.y, ZIP_ACCEL, ZIP_MAX_SPEED, delta)
+	_zip_speed = advanced.x
+	_zip_t = advanced.y
 	var on_line := _zip_from + dir * _zip_t
 	_player.global_position = on_line - Vector3.UP * ZIP_HANDS_HEIGHT
 	face(Vector3(dir.x, 0.0, dir.z).normalized(), delta)
@@ -1207,8 +1189,7 @@ func _pole_step(delta: float) -> void:
 			_pole["bottom"] = minf(float(_pole["bottom"]), float(again["bottom"]))
 		elif _pole_y > float(_pole["bottom"]) + 1.0:
 			_pole["top"] = _pole_y + POLE_BODY_TOP - 0.3 # (nothing there: the top of the pole is at the hands)
-	var pos := Vector3(axis.x, _pole_y, axis.z) + out * (radius + POLE_OFFSET)
-	_player.global_position = pos
+	_player.global_position = ClimbMotion.pole_position(axis, radius, POLE_OFFSET, _pole_angle, _pole_y)
 	face(-out, delta)
 	if _pole_clip != &"":
 		var ap := _player.body.anim_player
@@ -1274,7 +1255,7 @@ func _try_slide() -> bool:
 func _slide_step(delta: float) -> void:
 	_slide_t += delta
 	var k := clampf(_slide_t / SLIDE_TIME, 0.0, 1.0)
-	var speed := _slide_speed * pow(1.0 - k, 1.4)
+	var speed := ClimbMotion.slide_speed(_slide_speed, _slide_t, SLIDE_TIME)
 	_player.velocity.x = _slide_dir.x * speed
 	_player.velocity.z = _slide_dir.z * speed
 	if not _player.is_on_floor():
@@ -1342,21 +1323,15 @@ func _wall_run_step(delta: float) -> void:
 	var jump := Input.is_action_just_pressed(&"jump")
 	var found := ClimbProbe.find_run_wall(_player.get_world_3d(), _player.global_position, _wr_dir, _player.collision_mask, [_player.get_rid()])
 	var ended := _wr_t >= WALLRUN_TIME or found.is_empty() or (found["ahead"] as float) < 0.4 or _wr_vy < -3.0 or not Input.is_action_pressed(&"sprint")
+	var dist := WALLRUN_DISTANCE
 	if not found.is_empty():
 		_wr_normal = found["normal"]
-		# (kept at the body's distance from the wall: closer / further is eased to it)
-		var dist: float = found["distance"]
-		_player.global_position += (-_wr_normal) * (dist - WALLRUN_DISTANCE) * minf(delta * 8.0, 1.0)
+		dist = found["distance"] # (kept at the body's distance from the wall: closer / further is eased to it)
 	_wr_vy -= WALLRUN_SINK * delta
-	_wall_run_move(delta)
+	_player.global_position += ClimbMotion.wall_run_step(_wr_dir, _wr_speed, _wr_vy, _wr_normal, dist, WALLRUN_DISTANCE, delta)
 	face(_wr_dir, delta)
 	if ended or jump:
 		_end_wall_run(jump)
-
-
-func _wall_run_move(delta: float) -> void:
-	var step := _wr_dir * _wr_speed * delta + Vector3.UP * _wr_vy * delta
-	_player.global_position += step
 
 
 func _end_wall_run(kick: bool) -> void:
