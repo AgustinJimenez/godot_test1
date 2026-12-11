@@ -29,6 +29,9 @@ const SETTLE_RISE := 0.06 ## m the body hangs higher at the start of the settlin
 const SETTLE_PULLS := 3.0 ## small pulls (how many times it hauls itself a little higher) in the settling
 const SETTLE_TWIST := 0.10 ## rad the torso shifts its weight to either side while it settles
 const SETTLE_LOOK := 0.5 ## rad the head turns to check each hand (third person)
+const LOOK_AIM_DEPTH := 0.6 ## m in front of the face the angles to a target edge are worked from
+const LOOK_AIM_MAX := Vector2(1.0, 0.75) ## rad the head turns at most to a target edge (yaw, pitch)
+const LEDGE_HEAD_HEIGHT := 1.55 ## m above the feet
 const LOOK_YAW := 0.6 ## rad the head turns to a side held
 const LOOK_UP := 0.32 ## rad it lifts for up
 const LOOK_DOWN := 0.22 ## rad it drops for down
@@ -187,6 +190,8 @@ var _look_amount := 0.0 # 0..1
 var _look_mult := 1.0
 var _look_delay := 0.0
 var _look_held := 0.0 # s the direction has been held
+var _look_aim := Vector2.ZERO # when on: where the head turns (yaw to the right, pitch up, rad) to see the edge it is going to, worked out from the head to that edge
+var _look_aim_on := false
 var _hop_hint_k := 0.0
 var _hop_hint_side := &"right"
 var _hop_from: Dictionary = {}
@@ -554,6 +559,13 @@ func _hang(delta: float) -> void:
 ## The body of a person shimmying, not a rail: with each reach the torso twists and tilts toward the reaching hand and the shoulders lead (the yaw), the hips dip as the weight goes onto the planted
 ## hand and rise as the body shifts, swing out a little from the wall, and come back with the catch; each cycle with its own effort (`ClimbHandShuffle.effort`), so no two are alike; hanging still
 ## the body sways, breathes and shifts its weight, slowly. Smoothed, so nothing steps. `active` false lets the values ease out (the pull-up).
+## Where the head turns to see an edge: the angles from the head to it, seen from the wall's face.
+func _aim_at(point: Vector3) -> Vector2:
+	var right := (-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized()
+	var to := point - (_player.global_position + Vector3.UP * LEDGE_HEAD_HEIGHT)
+	return Vector2(clampf(atan2(to.dot(right), LOOK_AIM_DEPTH), -LOOK_AIM_MAX.x, LOOK_AIM_MAX.x), clampf(atan2(to.y, LOOK_AIM_DEPTH), -LOOK_AIM_MAX.y * 0.7, LOOK_AIM_MAX.y))
+
+
 func _hang_motion(delta: float, want: float, right: Vector3, active: bool) -> void:
 	if _motion_phases.is_empty():
 		for i in 6:
@@ -608,8 +620,12 @@ func _hang_motion(delta: float, want: float, right: Vector3, active: bool) -> vo
 	if _look_amount > 0.01: # (the head faces the direction held: to that side, up or down; stronger when there is an edge there, with its own wander)
 		var look := smoothstep(0.0, 1.0, _look_amount) * _look_mult * (1.15 if _hint_amount > 0.3 else 1.0)
 		var wander := sin(_time * 1.3 + _motion_phases[3]) * 0.07 + sin(_time * 0.7 + _motion_phases[5]) * 0.05
-		target["head"] = float(target["head"]) - (_look_dir.x * LOOK_YAW + wander) * look
-		target["nod"] = float(target["nod"]) + (LOOK_UP * maxf(_look_dir.y, 0.0) - LOOK_DOWN * maxf(-_look_dir.y, 0.0) + wander * 0.5) * look
+		if _look_aim_on: # (an edge it is going to: the head turns to see it)
+			target["head"] = float(target["head"]) - (_look_aim.x + wander) * look
+			target["nod"] = float(target["nod"]) + (_look_aim.y + wander * 0.5) * look
+		else:
+			target["head"] = float(target["head"]) - (_look_dir.x * LOOK_YAW + wander) * look
+			target["nod"] = float(target["nod"]) + (LOOK_UP * maxf(_look_dir.y, 0.0) - LOOK_DOWN * maxf(-_look_dir.y, 0.0) + wander * 0.5) * look
 	var settled := smoothstep(_hang_blend, _hang_blend + 0.5, _time) if state == State.HANG else 1.0 # (nothing sways while the grab is still settling)
 	for key: String in target:
 		target[key] = float(target[key]) * settled
@@ -660,6 +676,10 @@ func _update_hint(input: Vector2, ready: bool, delta: float) -> void:
 			_hint_side = &"left" if left_gap < right_gap else &"right"
 	elif not wants:
 		_hint_wanted = false
+	_look_aim_on = false
+	if not _hint_geom.is_empty() and _hint_amount > 0.01 and holding:
+		_look_aim = _aim_at((_hint_geom["point"] as Vector3) + Vector3.UP * 0.05)
+		_look_aim_on = true
 	_hint_amount = move_toward(_hint_amount, 1.0 if (_hint_wanted and wants) else 0.0, (HINT_RISE_RATE if (_hint_wanted and wants) else HINT_BACK_RATE) * delta)
 	if _hint_amount <= 0.0:
 		_hint_geom = {}
@@ -747,6 +767,8 @@ func _hop_step(delta: float) -> void:
 	var held := _hang_position() + Vector3.UP * arc
 	_player.global_position = _hop_start.lerp(held, smoothstep(0.0, 0.18, p))
 	face(-(_ledge["normal"] as Vector3), delta)
+	_look_aim = _aim_at((_hop_to["point"] as Vector3) + Vector3.UP * 0.05)
+	_look_aim_on = true
 	_look_dir = _hop_dir # (the head goes where the body goes: up, down, along the wall; it eases back as the hop lands)
 	_look_amount = move_toward(_look_amount, 1.0 if p < 0.8 else 0.0, (LOOK_RISE if p < 0.8 else LOOK_BACK) * delta)
 	_hang_motion(delta, 0.0, right, false)
@@ -1201,6 +1223,7 @@ func _mantle_clip(delta: float) -> void:
 	_time += delta
 	_last_delta = delta
 	feet.stance = move_toward(feet.stance, 1.0, STANCE_RATE * delta) # (the pull-up and the lowering have the feet on the wall)
+	_look_aim_on = false
 	var along := clampf(_time * UP_SPEED / ClimbClips.length(ClimbClips.UP), 0.0, 1.0)
 	_look_dir = Vector2(0.0, -1.0 if _reverse else 1.0) # (the head goes where the body goes: up in the pull-up, down in the lowering, and eases back near the end)
 	var heading := along < 0.8
