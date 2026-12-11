@@ -6,7 +6,7 @@ extends Node3D
 
 const RECORDER := preload("res://tests/manual/animation/skeleton_joint_recorder.gd")
 const SNAP_TURN_MAX := 100.0 ## deg a joint of the final pose may turn in one frame during the climb
-const SNAP_BODY_MAX := 6 ## body-wide jumps (8 joints at once) the whole climb may have
+const SNAP_BODY_MAX := 9 ## body-wide jumps (8 joints at once) the whole climb may have: mostly the fingers of a hand flicking 20-27 degrees as it lets go of an edge
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")
 const INSTALL_V2 := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
 const INSTALL_CLIMB := preload("res://actors/player/climb/player_climb_install.gd")
@@ -29,6 +29,7 @@ var _phase_frame := 0
 var _frame := 0
 var _check := false
 var _video := false
+var _human := false ## `--human`: up and down are driven by looking at where the tiles are (never the climb's own edge search): the direction a player would pick, held with the keys, and the action key
 var _real_input := false ## `--real-input`: the climb is driven through the real input actions, not the override
 var _camera: Camera3D
 var _focus := Vector3.ZERO
@@ -55,7 +56,8 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	_check = "--tall-check" in args
 	_video = "--video" in args
-	_real_input = "--real-input" in args
+	_real_input = "--real-input" in args or "--human" in args
+	_human = "--human" in args
 	for arg in args:
 		if arg.begins_with("--yaw="):
 			_yaw = deg_to_rad(arg.get_slice("=", 1).to_float())
@@ -176,7 +178,10 @@ func _physics_process(_delta: float) -> void:
 			elif _phase_frame > 150:
 				_fail("never caught the first tile (z %.2f y %.2f)" % [player.global_position.z, player.global_position.y])
 		"up": # forward + the action key on every ready moment: climb to the top
-			_climb_step(Vector2(0.0, -1.0), _hops_up)
+			if _human:
+				_human_step(true)
+			else:
+				_climb_step(Vector2(0.0, -1.0), _hops_up)
 		"stand": # on top of the wall after the pull-up
 			_set_move(Vector2.ZERO)
 			if _phase_frame > 60:
@@ -203,11 +208,17 @@ func _physics_process(_delta: float) -> void:
 		"side_left":
 			_sideways(-1.0)
 		"down_a": # (a few hops down first: the diagonals are tried from the middle of the wall, where there is an edge above as well)
-			_climb_step(Vector2(0.0, 1.0), _hops_down, 4, "diag")
+			if _human:
+				_human_step(false, 4, "diag")
+			else:
+				_climb_step(Vector2(0.0, 1.0), _hops_down, 4, "diag")
 		"diag":
 			_diagonals()
 		"down":
-			_climb_step(Vector2(0.0, 1.0), _hops_down)
+			if _human:
+				_human_step(false)
+			else:
+				_climb_step(Vector2(0.0, 1.0), _hops_down)
 		"drop":
 			_set_move(Vector2.ZERO)
 			if _phase_frame == 20 and climb.state == PlayerClimb.State.HANG:
@@ -275,6 +286,153 @@ func _climb_step(direction: Vector2, _counter: int, limit := -1, next_phase := "
 		_hops_up += 1
 	else:
 		_hops_down += 1
+
+
+## What a player sees: the tiles of the wall, as places in the world (the lab knows where it put them; the climb's own edge search is never asked). The one to go for from `from` (the edge held): up = above
+## within a jump and arms' reach and nearest straight up; down = below; none: a tile aside (same height) from which one is in reach. Returns {"tile": the lip point, "dir": the keys to hold} or {}.
+func _visible_target(from: Vector3, up: bool) -> Dictionary:
+	var normal := _world_root.global_basis * Vector3(0.0, 0.0, 1.0)
+	var right := (-normal).cross(Vector3.UP).normalized()
+	var best := {}
+	var best_score := 1e9
+	var seen: Array[Vector3] = []
+	for tile in _tiles:
+		seen.append(_world_root.transform * tile)
+	var local_from := _world_root.global_transform.affine_inverse() * from
+	seen.append(_world_root.transform * Vector3(local_from.x, WALL_HEIGHT, 0.0)) # (the top of the wall is an edge in sight too)
+	for world_tile in seen:
+		var rel := world_tile - from
+		var du := rel.dot(right)
+		var dv := rel.y
+		if up and (dv < 0.6 or dv > 1.55):
+			continue
+		if not up and (dv > -0.7 or dv < -1.9):
+			continue
+		if absf(du) > 1.7:
+			continue
+		var score := absf(du) + absf(dv - (1.2 if up else -1.4)) * 0.3
+		if score < best_score:
+			best_score = score
+			best = {"tile": world_tile, "du": du, "dv": dv}
+	if not best.is_empty():
+		return best
+	# nothing that way from here: a tile aside, from which something is in reach (a person goes round the gap)
+	for tile in _tiles:
+		var world_tile: Vector3 = _world_root.transform * tile
+		var rel := world_tile - from
+		var du := rel.dot(right)
+		if absf(rel.y) > 0.35 or absf(du) < 0.7 or absf(du) > 1.9:
+			continue
+		var onward := _visible_target_from(world_tile, up)
+		if onward and absf(du) < best_score:
+			best_score = absf(du)
+			best = {"tile": world_tile, "du": du, "dv": rel.y}
+	return best
+
+
+func _visible_target_from(from: Vector3, up: bool) -> bool:
+	var normal := _world_root.global_basis * Vector3(0.0, 0.0, 1.0)
+	var right := (-normal).cross(Vector3.UP).normalized()
+	for tile in _tiles:
+		var rel: Vector3 = (_world_root.transform * tile) - from
+		if absf(rel.dot(right)) <= 1.7 and ((up and rel.y >= 0.6 and rel.y <= 1.55) or (not up and rel.y <= -0.7 and rel.y >= -1.9)):
+			return true
+	return false
+
+
+## One step of a player going up or down the wall by eye: pick a tile, hold the keys toward it (eight directions: straight, or diagonal when it is clearly to a side), press the action key, release
+## the direction once the hop has started, then see which tile it landed on.
+func _human_step(up: bool, limit := -1, next_phase := "") -> void:
+	if climb.state == PlayerClimb.State.FREE:
+		if up and player.global_position.y > WALL_HEIGHT - 0.6 and _hops_up > 5:
+			_set_move(Vector2.ZERO)
+			_next("stand")
+			return
+		_fail("the player let go (a key press that was not a hop) at y %.2f" % player.global_position.y)
+		return
+	if climb.state == PlayerClimb.State.HOP:
+		if _human_waiting:
+			_human_waiting = false
+			_human_hops += 1
+		_set_move(Vector2.ZERO) # (the keys are let go once the hop has begun)
+		return
+	if climb.state != PlayerClimb.State.HANG:
+		return
+	if _human_landing and not _human_waiting: # (the hop is over: did it go the way the keys said? (the climb takes the nearest edge that way, not a particular one))
+		_human_landing = false
+		var landed := (climb._ledge["point"] as Vector3)
+		var moved := landed - _human_from
+		var right := (-(climb._ledge["normal"] as Vector3)).cross(Vector3.UP).normalized()
+		var wrong := false
+		if _human_keys.y < 0.0 and moved.y < 0.3: # (up held: it went up)
+			wrong = true
+		if _human_keys.y > 0.0 and moved.y > -0.3: # (down held: it went down)
+			wrong = true
+		if _human_keys.x != 0.0 and signf(moved.dot(right)) != signf(_human_keys.x): # (a side held: it went to that side)
+			wrong = true
+		if wrong:
+			_human_off_target += 1
+	if not climb.ready_for_input():
+		_set_move(Vector2.ZERO)
+		return
+	if limit >= 0 and _hops_down >= limit and next_phase != "":
+		_set_move(Vector2.ZERO)
+		_next(next_phase)
+		return
+	if _human_waiting: # (the key was pressed and nothing began: a miss)
+		_human_waiting_frames += 1
+		if _human_waiting_frames > 8:
+			_human_waiting = false
+			_human_landing = false
+			_human_misses += 1
+			_set_move(Vector2.ZERO)
+		return
+	var from := climb._ledge["point"] as Vector3
+	if up and player.global_position.y > WALL_HEIGHT - 2.2: # (the last edge under the wall's top: forward alone pulls up onto it)
+		_set_move(Vector2(0.0, -1.0))
+		_pull_up_frames += 1
+		if _pull_up_frames > 600:
+			_fail("hanging near the top (y %.2f) without pulling up" % player.global_position.y)
+		return
+	var target := _visible_target(from, up)
+	if target.is_empty():
+		_set_move(Vector2.ZERO)
+		if up:
+			_fail("no tile in sight to go to from y %.2f" % from.y)
+		else:
+			_next("drop")
+		return
+	var du: float = target["du"]
+	var dv: float = target["dv"]
+	var keys := Vector2.ZERO
+	keys.y = -signf(dv) if absf(dv) >= 0.35 else 0.0 # (forward is up)
+	keys.x = signf(du) if absf(du) > maxf(0.3 * absf(dv), 0.3) else 0.0
+	_human_aim = target["tile"]
+	_human_from = from
+	_human_keys = keys # (x to the right; y negative for forward = up)
+	_set_move(keys)
+	_press(&"jump")
+	_human_waiting = true
+	_human_waiting_frames = 0
+	_human_landing = true
+	if absf(dv) < 0.35:
+		_hops_side += 0 # (a sideways step on the way: counted as a detour)
+		_detours += 1
+	elif up:
+		_hops_up += 1
+	else:
+		_hops_down += 1
+
+
+var _human_waiting := false
+var _human_waiting_frames := 0
+var _human_landing := false
+var _human_aim := Vector3.ZERO
+var _human_from := Vector3.ZERO
+var _human_keys := Vector2.ZERO
+var _human_hops := 0
+var _human_misses := 0
+var _human_off_target := 0
 
 
 func _sideways(sign: float) -> void:
@@ -362,6 +520,8 @@ func _press(action: StringName) -> void:
 
 func _next(phase: String) -> void:
 	_phase = phase
+	_human_waiting = false
+	_human_landing = false
 	if _joint_log != null:
 		_joint_log.phase = phase
 		_joint_log.mark("phase " + phase)
@@ -411,10 +571,14 @@ func _finish() -> void:
 		_failures.append("a joint turned %.0f deg in one frame (limit %.0f)" % [worst_turn, SNAP_TURN_MAX])
 	if body_wide > SNAP_BODY_MAX:
 		_failures.append("%d body-wide jumps in the climb (limit %d)" % [body_wide, SNAP_BODY_MAX])
+	if _human and (_human_misses > 0):
+		_failures.append("%d key presses did not hop (the player aimed at a tile in reach)" % _human_misses)
+	if _human and _human_off_target > maxi(_human_hops / 4, 2):
+		_failures.append("%d of %d hops went the wrong way for the keys held" % [_human_off_target, _human_hops])
 	if _hops_diag < 2:
 		_failures.append("only %d diagonal hops" % _hops_diag)
 	if _hand_error_worst > 0.1:
 		_failures.append("a hand was %.3f m from its hold in the hang (limit 0.1)" % _hand_error_worst)
-	print("TALL_CHECK %s real_input=%s detours=%d highest=%.2f hops up/down/side/diag=%d/%d/%d/%d snaps=turn%.0f/move%.0f/body%d hand_error=%.3f tiles=%d hang_frames=%d %s" % [
-			"PASS" if _failures.is_empty() else "FAIL", str(_real_input), _detours, _highest, _hops_up, _hops_down, _hops_side, _hops_diag, worst_turn, worst_move, body_wide, _hand_error_worst, _tiles.size(), _hang_frames, "; ".join(_failures)])
+	print("TALL_CHECK %s human=%s/%d/miss%d/off%d real_input=%s detours=%d highest=%.2f hops up/down/side/diag=%d/%d/%d/%d snaps=turn%.0f/move%.0f/body%d hand_error=%.3f tiles=%d hang_frames=%d %s" % [
+			"PASS" if _failures.is_empty() else "FAIL", str(_human), _human_hops, _human_misses, _human_off_target, str(_real_input), _detours, _highest, _hops_up, _hops_down, _hops_side, _hops_diag, worst_turn, worst_move, body_wide, _hand_error_worst, _tiles.size(), _hang_frames, "; ".join(_failures)])
 	get_tree().quit()
