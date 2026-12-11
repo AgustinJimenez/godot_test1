@@ -64,3 +64,5 @@ a body hanging by both arms from a cable with the legs tucked. `gvhmr_library_ch
 - Used in the game now: `HY_ZipHang_s3` is the hang of the zipline ride (the hang idle without it). `zip-check` passes.
 - Catalogued, not played yet: the beam clips (the beam walk is the locomotion's: a clip swapped under it needs a live look first; the pivot is code + foot IK), cover idle / peek (the cover state is the crouch walk),
   ledge walk, wall sidle (no state for them yet), monkey bars (no bar state), rope swing (no swing), stumble catch (no state).
+- **Cover idle clip tried and dropped:** `HY_CoverIdle_s1` played over the cover state's crouch idle looked wrong on the character (a deep squat, then a bent-over lean with one arm raised); the cover keeps the crouch locomotion.
+  The clip stays catalogued (usable by the stick strip, not by the character). Same for the monkey bars clip (`HY_MonkeyBarsB_s3`: the body tilts nearly flat while moving).
