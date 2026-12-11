@@ -3,6 +3,7 @@
 #include "climb_feet_native.h"
 #include "climb_grip_native.h"
 #include "climb_hang_native.h"
+#include "climb_rope_sim_native.h"
 #include "climb_shuffle_native.h"
 #include "climb_wall_native.h"
 #include "climb_motion_native.h"
@@ -121,6 +122,7 @@ void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(ClimbShuffleNative);
 	GDREGISTER_CLASS(ClimbFeetNative);
 	GDREGISTER_CLASS(ClimbHangNative);
+	GDREGISTER_CLASS(ClimbRopeSimNative);
 	GDREGISTER_CLASS(ClimbWallNative);
 	GDREGISTER_CLASS(ClimbStatesNative);
 	GDREGISTER_CLASS(TreeGenome);

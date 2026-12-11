@@ -26,6 +26,10 @@ var _swing_frame := 0
 var _swing_peak := 0.0
 var _swing_land_x := 0.0
 var _swing_released := false
+var _swing_rope: ClimbRopeSwing = null
+var _swing_to_ground := false
+var _swing_clip_min := INF
+var _swing_tip_low := INF
 var _swing_theta_last := 0.0
 var _swing_release_frame := 0
 var _bar_frame := 0
@@ -91,9 +95,11 @@ func _ready() -> void:
 		rope.length = 3.2
 		for arg in OS.get_cmdline_user_args():
 			if arg.begins_with("--rope-length="):
-				rope.length = arg.get_slice("=", 1).to_float() # (a long rope: the playground's is 8 m)
+				rope.length = arg.get_slice("=", 1).to_float() # (a long rope: the playground's is 10 m)
 		add_child(rope)
-		rope.position = Vector3(-30.0, rope.length + 2.2, 0.0)
+		_swing_rope = rope
+		_swing_to_ground = "--rope-ground" in OS.get_cmdline_user_args() # (it hangs down to the floor: the body must not clip it)
+		rope.position = Vector3(-30.0, rope.length + (0.2 if _swing_to_ground else 2.2), 0.0)
 	if _bars:
 		var bars := ClimbMonkeyBars.new()
 		bars.end = Vector3(6.0, 0.0, 0.0)
@@ -370,7 +376,7 @@ func _ledge_end() -> void:
 func _swing_step_lab() -> void:
 	_swing_frame += 1
 	if _swing_frame == 1:
-		player.global_position = Vector3(-30.0, 0.9, 0.0) # (under the rope's free end: its tip is 2.2 m up, the hands 2 m over the feet)
+		player.global_position = Vector3(-30.0, 0.05, 0.0) # (under the rope's free end: its tip is 2.2 m up, the hands 2 m over the feet; on the floor: the rope has a body now and a body placed inside it knocks it aside)
 		player.velocity = Vector3.ZERO
 		player.rotation.y = -PI * 0.5
 	elif _swing_frame == 20:
@@ -385,6 +391,19 @@ func _swing_step_lab() -> void:
 		player.movement_input_override = Vector2(0.0, -1.0)
 	if climb.state == PlayerClimb.State.SWING:
 		_swing_peak = maxf(_swing_peak, climb.swing_peak)
+		if _swing_rope != null and _swing_rope.sim != null: # (how close the rope comes to the body's axis below the hands: it must not pass through it)
+			var points: PackedVector3Array = _swing_rope.sim.positions()
+			var feet := player.global_position
+			var axis_a := feet + Vector3.UP * 0.4
+			var axis_b := feet + Vector3.UP * 1.4
+			for i in points.size():
+				if absi(i - climb._swing_pin) <= 2 or points[i].y > feet.y + 1.6:
+					continue
+				var t := clampf((points[i] - axis_a).dot(axis_b - axis_a) / (axis_b - axis_a).length_squared(), 0.0, 1.0)
+				_swing_clip_min = minf(_swing_clip_min, points[i].distance_to(axis_a + (axis_b - axis_a) * t))
+		if _swing_rope != null and _swing_rope.sim != null:
+			var rope_points: PackedVector3Array = _swing_rope.sim.positions()
+			_swing_tip_low = minf(_swing_tip_low, rope_points[rope_points.size() - 1].y)
 		if _swing_frame > 300 and not _swing_released and _swing_theta_last < 0.0 and climb.swing_theta >= 0.0:
 			Input.action_press(&"jump") # (the bottom of a forward swing: the fastest point)
 			_swing_released = true
@@ -412,7 +431,12 @@ func _swing_step_lab() -> void:
 func _swing_end() -> void:
 	set_physics_process(false)
 	player.movement_input_override = null
-	print("SWING_CHECK %s peak=%.2f land_x=%.1f swings=%d %s" % ["PASS" if _failures.is_empty() else "FAIL", _swing_peak, _swing_land_x, climb.swings_made, "; ".join(_failures)])
+	if _swing_to_ground:
+		if _swing_clip_min < 0.28:
+			_failures.append("the rope passes %.2f m from the body's axis (clips it)" % _swing_clip_min)
+		if _swing_tip_low > 0.6:
+			_failures.append("the rope's end hangs at y %.2f (it should reach the ground)" % _swing_tip_low)
+	print("SWING_CHECK %s peak=%.2f land_x=%.1f swings=%d rope_to_body=%.2f rope_end_y=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", _swing_peak, _swing_land_x, climb.swings_made, _swing_clip_min, _swing_tip_low, "; ".join(_failures)])
 	get_tree().quit(0 if _failures.is_empty() else 1)
 
 

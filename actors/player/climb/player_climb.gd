@@ -889,6 +889,7 @@ var swings_made := 0
 var swing_peak := 0.0 ## the biggest angle the swing has reached (rad, for the lab)
 var swing_theta := 0.0 ## the angle now (rad, + along the swing's axis)
 var _swing_rope: ClimbRopeSwing = null
+var _swing_pin := 0
 var _swing_axis := Vector3.RIGHT
 
 
@@ -897,18 +898,26 @@ func _try_swing() -> bool:
 		return false
 	var hands_at := _player.global_position + Vector3.UP * ZIP_HANDS_HEIGHT
 	var best: ClimbRopeSwing = null
+	var best_near: Dictionary = {}
 	var best_d := SWING_GRAB_RADIUS
 	for node: Node in _player.get_tree().get_nodes_in_group(&"rope_swing"):
 		var rope := node as ClimbRopeSwing
-		if rope != null and rope.rest_tip().distance_to(hands_at) < best_d:
-			best_d = rope.rest_tip().distance_to(hands_at)
+		if rope == null:
+			continue
+		var near := rope.nearest_point(hands_at)
+		if float(near["distance"]) < best_d:
+			best_d = float(near["distance"])
+			best_near = near
 			best = rope
 	if best == null:
 		return false
+	var grab: Vector3 = best_near["position"] # (it takes hold where its hands are on the rope: the pendulum is as long as the rope above that point)
+	var pendulum := maxf(grab.distance_to(best.global_position), 1.5)
 	var flat_velocity := Vector3(_player.velocity.x, 0.0, _player.velocity.z)
 	_swing_axis = flat_velocity.normalized() if flat_velocity.length() > 0.5 else -_player.global_basis.z
-	_states.call(&"swing_begin", best.global_position, best.length, hands_at, _player.velocity, _swing_axis, _player.get_gravity().length(), ZIP_HANDS_HEIGHT)
+	_states.call(&"swing_begin", best.global_position, pendulum, grab, _player.velocity, _swing_axis, _player.get_gravity().length(), ZIP_HANDS_HEIGHT)
 	_swing_rope = best
+	_swing_pin = int(best_near["index"])
 	state = State.SWING
 	swings_made += 1
 	swing_peak = 0.0
@@ -927,7 +936,7 @@ func _swing_step(delta: float) -> void:
 	swing_theta = float(r["theta"])
 	swing_peak = maxf(swing_peak, absf(swing_theta))
 	if is_instance_valid(_swing_rope):
-		_swing_rope.swing_to(_swing_axis, float(r["theta"]))
+		_swing_rope.pin(_swing_pin, _player.global_position + Vector3.UP * ZIP_HANDS_HEIGHT) # (the rope's node at the hands goes with them; the part below hangs free, the body pushes it aside)
 	if _generated_ok:
 		var clip := &"gvhmr_HY_RopeSwing_s2" if _player.body.anim_player.has_animation("moves/gvhmr_HY_RopeSwing_s2") else &"gvhmr_HY_ZipHang_s3"
 		if clip != _bar_clip and _player.body.anim_player.has_animation("moves/" + clip):
@@ -935,7 +944,7 @@ func _swing_step(delta: float) -> void:
 			_player.body.anim_player.play("moves/" + clip, 0.2, 1.0)
 	if bool(r["done"]):
 		if is_instance_valid(_swing_rope):
-			_swing_rope.swing_to(_swing_axis, 0.0)
+			_swing_rope.unpin()
 		_end_bar(r["velocity"])
 
 

@@ -1,0 +1,166 @@
+#include "climb_rope_sim_native.h"
+
+#include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/core/math.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+using namespace godot;
+
+void ClimbRopeSimNative::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("setup", "anchor", "length", "nodes"), &ClimbRopeSimNative::setup);
+	ClassDB::bind_method(D_METHOD("step", "delta", "pin", "pin_pos", "body_on", "cap_a", "cap_b", "cap_radius", "floor_y", "gravity"), &ClimbRopeSimNative::step);
+	ClassDB::bind_method(D_METHOD("positions"), &ClimbRopeSimNative::positions);
+	ClassDB::bind_method(D_METHOD("nearest", "point"), &ClimbRopeSimNative::nearest);
+	ClassDB::bind_method(D_METHOD("tube", "radius", "sides"), &ClimbRopeSimNative::tube);
+}
+
+void ClimbRopeSimNative::setup(const Vector3 &p_anchor, double p_length, int p_nodes) {
+	int n = std::max(p_nodes, 3);
+	anchor = p_anchor;
+	segment = p_length / (double)(n - 1);
+	p.assign(n, Vector3());
+	for (int i = 0; i < n; i++) {
+		p[i] = anchor - Vector3(0, 1, 0) * (real_t)(segment * i);
+	}
+	q = p;
+}
+
+void ClimbRopeSimNative::step(double p_delta, int p_pin, const Vector3 &p_pin_pos, bool p_body_on, const Vector3 &p_cap_a, const Vector3 &p_cap_b, double p_cap_radius, double p_floor_y, double p_gravity) {
+	int n = (int)p.size();
+	if (n < 3 || p_delta <= 0.0) {
+		return;
+	}
+	double dt = std::min(p_delta, 1.0 / 30.0);
+	double damp = std::exp(-0.7 * dt);
+	Vector3 pull = Vector3(0, -1, 0) * (real_t)(p_gravity * dt * dt);
+	for (int i = 1; i < n; i++) {
+		Vector3 v = (p[i] - q[i]) * (real_t)damp;
+		q[i] = p[i];
+		p[i] = p[i] + v + pull;
+	}
+	Vector3 ab = p_cap_b - p_cap_a;
+	double ab2 = std::max((double)ab.length_squared(), 1e-9);
+	for (int iteration = 0; iteration < 24; iteration++) {
+		p[0] = anchor;
+		if (p_pin >= 0 && p_pin < n) {
+			p[p_pin] = p_pin_pos;
+		}
+		for (int i = 0; i < n - 1; i++) {
+			Vector3 d = p[i + 1] - p[i];
+			double length = d.length();
+			if (length < 1e-9) {
+				continue;
+			}
+			double error = (length - segment) / length;
+			bool fixed_a = i == 0 || i == p_pin;
+			bool fixed_b = (i + 1) == p_pin;
+			double wa = fixed_a ? 0.0 : 1.0;
+			double wb = fixed_b ? 0.0 : 1.0;
+			double sum = wa + wb;
+			if (sum <= 0.0) {
+				continue;
+			}
+			p[i] += d * (real_t)(error * wa / sum);
+			p[i + 1] -= d * (real_t)(error * wb / sum);
+		}
+		for (int i = 1; i < n; i++) {
+			if (p_body_on && !(p_pin >= 0 && std::abs(i - p_pin) <= 1)) { // (the body pushes the rope aside, except at the hands that hold it)
+				double t = std::min(std::max((double)(p[i] - p_cap_a).dot(ab) / ab2, 0.0), 1.0);
+				Vector3 closest = p_cap_a + ab * (real_t)t;
+				Vector3 away = p[i] - closest;
+				double distance = away.length();
+				if (distance < p_cap_radius) {
+					Vector3 dir = distance > 1e-6 ? away / (real_t)distance : Vector3(1, 0, 0);
+					Vector3 pushed = closest + dir * (real_t)p_cap_radius;
+					q[i] += (pushed - p[i]) * (real_t)0.85; // (moved out, not thrown: the push keeps only a small share of itself as speed)
+					p[i] = pushed;
+				}
+			}
+			if (p[i].y < p_floor_y + 0.03) {
+				p[i].y = (real_t)(p_floor_y + 0.03);
+				q[i].x = p[i].x + (q[i].x - p[i].x) * (real_t)0.5; // (it drags on the floor)
+				q[i].z = p[i].z + (q[i].z - p[i].z) * (real_t)0.5;
+			}
+		}
+	}
+	p[0] = anchor;
+	if (p_pin >= 0 && p_pin < n) {
+		p[p_pin] = p_pin_pos;
+	}
+}
+
+PackedVector3Array ClimbRopeSimNative::positions() const {
+	PackedVector3Array r;
+	r.resize((int)p.size());
+	for (int i = 0; i < (int)p.size(); i++) {
+		r[i] = p[i];
+	}
+	return r;
+}
+
+Dictionary ClimbRopeSimNative::nearest(const Vector3 &p_point) const {
+	int best = 0;
+	double best_distance = 1e30;
+	Vector3 best_at = anchor;
+	for (int i = 0; i + 1 < (int)p.size(); i++) {
+		Vector3 d = p[i + 1] - p[i];
+		double len2 = std::max((double)d.length_squared(), 1e-9);
+		double t = std::min(std::max((double)(p_point - p[i]).dot(d) / len2, 0.0), 1.0);
+		Vector3 at = p[i] + d * (real_t)t;
+		double distance = at.distance_to(p_point);
+		if (distance < best_distance) {
+			best_distance = distance;
+			best_at = at;
+			best = t > 0.5 ? i + 1 : i;
+		}
+	}
+	Dictionary r;
+	r["index"] = best;
+	r["position"] = best_at;
+	r["distance"] = best_distance;
+	return r;
+}
+
+Dictionary ClimbRopeSimNative::tube(double p_radius, int p_sides) const {
+	int n = (int)p.size();
+	int sides = std::max(p_sides, 3);
+	PackedVector3Array vertices;
+	PackedVector3Array normals;
+	PackedInt32Array indices;
+	vertices.resize(n * sides);
+	normals.resize(n * sides);
+	for (int i = 0; i < n; i++) {
+		Vector3 d = (p[std::min(i + 1, n - 1)] - p[std::max(i - 1, 0)]);
+		d = d.length() > 1e-6 ? d.normalized() : Vector3(0, -1, 0);
+		Vector3 ref = std::fabs((double)d.x) < 0.9 ? Vector3(1, 0, 0) : Vector3(0, 0, 1);
+		Vector3 u = d.cross(ref).normalized();
+		Vector3 v = d.cross(u).normalized();
+		for (int s = 0; s < sides; s++) {
+			double a = Math_TAU * (double)s / (double)sides;
+			Vector3 radial = u * (real_t)std::cos(a) + v * (real_t)std::sin(a);
+			vertices[i * sides + s] = p[i] + radial * (real_t)p_radius;
+			normals[i * sides + s] = radial;
+		}
+	}
+	for (int i = 0; i + 1 < n; i++) {
+		for (int s = 0; s < sides; s++) {
+			int a = i * sides + s;
+			int b = i * sides + (s + 1) % sides;
+			int c = (i + 1) * sides + s;
+			int e = (i + 1) * sides + (s + 1) % sides;
+			indices.push_back(a);
+			indices.push_back(c);
+			indices.push_back(b);
+			indices.push_back(b);
+			indices.push_back(c);
+			indices.push_back(e);
+		}
+	}
+	Dictionary r;
+	r["vertices"] = vertices;
+	r["normals"] = normals;
+	r["indices"] = indices;
+	return r;
+}
