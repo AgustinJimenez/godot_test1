@@ -92,3 +92,12 @@ the platform" (wrong: it walks along a beam, arms out); hold-wall climb "jumps u
 stands up" (partly: the swing and the landing, not the rope); monkey bars "jumping up and down" (wrong: it hangs and moves along the bar); ledge walk "walking on a platform, holding his arms out" (the walk, not the wall or the
 arms); beam pivot "dances around" (wrong: a 180 degree pivot). The model reads motion as jumping or dancing and names none of the climbing props. Its answers are not evidence for or against a clip; the contact
 sheets are. A bigger video model (or frame-by-frame image review with a vision model) is what a real check of these would need.
+
+## Audit of what is still script in the hand IK (2026-12-11)
+
+`actors/player/climb/hand_hold_ik_modifier.gd`: 3445 lines, 104 functions (3171 lines of function bodies). Already native and called from the script: the hand's skin and the contact / clipping search (`HandContactNative`),
+the finger and hand poses (`HandPoseNative`, `ThumbPoseNative`), the grip logic steps (`GripLogicNative`: spread, closing, joint refinement, thumb hinge). About 250 lines are plain reference copies of those natives
+(`*_script`: `skinned_finger_script`, `_skin_clip_pairs_script`, `_relax_hand_script`, `_thumb_to_surface_script`), kept for the labs' native-vs-script comparison. What is really still script is the orchestration
+with state: `_modify` (94, the per-frame entry), `_close_thumb` (161), `_grip_fingers` (151), `_add_metacarpals` (136), `_refine_joints` (115, with a native step already), `_refine_closures` (71), `_best_elbow` (57, the arm's
+elbow search), `_relieve_fist` (57), `_lean_spine` (40), `_thumb_step` (37), `_relax_hand` (36). A port would be: the elbow search and the per-frame entry first (pure maths over the shoulders and targets, checkable
+with the climb labs' hand-error numbers), then the grip orchestration against `hand_grab_lab --native-check` and the climb labs' finger / palm checks. Not started: it needs a session of its own and the grab labs' numbers as the gate.
