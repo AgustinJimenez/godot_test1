@@ -246,6 +246,14 @@ static func find_pole(world: World3D, at: Vector3, forward: Vector3, mask: int, 
 	return native.call(&"find_pole", world, at, forward, mask, exclude)
 
 
+## A low wall to take cover behind, ahead (`toward`): {point, normal (from the wall toward the body), top, distance}. Native only.
+static func find_cover(world: World3D, at: Vector3, toward: Vector3, mask: int, exclude: Array[RID]) -> Dictionary:
+	var native := _native_probe()
+	if native == null:
+		return {}
+	return native.call(&"find_cover", world, at, toward, mask, exclude)
+
+
 static func _next_reach(way: Vector2) -> float:
 	if way.y > 0.35:
 		return NEXT_REACH_UP

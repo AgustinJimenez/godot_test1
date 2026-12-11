@@ -12,6 +12,9 @@ const RUN_FRAMES := 260
 var player: Player
 var climb: PlayerClimb
 var _rope := false
+var _cover := false
+var _cover_frame := 0
+var _cover_x0 := 0.0
 var _zip := false
 var _zip_frame := 0
 var _zip_start := Vector3.ZERO
@@ -45,11 +48,14 @@ func _ready() -> void:
 	_slide = "--slide-check" in OS.get_cmdline_user_args()
 	_pole = "--pole-check" in OS.get_cmdline_user_args()
 	_zip = "--zip-check" in OS.get_cmdline_user_args()
+	_cover = "--cover-check" in OS.get_cmdline_user_args()
 	_video = "--video" in OS.get_cmdline_user_args()
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
 	add_child(light)
 	_box(Vector3(0.0, -0.2, 0.0), Vector3(80.0, 0.4, 80.0))
+	if _cover:
+		_box(Vector3(-40.0, 0.6, 0.0), Vector3(8.0, 1.2, 0.4)) # a low wall, faces at z = +-0.2
 	if _zip:
 		_zip_line = ClimbZipline.new()
 		_zip_line.end = Vector3(12.0, -0.3, 0.0)
@@ -87,7 +93,7 @@ func _ready() -> void:
 	add_child(player)
 	INSTALL_V2.install(player.body, player.skeleton)
 	climb = INSTALL_CLIMB.install(player)
-	if _slide or _land or _pole or _zip:
+	if _slide or _land or _pole or _zip or _cover:
 		if _land:
 			_begin_land()
 	else:
@@ -270,7 +276,58 @@ func _zip_end() -> void:
 	get_tree().quit(0 if _failures.is_empty() else 1)
 
 
+func _cover_step_lab() -> void:
+	_cover_frame += 1
+	if _cover_frame == 1:
+		player.global_position = Vector3(-40.0, 0.05, 0.9)
+		player.velocity = Vector3.ZERO
+		player.rotation.y = 0.0 # (facing -z, toward the wall)
+	elif _cover_frame == 20:
+		Input.action_press(&"crouch")
+	elif _cover_frame == 22:
+		Input.action_release(&"crouch")
+	if _cover_frame == 40:
+		if climb.state != PlayerClimb.State.COVER:
+			_failures.append("did not take cover (state %d)" % climb.state)
+			_cover_end()
+			return
+		var gap := player.global_position.z - 0.2
+		if absf(gap - 0.42) > 0.12:
+			_failures.append("%.2f m from the wall in cover (0.42)" % gap)
+		if not player._crouched:
+			_failures.append("not crouched in cover")
+		_cover_x0 = player.global_position.x
+	if _cover_frame > 40 and _cover_frame <= 130:
+		player.movement_input_override = Vector2(1.0, 0.0)
+	else:
+		player.movement_input_override = Vector2.ZERO
+	if _cover_frame == 131:
+		var moved := absf(player.global_position.x - _cover_x0)
+		if moved < 1.2:
+			_failures.append("slid only %.2f m along the wall" % moved)
+		var gap2 := player.global_position.z - 0.2
+		if absf(gap2 - 0.42) > 0.15:
+			_failures.append("%.2f m from the wall after sliding (0.42)" % gap2)
+	elif _cover_frame == 150:
+		Input.action_press(&"crouch")
+	elif _cover_frame == 152:
+		Input.action_release(&"crouch")
+	if _cover_frame == 190:
+		if climb.state != PlayerClimb.State.FREE or player._crouched:
+			_failures.append("did not leave cover (state %d)" % climb.state)
+		_cover_end()
+
+
+func _cover_end() -> void:
+	set_physics_process(false)
+	print("COVER_CHECK %s covers=%d %s" % ["PASS" if _failures.is_empty() else "FAIL", climb.covers_taken, "; ".join(_failures)])
+	get_tree().quit(0 if _failures.is_empty() else 1)
+
+
 func _physics_process(_delta: float) -> void:
+	if _cover:
+		_cover_step_lab()
+		return
 	if _zip:
 		_zip_step_lab()
 		return
@@ -311,7 +368,7 @@ func _end_case() -> void:
 func _process(_delta: float) -> void:
 	if _camera != null and player != null:
 		var focus := player.global_position + Vector3(0.0, 0.9, 0.0)
-		_camera.look_at_from_position(focus + Vector3(0.0, 0.6, 3.6) if (_pole or _zip) else focus + Vector3(3.6, 0.5, 0.0), focus)
+		_camera.look_at_from_position(focus + Vector3(0.0, 0.6, 3.6) if (_pole or _zip or _cover) else focus + Vector3(3.6, 0.5, 0.0), focus)
 
 
 func _finish() -> void:

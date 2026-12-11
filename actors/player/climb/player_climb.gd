@@ -8,7 +8,7 @@ extends RefCounted
 ## With the Mixamo hang clips (ClimbClips) the body plays them and the hand IK only fine-tunes the
 ## hands onto the ledge; without them the legs play the fall clip and the arms are IK alone.
 
-enum State { FREE, HANG, MANTLE, WALL, HOP, VAULT, WALLRUN, SLIDE, POLE, ZIP }
+enum State { FREE, HANG, MANTLE, WALL, HOP, VAULT, WALLRUN, SLIDE, POLE, ZIP, COVER }
 
 const GRAB_SPEED_Y := 3.5 # m/s: faster upward than this the jump is still launching
 const HANG_FOOT_OUT := 0.12 # m the ankle is out from the wall face (the foot's thickness)
@@ -47,6 +47,8 @@ const LOOK_STRENGTH := Vector2(0.75, 1.2) ## how far it goes (drawn each time)
 const LOOK_RISE := 5.0
 const LOOK_BACK := 3.0
 const FALL_CATCH_SPEED := 5.5 ## m/s of fall speed at a catch above which the generated fall-catch clip plays
+const COVER_SPEED := 1.7 ## m/s along the wall in cover
+const COVER_DISTANCE := 0.42 ## m from the wall
 const ZIP_HANDS_HEIGHT := 2.0 ## m from the feet to the line
 const ZIP_GRAB_RADIUS := 0.9 ## m the hands may be from the line to catch it
 const ZIP_ACCEL := 5.0 ## m/s^2 (more downhill)
@@ -307,7 +309,7 @@ func update(delta: float) -> bool:
 				anticipating = false
 				return true
 			_anticipate(delta)
-			if _try_zipline() or _try_pole() or _try_slide() or _try_wall_run(delta) or _try_vault() or _try_drop_to_hang() or _try_stand_grab() or _try_grab():
+			if _try_cover() or _try_zipline() or _try_pole() or _try_slide() or _try_wall_run(delta) or _try_vault() or _try_drop_to_hang() or _try_stand_grab() or _try_grab():
 				weight_at_catch = hands.weight if hands != null else 0.0
 				anticipating = false
 				return true
@@ -331,6 +333,8 @@ func update(delta: float) -> bool:
 			_pole_step(delta)
 		State.ZIP:
 			_zip_step(delta)
+		State.COVER:
+			_cover_step(delta)
 	if state != State.FREE: # (a handler may have let go in this very frame: its fade-out is next frame's)
 		_fade_in_step(delta)
 	return true
@@ -995,6 +999,77 @@ func _end_vault(forward: Vector3) -> void:
 	if clips_ok:
 		_clip = &""
 		_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 400
+		_player.body._airborne = false
+
+
+## Cover (Uncharted / Assassin\'s Creed): crouch with a low wall (0.6-1.5 m, `ClimbProbe.find_cover`, native) within a metre ahead takes cover behind it: the body snaps to 0.42 m from the wall, back to it, crouched; left / right
+## slides along it (1.7 m/s) while the wall goes on; crouch again, the action key (a hop over: the vault) or running away from the wall leaves. The player\'s own crouch clips play.
+var cover_enabled := true
+var covers_taken := 0
+var _cover: Dictionary = {}
+var _cover_blend := 0.0
+
+
+func _try_cover() -> bool:
+	if not cover_enabled or _cooldown > 0.0 or not _player.is_on_floor() or _player.body == null or not Input.is_action_just_pressed(&"crouch"):
+		return false
+	var facing := -_player.global_basis.z
+	var found := ClimbProbe.find_cover(_player.get_world_3d(), _player.global_position, facing, _player.collision_mask, [_player.get_rid()])
+	if found.is_empty():
+		return false
+	_cover = found
+	_cover_blend = 0.0
+	_player._crouched = true
+	_player.velocity = Vector3.ZERO
+	state = State.COVER
+	covers_taken += 1
+	return true
+
+
+func _cover_step(delta: float) -> void:
+	var normal: Vector3 = _cover["normal"]
+	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+	var override: Variant = _player.movement_input_override
+	if override is Vector2:
+		input = override as Vector2
+	_cover_blend = minf(_cover_blend + delta * 4.0, 1.0)
+	var along := normal.cross(Vector3.UP).normalized() # (right of a body facing away from the wall)
+	var want := Vector3(_player.global_position.x, 0.0, _player.global_position.z)
+	# the wall's face now: from the body toward it (-normal); the body is kept COVER_DISTANCE from it
+	var mid := _player.global_position + Vector3.UP * 0.8
+	var space := _player.get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(mid, mid - normal * 1.2, _player.collision_mask, [_player.get_rid()])
+	var hit := space.intersect_ray(query)
+	if hit.is_empty() or absf((hit["normal"] as Vector3).y) > 0.3:
+		_end_cover(Vector3.ZERO) # (the wall ended under the body)
+		return
+	var gap := ((hit["position"] as Vector3) - mid).dot(-normal)
+	_cover["normal"] = Vector3((hit["normal"] as Vector3).x, 0.0, (hit["normal"] as Vector3).z).normalized()
+	var move := along * input.x * COVER_SPEED
+	var pull := (-normal) * (gap - COVER_DISTANCE) * 6.0 * _cover_blend # (to the right distance from the wall)
+	_player.velocity = move + pull
+	_player.move_and_slide()
+	face(normal, delta)
+	_player._update_capsule(delta)
+	var speed := absf(input.x) * COVER_SPEED
+	_player.body.update_motion(true, false, speed, false, true, 0.0, delta, false, Vector2(input.x, 0.0))
+	if Input.is_action_just_pressed(&"crouch"):
+		_end_cover(Vector3.ZERO)
+	elif Input.is_action_just_pressed(&"jump"):
+		_end_cover(Vector3.ZERO)
+	elif input.y < -0.6 and _cover_blend >= 1.0: # (forward: away from the wall: leaves cover running)
+		_end_cover(normal * 1.0)
+
+
+func _end_cover(push: Vector3) -> void:
+	state = State.FREE
+	_cooldown = 0.2
+	_cover = {}
+	_player._crouched = false
+	_player.velocity = push
+	if clips_ok:
+		_clip = &""
+		_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 200
 		_player.body._airborne = false
 
 

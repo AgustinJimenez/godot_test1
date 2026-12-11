@@ -174,6 +174,7 @@ void ClimbProbeNative::_bind_methods() {
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("follow", "world", "ledge", "point", "mask", "exclude"), &ClimbProbeNative::follow);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_below", "world", "feet", "forward", "mask", "exclude"), &ClimbProbeNative::find_below);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("ground_within", "world", "at", "distance", "mask", "exclude"), &ClimbProbeNative::ground_within);
+	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_cover", "world", "at", "toward", "mask", "exclude"), &ClimbProbeNative::find_cover);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_pole", "world", "at", "forward", "mask", "exclude"), &ClimbProbeNative::find_pole);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_run_wall", "world", "at", "forward", "mask", "exclude"), &ClimbProbeNative::find_run_wall);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_vault", "world", "feet", "forward", "mask", "exclude"), &ClimbProbeNative::find_vault);
@@ -580,5 +581,46 @@ Dictionary ClimbProbeNative::find_pole(const Ref<World3D> &p_world, const Vector
 	d["radius"] = radius;
 	d["top"] = top;
 	d["bottom"] = bottom;
+	return d;
+}
+
+
+// Cover: a low wall (a crate, a barrier, a parapet) to crouch behind: ahead of the body (`toward`, horizontal) within 1.0 m there is a vertical face whose top is 0.6 to 1.5 m over the feet, hit at the knee and at
+// the waist, with the way above it free (not a ceiling). {point (on the face at the waist), normal (from the wall toward the body), top, distance} or {}.
+Dictionary ClimbProbeNative::find_cover(const Ref<World3D> &p_world, const Vector3 &p_at, const Vector3 &p_toward, int64_t p_mask, const TypedArray<RID> &p_exclude) {
+	Cast c(p_world, p_mask, p_exclude);
+	Vector3 up(0, 1, 0);
+	Vector3 f(p_toward.x, 0.0, p_toward.z);
+	if (f.length_squared() < 0.25) {
+		return Dictionary();
+	}
+	f = f.normalized();
+	Vector3 knee = p_at + up * (real_t)0.35;
+	Vector3 waist = p_at + up * (real_t)0.8;
+	Dictionary a = c.ray(knee, knee + f * (real_t)1.0);
+	Dictionary b = c.ray(waist, waist + f * (real_t)1.0);
+	if (a.is_empty() || b.is_empty() || std::fabs(vec(a, "normal").y) > 0.3 || std::fabs(vec(b, "normal").y) > 0.3) {
+		return Dictionary();
+	}
+	bool ok = false;
+	Vector3 n = horizontal_unit(vec(b, "normal"), ok);
+	if (!ok || n.dot(-f) < 0.7) {
+		return Dictionary();
+	}
+	Vector3 at = vec(b, "position");
+	Vector3 above = at - n * (real_t)0.1 + up * (real_t)1.9;
+	Dictionary top = c.ray(above, above - up * (real_t)2.1);
+	if (top.is_empty() || vec(top, "normal").y < FLAT) {
+		return Dictionary(); // nothing flat on top: a pillar, a slope
+	}
+	double rise = vec(top, "position").y - p_at.y;
+	if (rise < 0.6 || rise > 1.5) {
+		return Dictionary();
+	}
+	Dictionary d;
+	d["point"] = at;
+	d["normal"] = n;
+	d["top"] = vec(top, "position").y;
+	d["distance"] = (at - waist).length();
 	return d;
 }
