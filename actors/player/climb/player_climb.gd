@@ -30,7 +30,8 @@ const SETTLE_PULLS := 3.0 ## small pulls (how many times it hauls itself a littl
 const SETTLE_TWIST := 0.10 ## rad the torso shifts its weight to either side while it settles
 const SETTLE_LOOK := 0.5 ## rad the head turns to check each hand (third person)
 const LOOK_AIM_DEPTH := 0.6 ## m in front of the face the angles to a target edge are worked from
-const LOOK_AIM_MAX := Vector2(1.0, 0.75) ## rad the head turns at most to a target edge (yaw, pitch)
+const LOOK_AIM_MAX := Vector2(0.55, 0.75) ## rad the head turns at most to a target edge (yaw, pitch)
+const LOOK_AIM_GAIN := Vector2(0.5, 1.2) ## how much of the angle to the edge the head takes (the neck turns easily to the side, so a side edge got too much)
 const LEDGE_HEAD_HEIGHT := 1.55 ## m above the feet
 const LOOK_YAW := 0.6 ## rad the head turns to a side held
 const LOOK_UP := 0.32 ## rad it lifts for up
@@ -563,7 +564,7 @@ func _hang(delta: float) -> void:
 func _aim_at(point: Vector3) -> Vector2:
 	var right := (-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized()
 	var to := point - (_player.global_position + Vector3.UP * LEDGE_HEAD_HEIGHT)
-	return Vector2(clampf(atan2(to.dot(right), LOOK_AIM_DEPTH), -LOOK_AIM_MAX.x, LOOK_AIM_MAX.x), clampf(atan2(to.y, LOOK_AIM_DEPTH), -LOOK_AIM_MAX.y * 0.7, LOOK_AIM_MAX.y))
+	return Vector2(clampf(atan2(to.dot(right), LOOK_AIM_DEPTH) * LOOK_AIM_GAIN.x, -LOOK_AIM_MAX.x, LOOK_AIM_MAX.x), clampf(atan2(to.y, LOOK_AIM_DEPTH) * LOOK_AIM_GAIN.y, -LOOK_AIM_MAX.y * 0.7, LOOK_AIM_MAX.y))
 
 
 func _hang_motion(delta: float, want: float, right: Vector3, active: bool) -> void:
