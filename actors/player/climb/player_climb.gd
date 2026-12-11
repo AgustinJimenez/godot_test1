@@ -596,11 +596,6 @@ func _hang_motion(delta: float, want: float, right: Vector3, active: bool) -> vo
 		target["bob"] = float(target["bob"]) + calm * 0.007 * sin(_time * 1.15 + _motion_phases[3])
 		target["lateral"] = calm * 0.012 * sin(_time * 0.53 + _motion_phases[4])
 		target["roll"] = float(target["roll"]) + calm * 0.02 * (0.5 + 0.5 * sin(_time * 0.71 + _motion_phases[5]))
-		if _look_amount > 0.01: # (the head faces the direction held: to that side, up or down; stronger when there is an edge there, with its own wander)
-			var look := smoothstep(0.0, 1.0, _look_amount) * _look_mult * (1.15 if _hint_amount > 0.3 else 1.0)
-			var wander := sin(_time * 1.3 + _motion_phases[3]) * 0.07 + sin(_time * 0.7 + _motion_phases[5]) * 0.05
-			target["head"] = float(target["head"]) - (_look_dir.x * LOOK_YAW + wander) * look
-			target["nod"] = float(target["nod"]) + (LOOK_UP * maxf(_look_dir.y, 0.0) - LOOK_DOWN * maxf(-_look_dir.y, 0.0) + wander * 0.5) * look
 		var a := _adapt_progress()
 		if a < 1.0: # (settling into the hang: the weight shifts from side to side, the chest eases, and the head checks the holds, left then right (or the other way), after a look up at the ledge)
 			var fade := 1.0 - a
@@ -610,6 +605,11 @@ func _hang_motion(delta: float, want: float, right: Vector3, active: bool) -> vo
 			var first := -1.0 if _regrip.has(&"left") and float((_regrip[&"left"] as Dictionary)["t0"]) <= float((_regrip.get(&"right", {&"t0": 1e9}) as Dictionary)["t0"]) else 1.0
 			target["head"] = float(target["head"]) + SETTLE_LOOK * (first * smoothstep(0.10, 0.25, a) * (1.0 - smoothstep(0.35, 0.5, a)) - first * smoothstep(0.5, 0.62, a) * (1.0 - smoothstep(0.78, 0.9, a)))
 		target["head"] = float(target["head"]) + calm * 0.12 * sin(_time * 0.37 + _motion_phases[2] + 1.0) * clampf(sin(_time * 0.21 + _motion_phases[4]) * 3.0, 0.0, 1.0) # (a glance now and then while hanging still)
+	if _look_amount > 0.01: # (the head faces the direction held: to that side, up or down; stronger when there is an edge there, with its own wander)
+		var look := smoothstep(0.0, 1.0, _look_amount) * _look_mult * (1.15 if _hint_amount > 0.3 else 1.0)
+		var wander := sin(_time * 1.3 + _motion_phases[3]) * 0.07 + sin(_time * 0.7 + _motion_phases[5]) * 0.05
+		target["head"] = float(target["head"]) - (_look_dir.x * LOOK_YAW + wander) * look
+		target["nod"] = float(target["nod"]) + (LOOK_UP * maxf(_look_dir.y, 0.0) - LOOK_DOWN * maxf(-_look_dir.y, 0.0) + wander * 0.5) * look
 	var settled := smoothstep(_hang_blend, _hang_blend + 0.5, _time) if state == State.HANG else 1.0 # (nothing sways while the grab is still settling)
 	for key: String in target:
 		target[key] = float(target[key]) * settled
@@ -747,6 +747,8 @@ func _hop_step(delta: float) -> void:
 	var held := _hang_position() + Vector3.UP * arc
 	_player.global_position = _hop_start.lerp(held, smoothstep(0.0, 0.18, p))
 	face(-(_ledge["normal"] as Vector3), delta)
+	_look_dir = _hop_dir # (the head goes where the body goes: up, down, along the wall; it eases back as the hop lands)
+	_look_amount = move_toward(_look_amount, 1.0 if p < 0.8 else 0.0, (LOOK_RISE if p < 0.8 else LOOK_BACK) * delta)
 	_hang_motion(delta, 0.0, right, false)
 	var hand_ledges := {}
 	for side: StringName in [&"left", &"right"]:
@@ -887,6 +889,8 @@ func _try_drop_to_hang() -> bool:
 func _finish(velocity: Vector3) -> void:
 	state = State.FREE
 	_clear_lean()
+	_look_amount = 0.0
+	_look_held = 0.0
 	for key: String in _motion:
 		_motion[key] = 0.0
 	if ledge_hands != null:
@@ -1197,6 +1201,10 @@ func _mantle_clip(delta: float) -> void:
 	_time += delta
 	_last_delta = delta
 	feet.stance = move_toward(feet.stance, 1.0, STANCE_RATE * delta) # (the pull-up and the lowering have the feet on the wall)
+	var along := clampf(_time * UP_SPEED / ClimbClips.length(ClimbClips.UP), 0.0, 1.0)
+	_look_dir = Vector2(0.0, -1.0 if _reverse else 1.0) # (the head goes where the body goes: up in the pull-up, down in the lowering, and eases back near the end)
+	var heading := along < 0.8
+	_look_amount = move_toward(_look_amount, 1.0 if heading else 0.0, (LOOK_RISE if heading else LOOK_BACK) * delta)
 	_hang_motion(delta, 0.0, (-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized(), false) # (the hang's sway eases out as the pull-up starts)
 	_shimmy_lift = move_toward(_shimmy_lift, 0.0, delta * 0.5) # (the feet stay where they were as the body comes down from the shimmy's height)
 	var length := ClimbClips.length(ClimbClips.UP)

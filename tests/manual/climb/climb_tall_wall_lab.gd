@@ -39,6 +39,7 @@ var _pace_down_start := 0
 var _pace_down_end := 0
 var _pace_down_y := 0.0
 var _pace_down_y_end := 0.0
+var _hop_head_up := 0.0 ## the head lifted while hopping up (rad)
 var _look_up_peak := 0.0 ## the head lifted for up (rad)
 var _look_right_peak := 0.0 ## the head turned to the right for up-right (rad)
 var _look_mult_a := 0.0
@@ -511,6 +512,8 @@ func _human_step(up: bool, limit := -1, next_phase := "") -> void:
 		_fail("the player let go (a key press that was not a hop) at y %.2f" % player.global_position.y)
 		return
 	if climb.state == PlayerClimb.State.HOP:
+		if climb._hop_dir.y > 0.35 and climb._hop_t > 0.3:
+			_hop_head_up = maxf(_hop_head_up, climb.ledge_hands.head_pitch)
 		if _human_waiting:
 			_human_waiting = false
 			_human_hops += 1
@@ -763,6 +766,8 @@ func _finish() -> void:
 		_failures.append("the direction hint: arm stretched %.2f (wanted 0.8+), hand %.2f m above its hold (wanted 0.2+), %.2f left after letting go (wanted under 0.1)" % [_hint_peak, _hint_rise, _hint_after])
 	if _look_up_peak < 0.15 or _look_right_peak < 0.15 or is_equal_approx(_look_mult_a, _look_mult_b):
 		_failures.append("the head did not face the direction held with its own strength each time: up %.2f rad (wanted 0.15+), right %.2f rad (wanted 0.15+), strengths %.2f / %.2f (must differ)" % [_look_up_peak, _look_right_peak, _look_mult_a, _look_mult_b])
+	if _hop_head_up < 0.12:
+		_failures.append("the head did not look up while the character hopped up (%.2f rad, wanted 0.12+)" % _hop_head_up)
 	if _hops_diag < 2:
 		_failures.append("only %d diagonal hops" % _hops_diag)
 	if _hand_error_worst > 0.1:
