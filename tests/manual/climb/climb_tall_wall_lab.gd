@@ -31,6 +31,15 @@ var _check := false
 var _video := false
 var _human := false ## `--human`: up and down are driven by looking at where the tiles are (never the climb's own edge search): the direction a player would pick, held with the keys, and the action key
 var _junk := false ## `--junk`: the tiles are props of every size (0.4-1.0 m wide, 0.1-0.35 high, 0.12-0.45 deep) instead of identical tiles
+var _keys := false ## `--keys`: the keys themselves: InputEventKey events built from the project's own bindings of each action are fed through the engine's input path (Input.parse_input_event)
+var _pace_up_start := 0
+var _pace_up_end := 0
+var _pace_up_y := 0.0
+var _pace_down_start := 0
+var _pace_down_end := 0
+var _pace_down_y := 0.0
+var _pace_down_y_end := 0.0
+var _held_keys := {} # action -> true while its key is down
 var _real_input := false ## `--real-input`: the climb is driven through the real input actions, not the override
 var _camera: Camera3D
 var _focus := Vector3.ZERO
@@ -57,7 +66,8 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	_check = "--tall-check" in args
 	_video = "--video" in args
-	_real_input = "--real-input" in args or "--human" in args
+	_keys = "--keys" in args
+	_real_input = "--real-input" in args or "--human" in args or _keys
 	_human = "--human" in args
 	_junk = "--junk" in args
 	for arg in args:
@@ -145,7 +155,10 @@ func _physics_process(_delta: float) -> void:
 	_frame += 1
 	_phase_frame += 1
 	for action: StringName in _released:
-		Input.action_release(action)
+		if _keys:
+			_key(action, false)
+		else:
+			Input.action_release(action)
 	_released.clear()
 	if climb.state == PlayerClimb.State.HANG:
 		_hang_frames += 1
@@ -179,6 +192,8 @@ func _physics_process(_delta: float) -> void:
 				var res := ClimbProbe.find(player.get_world_3d(), player.global_position, Vector3(0.0, 0.0, -1.0), player.collision_mask, [player.get_rid()])
 				print("PROBE z ", snappedf(player.global_position.z, 0.01), " y ", snappedf(player.global_position.y, 0.01), " vy ", snappedf(player.velocity.y, 0.1), " -> ", res.get("top", "none"), " reason ", ClimbProbe.debug_reason, " cooldown ", climb._cooldown, " on_floor ", player.is_on_floor())
 			if climb.state == PlayerClimb.State.HANG:
+				_pace_up_start = Engine.get_physics_frames()
+				_pace_up_y = player.global_position.y
 				_next("up")
 			elif _phase_frame > 150:
 				_fail("never caught the first tile (z %.2f y %.2f)" % [player.global_position.z, player.global_position.y])
@@ -188,6 +203,8 @@ func _physics_process(_delta: float) -> void:
 			else:
 				_climb_step(Vector2(0.0, -1.0), _hops_up)
 		"stand": # on top of the wall after the pull-up
+			if _pace_up_end == 0:
+				_pace_up_end = Engine.get_physics_frames()
 			_set_move(Vector2.ZERO)
 			if _phase_frame > 60:
 				if absf(player.global_position.y - WALL_HEIGHT) > 0.2 or not player.is_on_floor():
@@ -212,7 +229,10 @@ func _physics_process(_delta: float) -> void:
 			_sideways(1.0)
 		"side_left":
 			_sideways(-1.0)
-		"down_a": # (a few hops down first: the diagonals are tried from the middle of the wall, where there is an edge above as well)
+		"down_a":
+			if _pace_down_start == 0:
+				_pace_down_start = Engine.get_physics_frames()
+				_pace_down_y = player.global_position.y # (a few hops down first: the diagonals are tried from the middle of the wall, where there is an edge above as well)
 			if _human:
 				_human_step(false, 4, "diag")
 			else:
@@ -225,6 +245,9 @@ func _physics_process(_delta: float) -> void:
 			else:
 				_climb_step(Vector2(0.0, 1.0), _hops_down)
 		"drop":
+			if _pace_down_end == 0:
+				_pace_down_end = Engine.get_physics_frames()
+				_pace_down_y_end = player.global_position.y
 			_set_move(Vector2.ZERO)
 			if _phase_frame == 20 and climb.state == PlayerClimb.State.HANG:
 				_press(&"crouch")
@@ -584,14 +607,38 @@ func _set_move(direction: Vector2) -> void:
 		return
 	player.movement_input_override = null
 	for pair in [[&"move_left", maxf(-direction.x, 0.0)], [&"move_right", maxf(direction.x, 0.0)], [&"move_forward", maxf(-direction.y, 0.0)], [&"move_back", maxf(direction.y, 0.0)]]:
-		if float(pair[1]) > 0.0:
+		if _keys:
+			_key(pair[0], float(pair[1]) > 0.0)
+		elif float(pair[1]) > 0.0:
 			Input.action_press(pair[0], float(pair[1]))
 		else:
 			Input.action_release(pair[0])
 
 
+## A key of the action goes down or up: an InputEventKey made from the project's own binding of the action, sent through the engine's input path as if the keyboard had sent it.
+func _key(action: StringName, down: bool) -> void:
+	if bool(_held_keys.get(action, false)) == down:
+		return
+	for event in InputMap.action_get_events(action):
+		if event is InputEventKey:
+			var key := (event as InputEventKey).duplicate() as InputEventKey
+			key.pressed = down
+			Input.parse_input_event(key)
+			Input.flush_buffered_events() # (delivered now: it counts as pressed in this physics frame, as a key pressed between two frames does for the next)
+			_held_keys[action] = down
+			return
+	if down:
+		Input.action_press(action)
+	else:
+		Input.action_release(action)
+	_held_keys[action] = down
+
+
 func _press(action: StringName) -> void:
-	Input.action_press(action)
+	if _keys:
+		_key(action, true)
+	else:
+		Input.action_press(action)
 	_released.append(action)
 
 
@@ -656,6 +703,9 @@ func _finish() -> void:
 		_failures.append("only %d diagonal hops" % _hops_diag)
 	if _hand_error_worst > 0.1:
 		_failures.append("a hand was %.3f m from its hold in the hang (limit 0.1)" % _hand_error_worst)
+	var up_pace := (_highest - _pace_up_y) / maxf(float(_pace_up_end - _pace_up_start) / 60.0, 0.01)
+	var down_pace := (_pace_down_y - _pace_down_y_end) / maxf(float(_pace_down_end - _pace_down_start) / 60.0, 0.01)
+	print("TALL_PACE up %.2f m/s (%.1f m in %.1f s), down %.2f m/s (%.1f m in %.1f s)" % [up_pace, _highest - _pace_up_y, float(_pace_up_end - _pace_up_start) / 60.0, down_pace, _pace_down_y - _pace_down_y_end, float(_pace_down_end - _pace_down_start) / 60.0])
 	print("TALL_CHECK %s human=%s/%d/miss%d/off%d real_input=%s detours=%d highest=%.2f hops up/down/side/diag=%d/%d/%d/%d snaps=turn%.0f/move%.0f/body%d hand_error=%.3f tiles=%d hang_frames=%d %s" % [
 			"PASS" if _failures.is_empty() else "FAIL", str(_human), _human_hops, _human_misses, _human_off_target, str(_real_input), _detours, _highest, _hops_up, _hops_down, _hops_side, _hops_diag, worst_turn, worst_move, body_wide, _hand_error_worst, _tiles.size(), _hang_frames, "; ".join(_failures)])
 	get_tree().quit()
