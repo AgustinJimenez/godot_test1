@@ -171,6 +171,7 @@ void ClimbProbeNative::_bind_methods() {
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("follow", "world", "ledge", "point", "mask", "exclude"), &ClimbProbeNative::follow);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_below", "world", "feet", "forward", "mask", "exclude"), &ClimbProbeNative::find_below);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("ground_within", "world", "at", "distance", "mask", "exclude"), &ClimbProbeNative::ground_within);
+	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_corner", "world", "ledge", "side", "mask", "exclude"), &ClimbProbeNative::find_corner);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_next", "world", "ledge", "direction", "mask", "exclude", "reach_scale"), &ClimbProbeNative::find_next, DEFVAL(1.0));
 }
 
@@ -286,6 +287,74 @@ Dictionary ClimbProbeNative::find_next(const Ref<World3D> &p_world, const Dictio
 		if (lip.distance_to(point) < NEXT_MIN_DISTANCE * 0.8 || vec(found, "normal").dot(normal) < 0.7) {
 			continue;
 		}
+		return found;
+	}
+	return Dictionary();
+}
+
+
+// The ledge round a corner of the wall, `side` +1 to the right of the one held, -1 to the left: the ledge goes on round an OUTSIDE corner (the face it hangs from ends and a face at a right angle
+// takes it on) or ends at an INSIDE corner (a wall at a right angle ahead along the way). {} when the ledge simply goes on straight (that is a shimmy or a hop's business) or there is nothing round.
+Dictionary ClimbProbeNative::find_corner(const Ref<World3D> &p_world, const Dictionary &p_ledge, int64_t p_side, int64_t p_mask, const TypedArray<RID> &p_exclude) {
+	Cast c(p_world, p_mask, p_exclude);
+	Vector3 normal = vec(p_ledge, "normal");
+	Vector3 point = vec(p_ledge, "point");
+	double top_y = (double)p_ledge["top"];
+	real_t side = p_side >= 0 ? 1.0 : -1.0;
+	Vector3 dir = (-normal).cross(Vector3(0, 1, 0)).normalized() * side;
+	Vector3 up(0, 1, 0);
+	// 1. an inside corner: a wall at a right angle ahead along the way, with the ledge top running to it
+	{
+		Vector3 start = point + normal * (real_t)0.25 - up * (real_t)0.04;
+		Dictionary hit = c.ray(start, start + dir * (real_t)1.4);
+		if (!hit.is_empty() && std::fabs(vec(hit, "normal").y) < 0.3) {
+			bool ok = false;
+			Vector3 n2 = horizontal_unit(vec(hit, "normal"), ok);
+			Vector3 at = vec(hit, "position");
+			double reach = ((at - start).dot(dir));
+			if (ok && n2.dot(normal) > -0.3 && n2.dot(normal) < 0.3 && n2.dot(dir) < -0.7 && reach > 0.0) {
+				bool running = true; // the top has to run all the way (a gap is for the hop)
+				for (double d = 0.1; d < reach - 0.15; d += 0.15) {
+					Vector3 p = point + dir * (real_t)d - normal * (real_t)NEXT_DEPTH;
+					if (!flat_at(c, p, top_y)) {
+						running = false;
+						break;
+					}
+				}
+				if (running) {
+					Vector3 right2 = (-n2).cross(up).normalized();
+					Vector3 spot = Vector3(at.x, (real_t)top_y, at.z) + normal * (real_t)0.3;
+					Dictionary found = edge_at(c, n2, right2, spot);
+					if (!found.is_empty() && vec(found, "normal").dot(n2) > 0.7) {
+						return found;
+					}
+				}
+			}
+		}
+	}
+	// 2. an outside corner: the top and the face run out along the way, a face at a right angle behind them
+	Vector3 last = point;
+	bool ended = false;
+	for (double d = 0.05; d <= 1.5; d += 0.05) {
+		Vector3 p = point + dir * (real_t)d;
+		Vector3 from = p + normal * (real_t)0.3 - up * (real_t)0.04;
+		Dictionary face = c.ray(from, from - normal * (real_t)0.6);
+		bool good = !face.is_empty() && flat_at(c, p - normal * (real_t)NEXT_DEPTH, top_y);
+		if (good) {
+			last = p;
+		} else {
+			ended = d > 0.05;
+			break;
+		}
+	}
+	if (!ended) {
+		return Dictionary();
+	}
+	Vector3 n2 = dir; // the face at a right angle looks the way the travel goes
+	Vector3 right2 = (-n2).cross(up).normalized();
+	Vector3 spot = Vector3(last.x, (real_t)top_y, last.z) - normal * (real_t)0.15 + dir * (real_t)0.02;
+	Dictionary found = edge_at(c, n2, right2, spot);
+	if (!found.is_empty() && vec(found, "normal").dot(n2) > 0.7) {
 		return found;
 	}
 	return Dictionary();

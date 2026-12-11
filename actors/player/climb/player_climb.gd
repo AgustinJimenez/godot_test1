@@ -188,6 +188,8 @@ var hops_made := 0 # counted for the lab
 ## Continuous climbing (Assassin's Creed): the action key held down keeps hopping, to the edge in the direction held, at every moment the character is ready; a tap hops once.
 var continuous_hop := true
 ## The gap leap: a tap of the action key with no edge in a hop's reach but one further off in the direction held jumps for it.
+var corners_enabled := true ## the hop sideways at the end of a ledge goes round an outside corner or to an inside one
+var corners_made := 0
 var leap_enabled := true
 var leaps_made := 0
 var leap_reject := "" # why the last gap leap was not made (for the lab)
@@ -780,6 +782,10 @@ func _try_hop(input: Vector2, allow_leap := false) -> bool:
 	if direction.length() < 0.3:
 		direction = Vector2.UP # (the action key alone goes up if there is something above)
 	var found := ClimbProbe.find_next(_player.get_world_3d(), _ledge, direction, _player.collision_mask, [_player.get_rid()])
+	if found.is_empty() and corners_enabled and absf(direction.x) > 0.5 and absf(direction.y) < 0.6: # (along the wall and nothing there: the ledge may go round a corner)
+		found = ClimbProbe.find_corner(_player.get_world_3d(), _ledge, 1 if direction.x > 0.0 else -1, _player.collision_mask, [_player.get_rid()])
+		if not found.is_empty():
+			corners_made += 1
 	if found.is_empty():
 		return allow_leap and leap_enabled and _try_gap_leap(direction)
 	_begin_hop(found, direction)

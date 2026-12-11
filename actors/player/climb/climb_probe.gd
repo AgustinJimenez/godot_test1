@@ -213,6 +213,14 @@ static func find_next(world: World3D, ledge: Dictionary, direction: Vector2, mas
 	return {}
 
 
+## The ledge round a corner (side +1 right, -1 left of the one held): an outside corner the ledge goes on round, or an inside one it ends at. Native only (`ClimbProbeNative.find_corner`); {} without it.
+static func find_corner(world: World3D, ledge: Dictionary, side: int, mask: int, exclude: Array[RID]) -> Dictionary:
+	var native := _native_probe()
+	if native == null:
+		return {}
+	return native.call(&"find_corner", world, ledge, side, mask, exclude)
+
+
 static func _next_reach(way: Vector2) -> float:
 	if way.y > 0.35:
 		return NEXT_REACH_UP
