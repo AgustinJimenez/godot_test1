@@ -13,6 +13,7 @@ var climb: PlayerClimb
 var _pipe := false
 var _pipe_frame := 0
 var _pipe_x0 := 0.0
+var _slip_hand_error := 0.0
 var _grip := false
 var _grip_phase := "hang"
 var _grip_slips_seen := 0
@@ -180,6 +181,10 @@ func _grip_step() -> void:
 		climb.grip.set_recover(0.5)
 	match _grip_phase:
 		"hang":
+			if climb._slip_age < climb.SLIP_TIME and climb.hands != null and climb.hands.weight > 0.9: # (a slip: how far the wrists are from their holds)
+				for side: StringName in [&"left", &"right"]:
+					if climb.hands.targets.has(side) and climb.hands.debug_wrist.has(side) and not climb._regrip.has(side):
+						_slip_hand_error = maxf(_slip_hand_error, (climb.hands.debug_wrist[side] as Vector3).distance_to(climb.hands.targets[side] as Vector3))
 			if climb.state == PlayerClimb.State.FREE:
 				_grip_phase = "fall"
 				_phase_frame = 0
@@ -197,6 +202,8 @@ func _grip_step() -> void:
 					_failures.append("the grip ran out without a hand slipping first")
 				if climb.grip_falls != 1:
 					_failures.append("%d grip falls (wanted 1)" % climb.grip_falls)
+				if climb.slips_made > 0 and _slip_hand_error > 0.1:
+					_failures.append("in a slip the held hand was %.2f m from its hold (limit 0.10)" % _slip_hand_error)
 				if float(climb.grip.get_grip()) < 0.6:
 					_failures.append("the grip did not come back on the ground (%.2f)" % float(climb.grip.get_grip()))
 				_finish()
@@ -252,5 +259,5 @@ func _finish() -> void:
 	if climb.corners_made < 4 and not _grip and not ("--hard-catch" in OS.get_cmdline_user_args()):
 		_failures.append("only %d corners (wanted 4)" % climb.corners_made)
 	var back := Vector2(player.global_position.x, player.global_position.z).distance_to(Vector2(_start_pos.x, _start_pos.z))
-	print("CORNER_CHECK %s mode=%s corners=%d hops=%d y=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", "in" if _inside else "out", climb.corners_made, hops, player.global_position.y, "; ".join(_failures)])
+	print("CORNER_CHECK %s mode=%s corners=%d hops=%d y=%.2f slips=%d slip_hand_error=%.3f %s" % ["PASS" if _failures.is_empty() else "FAIL", "in" if _inside else "out", climb.corners_made, hops, player.global_position.y, climb.slips_made, _slip_hand_error, "; ".join(_failures)])
 	get_tree().quit(0 if _failures.is_empty() else 1)

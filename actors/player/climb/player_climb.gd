@@ -225,6 +225,7 @@ var continuous_hop := true
 var grip_enabled: bool = ProjectSettings.get_setting("gameplay/climb/grip_loss", false)
 var grip: Object = null
 var slips_made := 0
+var slip_clip_enabled := true
 var grip_falls := 0
 var _slip_age := 99.0
 var corners_enabled := true ## the hop sideways at the end of a ledge goes round an outside corner or to an inside one
@@ -1298,7 +1299,7 @@ func _end_wall_run(kick: bool) -> void:
 
 
 ## The generated clips the climb plays (HY-Motion, task 109): the leaps. They are loaded into the player's animation library at setup, only these (the whole pack is off by default).
-const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_HangIdleA_s0", "HY_SlideLow_s2", "HY_RopeC_s0"]
+const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_HangIdleA_s0", "HY_SlideLow_s2", "HY_RopeC_s0", "HY_SlipOneHand_s0"]
 var generated_clips_enabled := true
 var _generated_ok := false
 var _leap_clip := &""
@@ -1728,7 +1729,9 @@ func _animate_hang(delta: float) -> void:
 		return
 	if _time > GRAB_CLIP_TIME:
 		_grab_pending = false
-	if _grab_pending and _catch_clip != &"":
+	if _slip_age < SLIP_TIME and slip_clip_enabled and _generated_ok and _player.body.anim_player.has_animation("moves/gvhmr_HY_SlipOneHand_s0"): # (a slip: the body's own motion from the generated clip, the hands stay on the ledge by IK)
+		_play(&"gvhmr_HY_SlipOneHand_s0", 0.08, 1.0)
+	elif _grab_pending and _catch_clip != &"":
 		_play(_catch_clip, 0.1, 1.2)
 	elif _grab_pending:
 		_play(ClimbClips.GRAB, 0.1, GRAB_CLIP_SPEED)

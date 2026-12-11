@@ -15,3 +15,6 @@ Treat the `usable` rating as "a plausible base under the game's own IK and physi
 
 ## The "sinks into the floor" remark, measured
 Lowest foot joint (ankle / toe) height over each usable clip, straight from the motion data: 0.21-0.26 m for every clip but two (the SMPL-X ankle and toe joints sit about 0.2 m above the floor of HY-Motion's own convention, and the game's loader lifts the rest pose to put the feet on y = 0), so no clip sinks. Two float: `HY_SlideFeet` (lowest 0.56 m: the pelvis is higher than a body lying on the ground, about 0.3 m of float) and `HY_RollLand` (0.51 m, a roll: expected). The video model's sinking claim is not supported; the slide's float is real and would need a lower root.
+
+## Second pack's first picks (reel2, 14 clips, same method)
+partly: SlideLow. no: HangTired, RopeA, RopeB, RopeC, ShimmyA, WallDownB, WallUpD. Unclear (not parsed): DropHang, HangSwing, LadderDownA, PullupLedge, ShimmyB, WallUpC. (This reel was cut before the upright test: WallDownB lies on its back and ShimmyB flips, both are now unpicked.) The reviewer keeps saying no where the prompt needs a rope, ledge or wall that is not in the scene, so these verdicts say little about the climbing ones; its "partly" for the slide is the best match it gave.
