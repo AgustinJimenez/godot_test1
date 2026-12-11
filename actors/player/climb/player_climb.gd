@@ -8,7 +8,7 @@ extends RefCounted
 ## With the Mixamo hang clips (ClimbClips) the body plays them and the hand IK only fine-tunes the
 ## hands onto the ledge; without them the legs play the fall clip and the arms are IK alone.
 
-enum State { FREE, HANG, MANTLE, WALL, HOP }
+enum State { FREE, HANG, MANTLE, WALL, HOP, VAULT }
 
 const GRAB_SPEED_Y := 3.5 # m/s: faster upward than this the jump is still launching
 const HANG_FOOT_OUT := 0.12 # m the ankle is out from the wall face (the foot's thickness)
@@ -46,6 +46,10 @@ const LOOK_DELAY := Vector2(0.04, 0.28) ## s: the reaction time before the head 
 const LOOK_STRENGTH := Vector2(0.75, 1.2) ## how far it goes (drawn each time)
 const LOOK_RISE := 5.0
 const LOOK_BACK := 3.0
+const VAULT_MIN_SPEED := 2.2 ## m/s: the run an obstacle is vaulted at
+const VAULT_START_DISTANCE := 0.95 ## m from its face
+const VAULT_BASE_TIME := 0.62 ## s
+const VAULT_CLEARANCE := 0.28 ## m the body's base goes over the top
 const LEAP_CATCH_DISTANCE := 0.35 ## m from the hang place the leap takes hold
 const LEAP_REACH_SCALE := 1.75 ## times a hop's reach: how far a gap leap may go
 const LEAP_MAX_SPEED := 4.2 ## m/s along the ground of a leap
@@ -280,7 +284,7 @@ func update(delta: float) -> bool:
 				anticipating = false
 				return true
 			_anticipate(delta)
-			if _try_drop_to_hang() or _try_stand_grab() or _try_grab():
+			if _try_vault() or _try_drop_to_hang() or _try_stand_grab() or _try_grab():
 				weight_at_catch = hands.weight if hands != null else 0.0
 				anticipating = false
 				return true
@@ -294,6 +298,8 @@ func update(delta: float) -> bool:
 			_on_wall(delta)
 		State.HOP:
 			_hop_step(delta)
+		State.VAULT:
+			_vault_step(delta)
 	if state != State.FREE: # (a handler may have let go in this very frame: its fade-out is next frame's)
 		_fade_in_step(delta)
 	return true
@@ -886,8 +892,79 @@ func _start_slip() -> void:
 	feet.kick(0.8)
 
 
+## Vaulting (Assassin's Creed / Uncharted): running at an obstacle 0.45-1.3 m high and at most 1.2 m deep (a wall, a crate, a car) with the run key held (or the action key tapped) goes over it: a quick
+## arc over its top with one hand on it, landing on the far side still running. `ClimbProbe.find_vault` finds it (native).
+var vault_enabled := true
+var vaults_made := 0
+var _vault: Dictionary = {}
+var _vault_from := Vector3.ZERO
+var _vault_t := 0.0
+var _vault_len := 0.8
+var _vault_speed := 0.0
+var _vault_clip := &""
+
+
+func _try_vault() -> bool:
+	if not vault_enabled or _cooldown > 0.0 or not _player.is_on_floor() or _player.body == null:
+		return false
+	var flat := Vector3(_player.velocity.x, 0.0, _player.velocity.z)
+	if flat.length() < VAULT_MIN_SPEED:
+		return false
+	if not (Input.is_action_pressed(&"sprint") or Input.is_action_just_pressed(&"jump")):
+		return false
+	var found := ClimbProbe.find_vault(_player.get_world_3d(), _player.global_position, flat.normalized(), _player.collision_mask, [_player.get_rid()])
+	if found.is_empty():
+		return false
+	var to_face := ((found["point"] as Vector3) - _player.global_position)
+	to_face.y = 0.0
+	if to_face.length() > VAULT_START_DISTANCE: # (still too far from it)
+		return false
+	_vault = found
+	_vault_from = _player.global_position
+	_vault_t = 0.0
+	_vault_speed = flat.length()
+	_vault_len = clampf(VAULT_BASE_TIME + (found["depth"] as float) * 0.25, 0.55, 1.1)
+	_vault_clip = &"gvhmr_HY_VaultLow_s0" if (found["top"] as float) - _player.global_position.y < 0.95 else &"gvhmr_HY_VaultWaist_s0"
+	if not (_generated_ok and _player.body.anim_player.has_animation("moves/" + _vault_clip)):
+		_vault_clip = &""
+	if _vault_clip != &"":
+		_player.body.anim_player.play("moves/" + _vault_clip, 0.1, 2.5 / _vault_len * 0.6)
+	state = State.VAULT
+	vaults_made += 1
+	_player.velocity = Vector3.ZERO
+	return true
+
+
+func _vault_step(delta: float) -> void:
+	_vault_t = minf(_vault_t + delta / _vault_len, 1.0)
+	var p := _vault_t
+	var f: Vector3 = -(_vault["normal"] as Vector3)
+	var land: Vector3 = _vault["land"]
+	var top_y: float = _vault["top"]
+	var s := smoothstep(0.0, 1.0, p)
+	var pos := _vault_from.lerp(land, s)
+	var clear := maxf(top_y - _vault_from.y, 0.0) + VAULT_CLEARANCE # (the body's base peaks above the top: a hand on it, the legs swing over)
+	var arc := sin(PI * smoothstep(0.1, 0.9, p)) * clear
+	pos.y = lerpf(_vault_from.y, land.y, s) + arc
+	_player.global_position = pos
+	face(f, delta)
+	if p >= 1.0:
+		_end_vault(f)
+
+
+func _end_vault(forward: Vector3) -> void:
+	state = State.FREE
+	_cooldown = 0.25
+	_vault = {}
+	_player.velocity = forward * maxf(_vault_speed * 0.85, 3.0)
+	if clips_ok:
+		_clip = &""
+		_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 400
+		_player.body._airborne = false
+
+
 ## The generated clips the climb plays (HY-Motion, task 109): the leaps. They are loaded into the player's animation library at setup, only these (the whole pack is off by default).
-const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0"]
+const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0"]
 var generated_clips_enabled := true
 var _generated_ok := false
 var _leap_clip := &""

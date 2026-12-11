@@ -909,7 +909,7 @@
   "category": "Jump",
   "rating": "usable",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person jumps forward across a gap with both arms stretched out to grab a ledge."
@@ -919,7 +919,7 @@
   "category": "Jump",
   "rating": "unrated",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person jumps forward across a gap with both arms stretched out to grab a ledge."
@@ -929,7 +929,7 @@
   "category": "Jump",
   "rating": "usable",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person jumps straight up reaching with both arms to grab a high ledge."
@@ -939,7 +939,7 @@
   "category": "Jump",
   "rating": "unrated",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person jumps straight up reaching with both arms to grab a high ledge."
@@ -949,7 +949,7 @@
   "category": "Jump",
   "rating": "usable",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hanging from a ledge jumps sideways to the right to another ledge, arms reaching."
@@ -959,7 +959,7 @@
   "category": "Jump",
   "rating": "unrated",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hanging from a ledge jumps sideways to the right to another ledge, arms reaching."
@@ -969,7 +969,7 @@
   "category": "Jump",
   "rating": "usable",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hanging from a ledge jumps sideways to the left to another ledge, arms reaching."
@@ -979,7 +979,7 @@
   "category": "Jump",
   "rating": "unrated",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hanging from a ledge jumps sideways to the left to another ledge, arms reaching."
@@ -1229,7 +1229,7 @@
   "category": "Climb",
   "rating": "usable",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person runs and vaults over a low wall with one hand on top."
@@ -1239,7 +1239,7 @@
   "category": "Climb",
   "rating": "unrated",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person runs and vaults over a low wall with one hand on top."
@@ -1249,7 +1249,7 @@
   "category": "Climb",
   "rating": "usable",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person vaults over a waist high wall using both hands."
@@ -1259,7 +1259,7 @@
   "category": "Climb",
   "rating": "unrated",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person vaults over a waist high wall using both hands."

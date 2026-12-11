@@ -171,6 +171,7 @@ void ClimbProbeNative::_bind_methods() {
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("follow", "world", "ledge", "point", "mask", "exclude"), &ClimbProbeNative::follow);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_below", "world", "feet", "forward", "mask", "exclude"), &ClimbProbeNative::find_below);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("ground_within", "world", "at", "distance", "mask", "exclude"), &ClimbProbeNative::ground_within);
+	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_vault", "world", "feet", "forward", "mask", "exclude"), &ClimbProbeNative::find_vault);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_corner", "world", "ledge", "side", "mask", "exclude"), &ClimbProbeNative::find_corner);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_next", "world", "ledge", "direction", "mask", "exclude", "reach_scale"), &ClimbProbeNative::find_next, DEFVAL(1.0));
 }
@@ -358,4 +359,83 @@ Dictionary ClimbProbeNative::find_corner(const Ref<World3D> &p_world, const Dict
 		return found;
 	}
 	return Dictionary();
+}
+
+
+// An obstacle to vault: running at it (`forward`, horizontal) there is a face ahead whose flat top is 0.45 to 1.3 m over the feet (lower is stepped on, higher is a ledge to hang from), the top at most 1.2 m
+// deep, nothing at head height in the way, and ground beyond it (no more than 1.2 m lower) with room to land. {point (the lip on the near face), normal (toward the player), top, depth, land} or {}.
+Dictionary ClimbProbeNative::find_vault(const Ref<World3D> &p_world, const Vector3 &p_feet, const Vector3 &p_forward, int64_t p_mask, const TypedArray<RID> &p_exclude) {
+	Cast c(p_world, p_mask, p_exclude);
+	Vector3 up(0, 1, 0);
+	Vector3 f(p_forward.x, 0.0, p_forward.z);
+	if (f.length_squared() < 0.25) {
+		return Dictionary();
+	}
+	f = f.normalized();
+	// nothing at head height straight ahead (that would be a wall, not an obstacle)
+	for (double h : { 1.5, 1.8 }) {
+		Vector3 from = p_feet + up * (real_t)h;
+		if (!c.ray(from, from + f * (real_t)0.9).is_empty()) {
+			return Dictionary();
+		}
+	}
+	Dictionary face;
+	for (double h : { 0.35, 0.7, 1.05 }) {
+		Vector3 from = p_feet + up * (real_t)h;
+		Dictionary hit = c.ray(from, from + f * (real_t)0.9);
+		if (!hit.is_empty() && std::fabs(vec(hit, "normal").y) < 0.3) {
+			face = hit;
+			break;
+		}
+	}
+	if (face.is_empty()) {
+		return Dictionary();
+	}
+	bool ok = false;
+	Vector3 n = horizontal_unit(vec(face, "normal"), ok);
+	if (!ok || n.dot(-f) < 0.6) {
+		return Dictionary();
+	}
+	Vector3 at = vec(face, "position");
+	Vector3 above = at - n * (real_t)0.12 + up * (real_t)1.5;
+	Dictionary top = c.ray(above, above - up * (real_t)1.7);
+	if (top.is_empty() || vec(top, "normal").y < FLAT) {
+		return Dictionary();
+	}
+	double top_y = vec(top, "position").y;
+	double rise = top_y - p_feet.y;
+	if (rise < 0.45 || rise > 1.3) {
+		return Dictionary();
+	}
+	double depth = 0.0;
+	for (double k = 0.0; k < 1.7; k += 0.1) {
+		Vector3 p = at - n * (real_t)(0.12 + k);
+		Vector3 from = Vector3(p.x, (real_t)(top_y + 0.3), p.z);
+		Dictionary hit = c.ray(from, from - up * (real_t)0.6);
+		if (hit.is_empty() || std::fabs(vec(hit, "position").y - top_y) > 0.08) {
+			break;
+		}
+		depth = k + 0.1;
+	}
+	if (depth > 1.2 || depth < 0.05) {
+		return Dictionary();
+	}
+	Vector3 land_at = at - n * (real_t)(depth + 0.6);
+	Vector3 gfrom(land_at.x, (real_t)(top_y + 0.6), land_at.z);
+	Dictionary ground = c.ray(gfrom, gfrom - up * (real_t)2.6);
+	if (ground.is_empty() || vec(ground, "normal").y < 0.7) {
+		return Dictionary();
+	}
+	double land_y = vec(ground, "position").y;
+	if (land_y < p_feet.y - 1.2) {
+		return Dictionary();
+	}
+	Vector3 head_from(land_at.x, (real_t)(land_y + 0.1), land_at.z);
+	if (!c.ray(head_from, head_from + up * (real_t)1.8).is_empty()) {
+		return Dictionary();
+	}
+	Dictionary d = ledge_of(Vector3(at.x, (real_t)top_y, at.z), n, top_y);
+	d["depth"] = depth;
+	d["land"] = Vector3(land_at.x, (real_t)land_y, land_at.z);
+	return d;
 }

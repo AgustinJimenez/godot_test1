@@ -1,0 +1,107 @@
+extends Node3D
+## Vaulting (task 109): the player runs (sprint held) at obstacles of several heights and depths. Vaultable ones (0.5-1.2 m high, up to 1.2 m deep) are gone over and landed beyond;
+## a deep one (2 m) and a tall one (1.6 m) are not vaulted. `-- --vault-check [--video]` prints one VAULT_CHECK line (PASS / FAIL and the numbers).
+
+const PLAYER_SCENE := preload("res://actors/player/player.tscn")
+const INSTALL_V2 := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
+const INSTALL_CLIMB := preload("res://actors/player/climb/player_climb_install.gd")
+# (height, depth, should vault)
+const CASES := [[0.6, 0.3, true], [0.9, 0.3, true], [1.2, 0.4, true], [0.9, 1.0, true], [0.9, 2.0, false], [1.7, 0.4, false]]
+const RUN_FRAMES := 260
+
+var player: Player
+var climb: PlayerClimb
+var _check := false
+var _video := false
+var _camera: Camera3D
+var _case := 0
+var _frame_in_case := 0
+var _vaults_before := 0
+var _results: Array[String] = []
+var _failures: Array[String] = []
+
+
+func _ready() -> void:
+	_check = "--vault-check" in OS.get_cmdline_user_args()
+	_video = "--video" in OS.get_cmdline_user_args()
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
+	add_child(light)
+	_box(Vector3(0.0, -0.2, 0.0), Vector3(80.0, 0.4, 80.0))
+	for i in CASES.size():
+		var c: Array = CASES[i]
+		_box(Vector3(float(i) * 4.0, (c[0] as float) * 0.5, 0.0), Vector3(2.0, c[0], c[1]))
+	player = PLAYER_SCENE.instantiate() as Player
+	add_child(player)
+	INSTALL_V2.install(player.body, player.skeleton)
+	climb = INSTALL_CLIMB.install(player)
+	_begin_case()
+	if _video:
+		_camera = Camera3D.new()
+		add_child(_camera)
+		_camera.make_current()
+
+
+func _box(at: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	shape.shape = box
+	body.add_child(shape)
+	var mesh := MeshInstance3D.new()
+	var box_mesh := BoxMesh.new()
+	box_mesh.size = size
+	mesh.mesh = box_mesh
+	body.add_child(mesh)
+	add_child(body)
+	body.position = at
+
+
+func _begin_case() -> void:
+	var x := float(_case) * 4.0
+	player.global_position = Vector3(x, 0.05, 5.0)
+	player.velocity = Vector3.ZERO
+	player.rotation.y = 0.0
+	_frame_in_case = 0
+	_vaults_before = climb.vaults_made
+
+
+func _physics_process(_delta: float) -> void:
+	if not _check and not _video:
+		return
+	_frame_in_case += 1
+	player.movement_input_override = Vector2(0.0, -1.0)
+	Input.action_press(&"sprint")
+	if _frame_in_case >= RUN_FRAMES:
+		_end_case()
+
+
+func _end_case() -> void:
+	var c: Array = CASES[_case]
+	var vaulted := climb.vaults_made - _vaults_before
+	var beyond := player.global_position.z < -(c[1] as float) * 0.5 - 0.2
+	var expected: bool = c[2]
+	var ok := (vaulted == 1 and beyond) if expected else (vaulted == 0)
+	_results.append("%.1fx%.1f:%s" % [c[0], c[1], "vault" if vaulted > 0 else "blocked"])
+	if not ok:
+		_failures.append("case %.1f m high %.1f m deep: vaults %d, z %.2f (expected %s)" % [c[0], c[1], vaulted, player.global_position.z, "a vault and landing beyond" if expected else "no vault"])
+	_case += 1
+	if _case >= CASES.size():
+		_finish()
+	else:
+		_begin_case()
+
+
+func _process(_delta: float) -> void:
+	if _camera != null and player != null:
+		var focus := player.global_position + Vector3(0.0, 0.9, 0.0)
+		_camera.look_at_from_position(focus + Vector3(3.6, 0.5, 0.0), focus)
+
+
+func _finish() -> void:
+	set_physics_process(false)
+	Input.action_release(&"sprint")
+	print("VAULT_CHECK %s %s %s" % ["PASS" if _failures.is_empty() else "FAIL", " ".join(_results), "; ".join(_failures)])
+	get_tree().quit(0 if _failures.is_empty() else 1)

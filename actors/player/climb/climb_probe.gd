@@ -221,6 +221,14 @@ static func find_corner(world: World3D, ledge: Dictionary, side: int, mask: int,
 	return native.call(&"find_corner", world, ledge, side, mask, exclude)
 
 
+## An obstacle to vault running at it (a face ahead, a flat top 0.45-1.3 m over the feet and at most 1.2 m deep, ground to land on beyond): {point, normal, top, depth, land}. Native only.
+static func find_vault(world: World3D, feet: Vector3, forward: Vector3, mask: int, exclude: Array[RID]) -> Dictionary:
+	var native := _native_probe()
+	if native == null:
+		return {}
+	return native.call(&"find_vault", world, feet, forward, mask, exclude)
+
+
 static func _next_reach(way: Vector2) -> float:
 	if way.y > 0.35:
 		return NEXT_REACH_UP
