@@ -52,6 +52,9 @@ var _hold_hops0 := 0
 var _hold_hops := 0
 var _hold_y0 := 0.0
 var _hold_rise := 0.0
+var _compared := false
+var _native_checked := 0
+var _native_diffs := 0
 var _hint_stage := 0
 var _hint_frames := 0
 var _hint_peak := 0.0
@@ -236,6 +239,9 @@ func _physics_process(_delta: float) -> void:
 		"hint": # holding a direction with an edge there, without the action key: the nearer arm stretches toward it (and nothing hops); letting go, it comes back
 			if not climb.ready_for_input():
 				return
+			if _hint_stage == 0 and not _compared:
+				_compared = true
+				_compare_native()
 			if _hint_stage == 0:
 				_set_move(Vector2(0.0, -1.0))
 				_hint_frames += 1
@@ -704,6 +710,46 @@ func _diagonals() -> void:
 
 ## The direction the player holds. Normally through the player's input override; with `--real-input` through the real input actions (move_forward / move_back / move_left / move_right and jump
 ## pressed as a key would be), so that the whole climb is driven the way a player's keys drive it.
+## The native edge finder (ClimbProbeNative) and the script it ports, asked the same questions from the ledge the character hangs on: sixteen directions, then `find` from the ground and `follow`.
+func _compare_native() -> void:
+	if not ClassDB.class_exists(&"ClimbProbeNative"):
+		return
+	var world := player.get_world_3d()
+	var ex: Array[RID] = [player.get_rid()]
+	var ledge: Dictionary = climb._ledge
+	for i in 16:
+		var angle := TAU * float(i) / 16.0
+		var dir := Vector2(cos(angle), sin(angle))
+		ClimbProbe.use_native = true
+		var a := ClimbProbe.find_next(world, ledge, dir, player.collision_mask, ex)
+		ClimbProbe.use_native = false
+		var b := ClimbProbe.find_next(world, ledge, dir, player.collision_mask, ex)
+		ClimbProbe.use_native = true
+		_native_checked += 1
+		if not _same_ledge(a, b):
+			_native_diffs += 1
+	var feet := player.global_position
+	for dir3 in [Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 0, 1), -(ledge["normal"] as Vector3)]:
+		ClimbProbe.use_native = true
+		var a2 := ClimbProbe.find(world, feet, dir3, player.collision_mask, ex)
+		var a3 := ClimbProbe.follow(world, ledge, (ledge["point"] as Vector3) + Vector3(0.3, 0.0, 0.0), player.collision_mask, ex)
+		ClimbProbe.use_native = false
+		var b2 := ClimbProbe.find(world, feet, dir3, player.collision_mask, ex)
+		var b3 := ClimbProbe.follow(world, ledge, (ledge["point"] as Vector3) + Vector3(0.3, 0.0, 0.0), player.collision_mask, ex)
+		ClimbProbe.use_native = true
+		_native_checked += 2
+		if not _same_ledge(a2, b2):
+			_native_diffs += 1
+		if not _same_ledge(a3, b3):
+			_native_diffs += 1
+
+
+func _same_ledge(a: Dictionary, b: Dictionary) -> bool:
+	if a.is_empty() or b.is_empty():
+		return a.is_empty() and b.is_empty()
+	return (a["point"] as Vector3).distance_to(b["point"] as Vector3) < 0.001 and (a["normal"] as Vector3).distance_to(b["normal"] as Vector3) < 0.001 and absf(float(a["top"]) - float(b["top"])) < 0.001
+
+
 func _set_move(direction: Vector2) -> void:
 	if not _real_input:
 		player.movement_input_override = direction
@@ -806,6 +852,8 @@ func _finish() -> void:
 		_failures.append("the direction hint: arm stretched %.2f (wanted 0.8+), hand %.2f m above its hold (wanted 0.2+), %.2f left after letting go (wanted under 0.1)" % [_hint_peak, _hint_rise, _hint_after])
 	if _look_up_peak < 0.15 or _look_right_peak < 0.15 or is_equal_approx(_look_mult_a, _look_mult_b):
 		_failures.append("the head did not face the direction held with its own strength each time: up %.2f rad (wanted 0.15+), right %.2f rad (wanted 0.15+), strengths %.2f / %.2f (must differ)" % [_look_up_peak, _look_right_peak, _look_mult_a, _look_mult_b])
+	if _native_diffs > 0:
+		_failures.append("the native edge finder differs from the script in %d of %d queries" % [_native_diffs, _native_checked])
 	if _hold_hops < 4 or _hold_rise < 2.0:
 		_failures.append("holding the action key and forward did not keep climbing: %d hops, %.2f m up in %d frames (wanted 4+ hops, 2+ m)" % [_hold_hops, _hold_rise, _cont_run])
 	if _feet_jump > 0.05:
@@ -820,6 +868,6 @@ func _finish() -> void:
 	var up_pace := (_highest - _pace_up_y) / maxf(float(_pace_up_end - _pace_up_start) / 60.0, 0.01)
 	var down_pace := (_pace_down_y - _pace_down_y_end) / maxf(float(_pace_down_end - _pace_down_start) / 60.0, 0.01)
 	print("TALL_PACE up %.2f m/s (%.1f m in %.1f s), down %.2f m/s (%.1f m in %.1f s)" % [up_pace, _highest - _pace_up_y, float(_pace_up_end - _pace_up_start) / 60.0, down_pace, _pace_down_y - _pace_down_y_end, float(_pace_down_end - _pace_down_start) / 60.0])
-	print("TALL_CHECK %s human=%s/%d/miss%d/off%d real_input=%s detours=%d highest=%.2f hops up/down/side/diag=%d/%d/%d/%d snaps=turn%.0f/move%.0f/body%d hint=%.2f/%.2f/%.2f look=up%.2f/right%.2f feet_jump=%.3f hold=%d/%.1f hand_error=%.3f tiles=%d hang_frames=%d %s" % [
-			"PASS" if _failures.is_empty() else "FAIL", str(_human), _human_hops, _human_misses, _human_off_target, str(_real_input), _detours, _highest, _hops_up, _hops_down, _hops_side, _hops_diag, worst_turn, worst_move, body_wide, _hint_peak, _hint_rise, _hint_after, _look_up_peak, _look_right_peak, _feet_jump, _hold_hops, _hold_rise, _hand_error_worst, _tiles.size(), _hang_frames, "; ".join(_failures)])
+	print("TALL_CHECK %s human=%s/%d/miss%d/off%d real_input=%s detours=%d highest=%.2f hops up/down/side/diag=%d/%d/%d/%d snaps=turn%.0f/move%.0f/body%d hint=%.2f/%.2f/%.2f look=up%.2f/right%.2f feet_jump=%.3f hold=%d/%.1f native=%d/%d hand_error=%.3f tiles=%d hang_frames=%d %s" % [
+			"PASS" if _failures.is_empty() else "FAIL", str(_human), _human_hops, _human_misses, _human_off_target, str(_real_input), _detours, _highest, _hops_up, _hops_down, _hops_side, _hops_diag, worst_turn, worst_move, body_wide, _hint_peak, _hint_rise, _hint_after, _look_up_peak, _look_right_peak, _feet_jump, _hold_hops, _hold_rise, _native_diffs, _native_checked, _hand_error_worst, _tiles.size(), _hang_frames, "; ".join(_failures)])
 	get_tree().quit()

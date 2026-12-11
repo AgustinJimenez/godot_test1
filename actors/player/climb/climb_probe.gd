@@ -14,10 +14,26 @@ const FLAT := 0.9 # normal.y of a surface that counts as a top
 const SAME_TOP := 0.12 # m a ledge may rise or fall along a shimmy step
 const EDGE_USUAL_REACH := 2.3 # m over the feet: the height of a catch the body makes most easily (the edge search tries nearest this first)
 
+## The native port (`ClimbProbeNative`, native/planet_crust/src/climb_probe_native.cpp, task 109) does the work when the library is loaded; the script below is the same maths, the fallback
+## and the reference the lab compares it with (`use_native = false` makes the script run).
+static var use_native := true
+static var _native: Object = null
+
+
+static func _native_probe() -> Object:
+	if not use_native:
+		return null
+	if _native == null and ClassDB.class_exists(&"ClimbProbeNative"):
+		_native = ClassDB.instantiate(&"ClimbProbeNative")
+	return _native
+
 
 ## From `feet` looking along `forward` (horizontal). {} when there is no ledge in reach.
 static func find(world: World3D, feet: Vector3, forward: Vector3, mask: int,
 		exclude: Array[RID]) -> Dictionary:
+	var native := _native_probe()
+	if native != null:
+		return native.call(&"find", world, feet, forward, mask, exclude)
 	var space := world.direct_space_state
 	for height: float in WALL_HEIGHTS:
 		var from := feet + Vector3.UP * height
@@ -65,6 +81,9 @@ static func _find_edge(space: PhysicsDirectSpaceState3D, feet: Vector3, forward:
 ## {} at the end of the ledge (no wall, no top, or a top that jumped by more than SAME_TOP).
 static func follow(world: World3D, ledge: Dictionary, point: Vector3, mask: int,
 		exclude: Array[RID]) -> Dictionary:
+	var native := _native_probe()
+	if native != null:
+		return native.call(&"follow", world, ledge, point, mask, exclude)
 	var space := world.direct_space_state
 	var normal: Vector3 = ledge["normal"]
 	var top_y: float = ledge["top"]
@@ -101,6 +120,9 @@ static func _ray(space: PhysicsDirectSpaceState3D, from: Vector3, to: Vector3, m
 ## the ground goes on ahead (a step, not a drop) or there is no wall face under the edge.
 static func find_below(world: World3D, feet: Vector3, forward: Vector3, mask: int,
 		exclude: Array[RID]) -> Dictionary:
+	var native := _native_probe()
+	if native != null:
+		return native.call(&"find_below", world, feet, forward, mask, exclude)
 	var space := world.direct_space_state
 	var out := feet + forward * 0.8
 	if not _ray(space, out + Vector3.UP * 0.1, out - Vector3.UP * 0.4, mask, exclude).is_empty():
@@ -119,6 +141,9 @@ static func find_below(world: World3D, feet: Vector3, forward: Vector3, mask: in
 ## True when something solid is within `distance` below `at`.
 static func ground_within(world: World3D, at: Vector3, distance: float, mask: int,
 		exclude: Array[RID]) -> bool:
+	var native := _native_probe()
+	if native != null:
+		return native.call(&"ground_within", world, at, distance, mask, exclude)
 	return not _ray(world.direct_space_state, at + Vector3.UP * 0.1, at - Vector3.UP * distance,
 			mask, exclude).is_empty()
 
@@ -145,6 +170,9 @@ static func find_next(world: World3D, ledge: Dictionary, direction: Vector2, mas
 		exclude: Array[RID]) -> Dictionary:
 	if direction.length_squared() < 0.01:
 		return {}
+	var native := _native_probe()
+	if native != null:
+		return native.call(&"find_next", world, ledge, direction, mask, exclude)
 	var space := world.direct_space_state
 	var normal: Vector3 = ledge["normal"]
 	var right := (-normal).cross(Vector3.UP).normalized()
