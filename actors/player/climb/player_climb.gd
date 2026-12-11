@@ -747,6 +747,8 @@ var _cover_blend := 0.0
 
 var _cover_ledge := false ## the cover is a ledge walk: standing on a narrow ledge beside a wall, facing it, shuffling along it
 var ledge_walks := 0
+var cover_peeks := 0 ## the aim key held in cover: the body stands up out of its crouch to see over the wall (and ducks back when it is let go)
+var _cover_peeking := false
 
 
 func _try_cover() -> bool:
@@ -764,6 +766,7 @@ func _try_cover() -> bool:
 		ledge_walks += 1
 	_states.call(&"cover_begin", found["normal"], COVER_SPEED, distance)
 	_player._crouched = not _cover_ledge
+	_cover_peeking = false
 	_player.velocity = Vector3.ZERO
 	state = State.COVER
 	covers_taken += 1
@@ -791,9 +794,14 @@ func _cover_step(delta: float) -> void:
 	_cover["normal"] = Vector3((hit["normal"] as Vector3).x, 0.0, (hit["normal"] as Vector3).z).normalized()
 	_player.velocity = r["velocity"]
 	_player.move_and_slide()
+	var peek := not _cover_ledge and Input.is_action_pressed(&"aim") # (pop up over the wall to look and aim, duck back down when the key is let go)
+	if peek and not _cover_peeking:
+		cover_peeks += 1
+	_cover_peeking = peek
+	_player._crouched = not (peek or _cover_ledge)
 	face(-(r["facing"] as Vector3) if _cover_ledge else r["facing"], delta)
 	_player._update_capsule(delta)
-	_player.body.update_motion(not _cover_ledge, false, r["speed"], false, true, 0.0, delta, false, Vector2(input.x, 0.0))
+	_player.body.update_motion(not (peek or _cover_ledge), false, r["speed"], false, true, 0.0, delta, false, Vector2(input.x, 0.0))
 	if bool(r["done"]):
 		_end_cover(r["exit_velocity"])
 

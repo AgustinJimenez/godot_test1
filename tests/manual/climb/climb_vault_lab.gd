@@ -549,6 +549,16 @@ func _cover_step_lab() -> void:
 		var gap2 := player.global_position.z - 0.2
 		if absf(gap2 - 0.42) > 0.15:
 			_failures.append("%.2f m from the wall after sliding (0.42)" % gap2)
+	elif _cover_frame == 132:
+		Input.action_press(&"aim") # (pop up over the wall)
+	elif _cover_frame == 145:
+		if player._crouched or climb.cover_peeks != 1 or climb.state != PlayerClimb.State.COVER:
+			_failures.append("aim in cover did not stand it up (crouched %s, peeks %d, state %d)" % [player._crouched, climb.cover_peeks, climb.state])
+	elif _cover_frame == 146:
+		Input.action_release(&"aim")
+	elif _cover_frame == 149:
+		if not player._crouched or climb.state != PlayerClimb.State.COVER:
+			_failures.append("letting go of aim did not duck it back down (crouched %s)" % player._crouched)
 	elif _cover_frame == 150:
 		Input.action_press(&"crouch")
 	elif _cover_frame == 152:
