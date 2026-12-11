@@ -723,7 +723,7 @@ func _begin_hop(to: Dictionary, direction: Vector2) -> void:
 	_hint_geom = {}
 	state = State.HOP
 	hops_made += 1
-	feet.stance = 1.0
+	feet.begin_glide((_hop_to["point"] as Vector3).dot((-(_hop_to["normal"] as Vector3)).cross(Vector3.UP).normalized())) # (the legs go with the body to the new hold: no jump into place when the hop ends)
 
 
 ## The ledge between two (the point, the wall's direction and the top, each by the share `e`).
@@ -768,6 +768,8 @@ func _hop_step(delta: float) -> void:
 	var held := _hang_position() + Vector3.UP * arc
 	_player.global_position = _hop_start.lerp(held, smoothstep(0.0, 0.18, p))
 	face(-(_ledge["normal"] as Vector3), delta)
+	feet.glide(e)
+	feet.stance = move_toward(feet.stance, 1.0, STANCE_RATE * delta) # (the legs go from dangling to the climbing stance over the hop, and back at the hang rate after it)
 	_look_aim = _aim_at((_hop_to["point"] as Vector3) + Vector3.UP * 0.05)
 	_look_aim_on = true
 	_look_dir = _hop_dir # (the head goes where the body goes: up, down, along the wall; it eases back as the hop lands)
@@ -797,8 +799,7 @@ func _end_hop() -> void:
 	_grab_pending = false
 	_shimmy_lift = 0.0
 	shuffle.reset((_ledge["point"] as Vector3).dot(right))
-	feet.reset((_ledge["point"] as Vector3).dot(right))
-	feet.stance = 1.0
+	feet.reset((_ledge["point"] as Vector3).dot(right), false)
 	_begin_adapt(0.0, HOP_ADAPT)
 
 

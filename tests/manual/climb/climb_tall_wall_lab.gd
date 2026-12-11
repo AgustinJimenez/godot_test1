@@ -39,6 +39,9 @@ var _pace_down_start := 0
 var _pace_down_end := 0
 var _pace_down_y := 0.0
 var _pace_down_y_end := 0.0
+var _in_hop := false
+var _feet_before: Array = []
+var _feet_jump := 0.0 ## the biggest jump of a foot (m, or of the stance) between the last frame of a hop and the first after it
 var _hop_head_up := 0.0 ## the head lifted while hopping up (rad)
 var _look_up_peak := 0.0 ## the head lifted for up (rad)
 var _look_right_peak := 0.0 ## the head turned to the right for up-right (rad)
@@ -512,6 +515,8 @@ func _human_step(up: bool, limit := -1, next_phase := "") -> void:
 		_fail("the player let go (a key press that was not a hop) at y %.2f" % player.global_position.y)
 		return
 	if climb.state == PlayerClimb.State.HOP:
+		_feet_before = [climb.feet.along(&"left"), climb.feet.along(&"right"), climb.feet.height(&"left"), climb.feet.height(&"right"), climb.feet.stance]
+		_in_hop = true
 		if climb._hop_dir.y > 0.35 and climb._hop_t > 0.3:
 			_hop_head_up = maxf(_hop_head_up, climb.ledge_hands.head_pitch)
 		if _human_waiting:
@@ -519,6 +524,11 @@ func _human_step(up: bool, limit := -1, next_phase := "") -> void:
 			_human_hops += 1
 		_set_move(Vector2.ZERO) # (the keys are let go once the hop has begun)
 		return
+	if _in_hop and not _feet_before.is_empty():
+		_in_hop = false
+		var now := [climb.feet.along(&"left"), climb.feet.along(&"right"), climb.feet.height(&"left"), climb.feet.height(&"right"), climb.feet.stance]
+		for i in 5:
+			_feet_jump = maxf(_feet_jump, absf(float(now[i]) - float(_feet_before[i])))
 	if climb.state != PlayerClimb.State.HANG:
 		return
 	if _human_landing and not _human_waiting: # (the hop is over: did it go the way the keys said? (the climb takes the nearest edge that way, not a particular one))
@@ -766,6 +776,8 @@ func _finish() -> void:
 		_failures.append("the direction hint: arm stretched %.2f (wanted 0.8+), hand %.2f m above its hold (wanted 0.2+), %.2f left after letting go (wanted under 0.1)" % [_hint_peak, _hint_rise, _hint_after])
 	if _look_up_peak < 0.15 or _look_right_peak < 0.15 or is_equal_approx(_look_mult_a, _look_mult_b):
 		_failures.append("the head did not face the direction held with its own strength each time: up %.2f rad (wanted 0.15+), right %.2f rad (wanted 0.15+), strengths %.2f / %.2f (must differ)" % [_look_up_peak, _look_right_peak, _look_mult_a, _look_mult_b])
+	if _feet_jump > 0.05:
+		_failures.append("a foot jumped %.3f m (or the stance) when a hop ended (limit 0.05)" % _feet_jump)
 	if _hop_head_up < 0.12:
 		_failures.append("the head did not look up while the character hopped up (%.2f rad, wanted 0.12+)" % _hop_head_up)
 	if _hops_diag < 2:
@@ -775,6 +787,6 @@ func _finish() -> void:
 	var up_pace := (_highest - _pace_up_y) / maxf(float(_pace_up_end - _pace_up_start) / 60.0, 0.01)
 	var down_pace := (_pace_down_y - _pace_down_y_end) / maxf(float(_pace_down_end - _pace_down_start) / 60.0, 0.01)
 	print("TALL_PACE up %.2f m/s (%.1f m in %.1f s), down %.2f m/s (%.1f m in %.1f s)" % [up_pace, _highest - _pace_up_y, float(_pace_up_end - _pace_up_start) / 60.0, down_pace, _pace_down_y - _pace_down_y_end, float(_pace_down_end - _pace_down_start) / 60.0])
-	print("TALL_CHECK %s human=%s/%d/miss%d/off%d real_input=%s detours=%d highest=%.2f hops up/down/side/diag=%d/%d/%d/%d snaps=turn%.0f/move%.0f/body%d hint=%.2f/%.2f/%.2f look=up%.2f/right%.2f hand_error=%.3f tiles=%d hang_frames=%d %s" % [
-			"PASS" if _failures.is_empty() else "FAIL", str(_human), _human_hops, _human_misses, _human_off_target, str(_real_input), _detours, _highest, _hops_up, _hops_down, _hops_side, _hops_diag, worst_turn, worst_move, body_wide, _hint_peak, _hint_rise, _hint_after, _look_up_peak, _look_right_peak, _hand_error_worst, _tiles.size(), _hang_frames, "; ".join(_failures)])
+	print("TALL_CHECK %s human=%s/%d/miss%d/off%d real_input=%s detours=%d highest=%.2f hops up/down/side/diag=%d/%d/%d/%d snaps=turn%.0f/move%.0f/body%d hint=%.2f/%.2f/%.2f look=up%.2f/right%.2f feet_jump=%.3f hand_error=%.3f tiles=%d hang_frames=%d %s" % [
+			"PASS" if _failures.is_empty() else "FAIL", str(_human), _human_hops, _human_misses, _human_off_target, str(_real_input), _detours, _highest, _hops_up, _hops_down, _hops_side, _hops_diag, worst_turn, worst_move, body_wide, _hint_peak, _hint_rise, _hint_after, _look_up_peak, _look_right_peak, _feet_jump, _hand_error_worst, _tiles.size(), _hang_frames, "; ".join(_failures)])
 	get_tree().quit()

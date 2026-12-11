@@ -52,7 +52,27 @@ var _raised_applied := &"" # the raised side the feet's heights were last set fo
 var _phases := {&"left": [0.0, 1.0, 2.0], &"right": [3.0, 4.0, 5.0]} # the idle sway's own phases
 
 
-func reset(body_u: float) -> void:
+## A hop is coming: the feet will be carried to where they stand for the new hold (`glide` moves them as the hop goes), not put there when it ends.
+func begin_glide(to_body_u: float) -> void:
+	_glide_from = {&"left": [float(_u[&"left"]), float(_h[&"left"])], &"right": [float(_u[&"right"]), float(_h[&"right"])]}
+	_glide_to = {&"left": [to_body_u - LATERAL, _height_of(&"left")], &"right": [to_body_u + LATERAL, _height_of(&"right")]}
+	_lat = {&"left": 0.0, &"right": 0.0}
+	_hj = {&"left": 0.0, &"right": 0.0}
+	_hop.clear()
+	_wait = {&"left": -1.0, &"right": -1.0}
+
+
+func glide(e: float) -> void:
+	for side: StringName in _glide_from:
+		_u[side] = lerpf((_glide_from[side] as Array)[0], (_glide_to[side] as Array)[0], e)
+		_h[side] = lerpf((_glide_from[side] as Array)[1], (_glide_to[side] as Array)[1], e)
+
+
+var _glide_from := {}
+var _glide_to := {}
+
+
+func reset(body_u: float, rephase := true) -> void:
 	_u = {&"left": body_u - LATERAL, &"right": body_u + LATERAL}
 	_lat = {&"left": 0.0, &"right": 0.0}
 	_hj = {&"left": 0.0, &"right": 0.0}
@@ -62,6 +82,8 @@ func reset(body_u: float) -> void:
 	_wait = {&"left": -1.0, &"right": -1.0}
 	_hop.clear()
 	_idle = 0.0
+	if not rephase: # (after a hop: the sway carries on, the legs do not jump)
+		return
 	for side: StringName in _phases:
 		_phases[side] = [rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU]
 
