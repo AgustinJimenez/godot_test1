@@ -1207,8 +1207,9 @@ func _end_wall_run(velocity: Vector3) -> void:
 
 
 ## The generated clips the climb plays (HY-Motion, task 109): the leaps. They are loaded into the player's animation library at setup, only these (the whole pack is off by default).
-const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_HangIdleA_s0", "HY_SlideLow_s2", "HY_RopeC_s0", "HY_SlipOneHand_s0", "HY_HangSwing_s0", "HY_HangTired_s0", "HY_ZipHang_s3", "HY_RopeSwing_s2"]
+const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_HangIdleA_s0", "HY_SlideLow_s2", "HY_RopeC_s0", "HY_SlipOneHand_s0", "HY_HangSwing_s0", "HY_HangTired_s0", "HY_ZipHang_s3", "HY_RopeSwing_s2", "HY_WallUpA_s0", "HY_WallDownR_s1"]
 var generated_clips_enabled := true
+var wall_clips_enabled := true ## the climb up / down clips play on a wall of holds
 var _generated_ok := false
 var _leap_clip := &""
 var _catch_clip := &""
@@ -1505,7 +1506,23 @@ func _on_wall(delta: float) -> void:
 	if _down_time > 0.6: # nothing lower to hold: let go
 		_finish(_wall.normal * 1.0)
 		return
+	_wall_animate(delta, input)
+
+
+## The body on a wall of holds: the generated climb up / down clips play while the stick asks for up / down (the hands and feet are on their holds by IK), the standing pose otherwise.
+func _wall_animate(delta: float, input: Vector2) -> void:
 	animate(delta)
+	if not _generated_ok or not wall_clips_enabled:
+		return
+	var clip := &""
+	if input.y < -0.3:
+		clip = &"gvhmr_HY_WallUpA_s0"
+	elif input.y > 0.3:
+		clip = &"gvhmr_HY_WallDownR_s1"
+	if clip == &"" or not _player.body.anim_player.has_animation("moves/" + clip):
+		_clip = &""
+		return
+	_play(clip, 0.25, 1.0)
 
 
 ## Switches to the hang clips: the wrists sit WRIST_HANG above the capsule, the body HANG_BACK
