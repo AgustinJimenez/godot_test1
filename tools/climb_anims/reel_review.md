@@ -18,3 +18,14 @@ Lowest foot joint (ankle / toe) height over each usable clip, straight from the 
 
 ## Second pack's first picks (reel2, 14 clips, same method)
 partly: SlideLow. no: HangTired, RopeA, RopeB, RopeC, ShimmyA, WallDownB, WallUpD. Unclear (not parsed): DropHang, HangSwing, LadderDownA, PullupLedge, ShimmyB, WallUpC. (This reel was cut before the upright test: WallDownB lies on its back and ShimmyB flips, both are now unpicked.) The reviewer keeps saying no where the prompt needs a rope, ledge or wall that is not in the scene, so these verdicts say little about the climbing ones; its "partly" for the slide is the best match it gave.
+
+## The lab recordings with the real geometry (2026-12-11, VideoChat3-4B, `review_reel.py`)
+These show the walls, pole, zipline and ledges, so the prompts can be judged. Its verdicts, as given:
+- **pole:** "takes hold of the pole, climbs up, comes down, goes around the pole, and jumps off. Yes, it matches the intended motion. No visual problems."
+- **cover:** "crouches behind the wall, slides sideways along it, and then stands up. It matches. No visual problems."
+- **wall run:** "runs along the wall, then jumps off and falls. It matches. No visual problems."
+- **vault:** describes a run, a jump and a landing on the far side of each block (no verdict given; the output repeats itself).
+- **zipline:** "jumps up, grabs a zipline with both hands, and then lets go ... falls to the ground and stands up"; it also says the legs bend at the wrong angle and the body sinks into the ground (the ride itself is not mentioned: the 6 s cut may be too short, the line is 12 m).
+- **slip:** "instead of one hand slipping, both hands slip, and the body swings ... the fall is not smooth ... does not match" (limbs bending, jitter, sinking named).
+- **gap leap:** "attempts to climb the wall but repeatedly fails to reach the next ledge, falling back down" with "jitter". The lab check on the same run records every leap caught (12.3 m climbed), so either the 8 s cut reads the catch-and-hang as a failure or the reviewer is wrong; unverified.
+Net: pole, cover and wall run are confirmed by a model that could see them; the slip, the zipline and the leap are not, and the gap leap contradicts the lab's own numbers.
