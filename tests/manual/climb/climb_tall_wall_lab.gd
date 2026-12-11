@@ -18,7 +18,7 @@ const ROW_GAP := 1.2 ## m between two rows of tiles
 const FIRST_ROW := 2.3 ## m: the lowest tile's top
 const START := Vector3(0.0, 0.05, 3.2)
 const TOP_GOAL := 12.0 ## the body must hang at least this high (the wall top is at 14: the body hangs 1.8 m under it)
-const TIMEOUT_FRAMES := 9000
+const TIMEOUT_FRAMES := 20000
 
 var player: Player
 var _world_root: Node3D ## the wall and its tiles hang under it: `--yaw=DEG` turns the whole wall (the climb finds edges whatever way the wall faces)
@@ -39,6 +39,11 @@ var _pace_down_start := 0
 var _pace_down_end := 0
 var _pace_down_y := 0.0
 var _pace_down_y_end := 0.0
+var _hint_stage := 0
+var _hint_frames := 0
+var _hint_peak := 0.0
+var _hint_rise := -1000.0
+var _hint_after := 1.0
 var _held_keys := {} # action -> true while its key is down
 var _real_input := false ## `--real-input`: the climb is driven through the real input actions, not the override
 var _camera: Camera3D
@@ -175,7 +180,7 @@ func _physics_process(_delta: float) -> void:
 		_highest = maxf(_highest, player.global_position.y)
 		var err := 0.0
 		for side: StringName in [&"left", &"right"]:
-			if climb.hands.targets.has(side) and climb.hands.debug_wrist.has(side) and climb.hands.weight > 0.9:
+			if climb.hands.targets.has(side) and climb.hands.debug_wrist.has(side) and climb.hands.weight > 0.9 and not (side == climb._hint_side and climb._hint_amount > 0.02): # (the hand that stretches toward the next edge is out of reach of its target on purpose)
 				err = maxf(err, (climb.hands.debug_wrist[side] as Vector3).distance_to(climb.hands.targets[side] as Vector3))
 		if climb._time > 0.5:
 			_hand_error_worst = maxf(_hand_error_worst, err)
@@ -202,11 +207,35 @@ func _physics_process(_delta: float) -> void:
 				var res := ClimbProbe.find(player.get_world_3d(), player.global_position, Vector3(0.0, 0.0, -1.0), player.collision_mask, [player.get_rid()])
 				print("PROBE z ", snappedf(player.global_position.z, 0.01), " y ", snappedf(player.global_position.y, 0.01), " vy ", snappedf(player.velocity.y, 0.1), " -> ", res.get("top", "none"), " reason ", ClimbProbe.debug_reason, " cooldown ", climb._cooldown, " on_floor ", player.is_on_floor())
 			if climb.state == PlayerClimb.State.HANG:
-				_pace_up_start = Engine.get_physics_frames()
-				_pace_up_y = player.global_position.y
-				_next("up")
+				_next("hint")
 			elif _phase_frame > 150:
 				_fail("never caught the first tile (z %.2f y %.2f)" % [player.global_position.z, player.global_position.y])
+		"hint": # holding a direction with an edge there, without the action key: the nearer arm stretches toward it (and nothing hops); letting go, it comes back
+			if not climb.ready_for_input():
+				return
+			if _hint_stage == 0:
+				_set_move(Vector2(0.0, -1.0))
+				_hint_frames += 1
+				var rest_target: Vector3 = climb._hold_targets.get(climb._hint_side, Vector3.ZERO)
+				if _hint_frames > 6:
+					_hint_peak = maxf(_hint_peak, climb._hint_amount)
+					if climb.hands.targets.has(climb._hint_side):
+						_hint_rise = maxf(_hint_rise, (climb.hands.targets[climb._hint_side] as Vector3).y - ((climb._ledge["point"] as Vector3).y - 0.1))
+				if climb.state != PlayerClimb.State.HANG:
+					_failures.append("the hint (a direction held without the action key) started a hop or a pull-up")
+					_finish()
+					return
+				if _hint_frames > 60:
+					_hint_stage = 1
+					_hint_frames = 0
+			else:
+				_set_move(Vector2.ZERO)
+				_hint_frames += 1
+				if _hint_frames > 40:
+					_hint_after = climb._hint_amount
+					_pace_up_start = Engine.get_physics_frames()
+					_pace_up_y = player.global_position.y
+					_next("up")
 		"up": # forward + the action key on every ready moment: climb to the top
 			if _human:
 				_human_step(true)
@@ -709,6 +738,8 @@ func _finish() -> void:
 		_failures.append("%d key presses did not hop (the player aimed at a tile in reach)" % _human_misses)
 	if _human and _human_off_target > maxi(_human_hops / 4, 2):
 		_failures.append("%d of %d hops went the wrong way for the keys held" % [_human_off_target, _human_hops])
+	if _hint_peak < 0.8 or _hint_rise < 0.2 or _hint_after > 0.1:
+		_failures.append("the direction hint: arm stretched %.2f (wanted 0.8+), hand %.2f m above its hold (wanted 0.2+), %.2f left after letting go (wanted under 0.1)" % [_hint_peak, _hint_rise, _hint_after])
 	if _hops_diag < 2:
 		_failures.append("only %d diagonal hops" % _hops_diag)
 	if _hand_error_worst > 0.1:
@@ -716,6 +747,6 @@ func _finish() -> void:
 	var up_pace := (_highest - _pace_up_y) / maxf(float(_pace_up_end - _pace_up_start) / 60.0, 0.01)
 	var down_pace := (_pace_down_y - _pace_down_y_end) / maxf(float(_pace_down_end - _pace_down_start) / 60.0, 0.01)
 	print("TALL_PACE up %.2f m/s (%.1f m in %.1f s), down %.2f m/s (%.1f m in %.1f s)" % [up_pace, _highest - _pace_up_y, float(_pace_up_end - _pace_up_start) / 60.0, down_pace, _pace_down_y - _pace_down_y_end, float(_pace_down_end - _pace_down_start) / 60.0])
-	print("TALL_CHECK %s human=%s/%d/miss%d/off%d real_input=%s detours=%d highest=%.2f hops up/down/side/diag=%d/%d/%d/%d snaps=turn%.0f/move%.0f/body%d hand_error=%.3f tiles=%d hang_frames=%d %s" % [
-			"PASS" if _failures.is_empty() else "FAIL", str(_human), _human_hops, _human_misses, _human_off_target, str(_real_input), _detours, _highest, _hops_up, _hops_down, _hops_side, _hops_diag, worst_turn, worst_move, body_wide, _hand_error_worst, _tiles.size(), _hang_frames, "; ".join(_failures)])
+	print("TALL_CHECK %s human=%s/%d/miss%d/off%d real_input=%s detours=%d highest=%.2f hops up/down/side/diag=%d/%d/%d/%d snaps=turn%.0f/move%.0f/body%d hint=%.2f/%.2f/%.2f hand_error=%.3f tiles=%d hang_frames=%d %s" % [
+			"PASS" if _failures.is_empty() else "FAIL", str(_human), _human_hops, _human_misses, _human_off_target, str(_real_input), _detours, _highest, _hops_up, _hops_down, _hops_side, _hops_diag, worst_turn, worst_move, body_wide, _hint_peak, _hint_rise, _hint_after, _hand_error_worst, _tiles.size(), _hang_frames, "; ".join(_failures)])
 	get_tree().quit()

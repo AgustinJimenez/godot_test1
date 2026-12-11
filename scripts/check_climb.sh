@@ -26,5 +26,5 @@ run() {
 run "Climb ledge" res://tests/manual/climb/climb_lab.tscn --climb-check CLIMB_CHECK
 run "Climb wall of holds" res://tests/manual/climb/climb_wall_lab.tscn --wall-check WALL_CHECK
 run "Climb narrow platform" res://tests/manual/climb/climb_balance_lab.tscn --balance-check BALANCE_CHECK
-run "Climb tall wall (free climbing)" res://tests/manual/climb/climb_tall_wall_lab.tscn --tall-check TALL_CHECK 14000
+run "Climb tall wall (free climbing)" res://tests/manual/climb/climb_tall_wall_lab.tscn --tall-check TALL_CHECK 24000
 exit "$status"
