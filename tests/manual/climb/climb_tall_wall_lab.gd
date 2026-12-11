@@ -47,6 +47,11 @@ var _look_up_peak := 0.0 ## the head lifted for up (rad)
 var _look_right_peak := 0.0 ## the head turned to the right for up-right (rad)
 var _look_mult_a := 0.0
 var _look_mult_b := 0.0
+var _cont_run := 0
+var _hold_hops0 := 0
+var _hold_hops := 0
+var _hold_y0 := 0.0
+var _hold_rise := 0.0
 var _hint_stage := 0
 var _hint_frames := 0
 var _hint_peak := 0.0
@@ -268,9 +273,33 @@ func _physics_process(_delta: float) -> void:
 				_hint_frames += 1
 				if _hint_frames > 40:
 					_hint_after = climb._hint_amount
-					_pace_up_start = Engine.get_physics_frames()
-					_pace_up_y = player.global_position.y
-					_next("up")
+					_next("hold")
+		"hold": # the action key and forward held down together, never let go: the hops follow one another by themselves (continuous climbing)
+			if _cont_run == 0:
+				_hold_hops0 = climb.hops_made
+				_hold_y0 = player.global_position.y
+			_cont_run += 1
+			_set_move(Vector2(0.0, -1.0))
+			if _keys:
+				_key(&"jump", true)
+			else:
+				Input.action_press(&"jump")
+			if climb.state == PlayerClimb.State.FREE:
+				_failures.append("continuous climbing let go of the wall")
+				_finish()
+				return
+			if _cont_run > 600 or climb.hops_made - _hold_hops0 >= 4:
+				if _keys:
+					_key(&"jump", false)
+				else:
+					Input.action_release(&"jump")
+				_set_move(Vector2.ZERO)
+				_hold_hops = climb.hops_made - _hold_hops0
+				_hops_up += _hold_hops # (they went up too)
+				_hold_rise = player.global_position.y - _hold_y0
+				_pace_up_start = Engine.get_physics_frames()
+				_pace_up_y = player.global_position.y
+				_next("up")
 		"up": # forward + the action key on every ready moment: climb to the top
 			if _human:
 				_human_step(true)
@@ -777,6 +806,8 @@ func _finish() -> void:
 		_failures.append("the direction hint: arm stretched %.2f (wanted 0.8+), hand %.2f m above its hold (wanted 0.2+), %.2f left after letting go (wanted under 0.1)" % [_hint_peak, _hint_rise, _hint_after])
 	if _look_up_peak < 0.15 or _look_right_peak < 0.15 or is_equal_approx(_look_mult_a, _look_mult_b):
 		_failures.append("the head did not face the direction held with its own strength each time: up %.2f rad (wanted 0.15+), right %.2f rad (wanted 0.15+), strengths %.2f / %.2f (must differ)" % [_look_up_peak, _look_right_peak, _look_mult_a, _look_mult_b])
+	if _hold_hops < 4 or _hold_rise < 2.0:
+		_failures.append("holding the action key and forward did not keep climbing: %d hops, %.2f m up in %d frames (wanted 4+ hops, 2+ m)" % [_hold_hops, _hold_rise, _cont_run])
 	if _feet_jump > 0.05:
 		_failures.append("a foot jumped %.3f m (or the stance) when a hop ended (limit 0.05)" % _feet_jump)
 	var third_person := is_instance_valid(player.camera) and not player.camera.current # (in first person the view is the head: it is not turned)
@@ -789,6 +820,6 @@ func _finish() -> void:
 	var up_pace := (_highest - _pace_up_y) / maxf(float(_pace_up_end - _pace_up_start) / 60.0, 0.01)
 	var down_pace := (_pace_down_y - _pace_down_y_end) / maxf(float(_pace_down_end - _pace_down_start) / 60.0, 0.01)
 	print("TALL_PACE up %.2f m/s (%.1f m in %.1f s), down %.2f m/s (%.1f m in %.1f s)" % [up_pace, _highest - _pace_up_y, float(_pace_up_end - _pace_up_start) / 60.0, down_pace, _pace_down_y - _pace_down_y_end, float(_pace_down_end - _pace_down_start) / 60.0])
-	print("TALL_CHECK %s human=%s/%d/miss%d/off%d real_input=%s detours=%d highest=%.2f hops up/down/side/diag=%d/%d/%d/%d snaps=turn%.0f/move%.0f/body%d hint=%.2f/%.2f/%.2f look=up%.2f/right%.2f feet_jump=%.3f hand_error=%.3f tiles=%d hang_frames=%d %s" % [
-			"PASS" if _failures.is_empty() else "FAIL", str(_human), _human_hops, _human_misses, _human_off_target, str(_real_input), _detours, _highest, _hops_up, _hops_down, _hops_side, _hops_diag, worst_turn, worst_move, body_wide, _hint_peak, _hint_rise, _hint_after, _look_up_peak, _look_right_peak, _feet_jump, _hand_error_worst, _tiles.size(), _hang_frames, "; ".join(_failures)])
+	print("TALL_CHECK %s human=%s/%d/miss%d/off%d real_input=%s detours=%d highest=%.2f hops up/down/side/diag=%d/%d/%d/%d snaps=turn%.0f/move%.0f/body%d hint=%.2f/%.2f/%.2f look=up%.2f/right%.2f feet_jump=%.3f hold=%d/%.1f hand_error=%.3f tiles=%d hang_frames=%d %s" % [
+			"PASS" if _failures.is_empty() else "FAIL", str(_human), _human_hops, _human_misses, _human_off_target, str(_real_input), _detours, _highest, _hops_up, _hops_down, _hops_side, _hops_diag, worst_turn, worst_move, body_wide, _hint_peak, _hint_rise, _hint_after, _look_up_peak, _look_right_peak, _feet_jump, _hold_hops, _hold_rise, _hand_error_worst, _tiles.size(), _hang_frames, "; ".join(_failures)])
 	get_tree().quit()

@@ -40,6 +40,7 @@ const LOOK_DELAY := Vector2(0.04, 0.28) ## s: the reaction time before the head 
 const LOOK_STRENGTH := Vector2(0.75, 1.2) ## how far it goes (drawn each time)
 const LOOK_RISE := 5.0
 const LOOK_BACK := 3.0
+const HOP_REPEAT_AFTER := 0.3 ## s the action key has been held in the hang before the hops repeat by themselves
 const HINT_REACH := 0.42 ## of the way from the held edge to the next the nearer hand stretches
 const HINT_RISE_RATE := 4.0 ## 1/s the arm stretches
 const HINT_BACK_RATE := 5.0 ## and comes back
@@ -178,6 +179,9 @@ var free_climb_enabled := true
 var hops_made := 0 # counted for the lab
 ## The direction hint (as in Uncharted): holding a direction with an edge to go to there, and not pressing the action key, the nearer arm stretches toward that edge, a part of the way, and the head
 ## looks that way; let go of the direction and the arm comes back to its hold.
+## Continuous climbing (Assassin's Creed): the action key held down keeps hopping, to the edge in the direction held, at every moment the character is ready; a tap hops once.
+var continuous_hop := true
+var _jump_held := 0.0
 var hint_enabled := true
 var _hint_geom: Dictionary = {} # the edge hinted at (kept while the arm comes back)
 var _hint_amount := 0.0 # 0..1 how far the arm has stretched
@@ -539,7 +543,9 @@ func _hang(delta: float) -> void:
 	feet.stance = move_toward(feet.stance, 1.0 if shuffle.cycling(want) else 0.0, STANCE_RATE * delta) # (the legs dangle while it hangs still, set themselves on the wall to shimmy)
 	if ready and input.y < -0.5 and _start_mantle():
 		return
-	if ready and Input.is_action_just_pressed(&"jump") and free_climb_enabled and _try_hop(input):
+	_jump_held = _jump_held + delta if Input.is_action_pressed(&"jump") else 0.0
+	var repeating := continuous_hop and free_climb_enabled and Input.is_action_pressed(&"jump") and _jump_held > HOP_REPEAT_AFTER # (the action key held: the next hop begins by itself at each ready moment, in the direction held)
+	if ready and (Input.is_action_just_pressed(&"jump") or repeating) and free_climb_enabled and _try_hop(input):
 		return
 	if ready and Input.is_action_just_pressed(&"jump"):
 		_leap(_ledge["normal"], input)

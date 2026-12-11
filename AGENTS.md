@@ -1270,3 +1270,5 @@ Letting go of the keys at sprint pace (>= 4.2 m/s, a sprint in the last 0.4 s) p
 - **Hop speed:** a hop takes `(0.7 + 0.42 x distance) s` (x 0.88-1.15), 1.5 times the first version, and the settle after it is 50% of an adaptation (`HOP_ADAPT`); the tall wall is climbed at about 0.6 m/s up and 0.55 down.
 
 - **Head look:** in third person the head faces the direction held while hanging (up, down, diagonal; `PlayerClimb._look_dir`): after a reaction time drawn each time the direction is taken up (0.04-0.28 s), by a strength drawn each time (0.75-1.2 x: to the side 0.6 rad, up 0.32 rad, down 0.22 rad), with a slow wander on top, stronger when an edge is there. Pure sideways keeps the shimmy's head turn toward the reaching hand.
+
+- **Continuous climbing (task 109, Assassin's Creed style):** while hanging, the action key held down (more than `HOP_REPEAT_AFTER` 0.3 s) repeats the hop by itself at every ready moment, to the edge in the direction held; a tap hops once as before. `PlayerClimb.continuous_hop` switches it off. `climb_tall_wall_lab` has a `hold` phase (action key + forward never let go: 4 hops, 3.5 m).
