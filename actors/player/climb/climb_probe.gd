@@ -237,6 +237,14 @@ static func find_run_wall(world: World3D, at: Vector3, forward: Vector3, mask: i
 	return native.call(&"find_run_wall", world, at, forward, mask, exclude)
 
 
+## A pole, pipe or post ahead to climb (thin, vertical, both up and down from the chest): {axis, normal (from the pole toward the body), radius, top, bottom}. Native only.
+static func find_pole(world: World3D, at: Vector3, forward: Vector3, mask: int, exclude: Array[RID]) -> Dictionary:
+	var native := _native_probe()
+	if native == null:
+		return {}
+	return native.call(&"find_pole", world, at, forward, mask, exclude)
+
+
 static func _next_reach(way: Vector2) -> float:
 	if way.y > 0.35:
 		return NEXT_REACH_UP

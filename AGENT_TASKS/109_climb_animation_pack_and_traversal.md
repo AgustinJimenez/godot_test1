@@ -26,9 +26,9 @@ Done and checked in the labs (all on `climb-grab`, not played live by the user y
 - [x] 1 Continuous climbing (action key held repeats hops): `climb_tall_wall_lab` hold phase.
 - [x] 2 Gap leaps: `PlayerClimb._try_gap_leap`, `climb_tall_wall_lab --gaps`; plays the generated HY leap clips.
 - [x] 3 Corners (outside / inside): native `find_corner`, `climb_corner_lab`.
-- [~] 4 Other grabs: ladders done (`ClimbLadder`, `climb_wall_lab --ladder`); poles / pipes / rounded edges NOT done (clips for them exist, unrated: HY_PoleUp, RopeClimb).
+- [x] 4 Other grabs: ladders (`ClimbLadder`, `climb_wall_lab --ladder`) and poles / pipes (`State.POLE`, native `find_pole`, `climb_vault_lab --pole-check`); rounded edges / ropes NOT done (HY_RopeClimb exists, unrated).
 - [x] 5 Falling and slipping: native `ClimbGripNative` (slip, fall, recovery; off by default); the generated slip / fall-catch clips exist (HY_SlipOneHand, SlipFall, FallCatch) but are not yet played by the climb.
 - [x] 6 Generated animations: Kimodo (21, weak for climbing: unused) and HY-Motion (82: 41 prompts x 2); 31 clips rated usable; the climb plays the leap and vault ones.
-- [x] 7 Other locomotion: vaulting done (`State.VAULT`, native `find_vault`, `climb_vault_lab`). NOT done: slide (clips exist: HY_SlideFeet), wall run (HY_WallRun), roll on landing (HY_RollLand, the player already has a roll), hard landing, rope / zipline, balance beam turns, cover.
+- [x] 7 Other locomotion: vaulting (`State.VAULT`), sliding (`State.SLIDE`), wall running (`State.WALLRUN`, native `find_run_wall`), poles (`State.POLE`), landing roll (`Player._update_landing_roll`): all with lab checks. NOT done: rope / zipline, balance beam turns, cover, a hard-landing crouch clip (HY_HardLand exists), under-obstacle slides (the slide uses the crouch capsule so it should pass, not tested).
 - Native C++ (`native/planet_crust/src`): ClimbProbeNative (find, follow, find_below, ground_within, find_next, find_corner, find_vault), ClimbGripNative; both precisions rebuilt.
 Next: play the slip / fall-catch / pull-up / hang clips in the climb states; slide + wall run states; poles; HY-Motion variants for more prompts (seeds s1 are installed, unrated); the user's live test of everything.

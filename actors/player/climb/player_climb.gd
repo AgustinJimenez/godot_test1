@@ -8,7 +8,7 @@ extends RefCounted
 ## With the Mixamo hang clips (ClimbClips) the body plays them and the hand IK only fine-tunes the
 ## hands onto the ledge; without them the legs play the fall clip and the arms are IK alone.
 
-enum State { FREE, HANG, MANTLE, WALL, HOP, VAULT, WALLRUN, SLIDE }
+enum State { FREE, HANG, MANTLE, WALL, HOP, VAULT, WALLRUN, SLIDE, POLE }
 
 const GRAB_SPEED_Y := 3.5 # m/s: faster upward than this the jump is still launching
 const HANG_FOOT_OUT := 0.12 # m the ankle is out from the wall face (the foot's thickness)
@@ -46,6 +46,13 @@ const LOOK_DELAY := Vector2(0.04, 0.28) ## s: the reaction time before the head 
 const LOOK_STRENGTH := Vector2(0.75, 1.2) ## how far it goes (drawn each time)
 const LOOK_RISE := 5.0
 const LOOK_BACK := 3.0
+const POLE_UP_SPEED := 1.5 ## m/s up a pole
+const POLE_DOWN_SPEED := 2.4 ## m/s down
+const POLE_TURN_SPEED := 1.0 ## m/s round it
+const POLE_OFFSET := 0.3 ## m the body's middle is out from the pole's surface
+const POLE_BODY_TOP := 1.8 ## m the pole must go above the feet (the hands reach about this far)
+const POLE_JUMP_OUT := 3.0
+const POLE_JUMP_UP := 4.0
 const SLIDE_MIN_SPEED := 4.3 ## m/s to start a slide
 const SLIDE_TIME := 0.9 ## s
 const WALLRUN_MIN_SPEED := 4.2 ## m/s along the wall to start
@@ -293,7 +300,7 @@ func update(delta: float) -> bool:
 				anticipating = false
 				return true
 			_anticipate(delta)
-			if _try_slide() or _try_wall_run(delta) or _try_vault() or _try_drop_to_hang() or _try_stand_grab() or _try_grab():
+			if _try_pole() or _try_slide() or _try_wall_run(delta) or _try_vault() or _try_drop_to_hang() or _try_stand_grab() or _try_grab():
 				weight_at_catch = hands.weight if hands != null else 0.0
 				anticipating = false
 				return true
@@ -313,6 +320,8 @@ func update(delta: float) -> bool:
 			_wall_run_step(delta)
 		State.SLIDE:
 			_slide_step(delta)
+		State.POLE:
+			_pole_step(delta)
 	if state != State.FREE: # (a handler may have let go in this very frame: its fade-out is next frame's)
 		_fade_in_step(delta)
 	return true
@@ -976,6 +985,99 @@ func _end_vault(forward: Vector3) -> void:
 		_player.body._airborne = false
 
 
+## Poles and pipes (Uncharted): the action key (jump) with a thin vertical pole within reach ahead (`ClimbProbe.find_pole`, native) takes hold of it: the body hugs the pole, forward climbs up it at 1.5 m/s,
+## back goes down (2.4 m/s, a slide), left / right goes round it, the action key jumps off backwards, crouch lets go. At the top of the pole it lets go and steps off it forward.
+var pole_enabled := true
+var poles_made := 0
+var _pole: Dictionary = {}
+var _pole_angle := 0.0
+var _pole_y := 0.0
+var _pole_moving := 0.0
+var _pole_probe := 0.0
+var _pole_clip := &""
+
+
+func _try_pole() -> bool:
+	if not pole_enabled or _cooldown > 0.0 or _player.body == null:
+		return false
+	var grounded := _player.is_on_floor()
+	if not (Input.is_action_just_pressed(&"jump") if grounded else (_player.velocity.y < 4.0 and Input.is_action_pressed(&"jump"))):
+		return false
+	var facing := -_player.global_basis.z
+	var found := ClimbProbe.find_pole(_player.get_world_3d(), _player.global_position, facing, _player.collision_mask, [_player.get_rid()])
+	if found.is_empty() or (found["top"] as float) - (found["bottom"] as float) < 1.8:
+		return false
+	_pole = found
+	var n: Vector3 = found["normal"]
+	_pole_angle = atan2(n.x, n.z)
+	_pole_y = clampf(_player.global_position.y, (found["bottom"] as float) - 1.0, (found["top"] as float) - POLE_BODY_TOP)
+	_pole_moving = 0.0
+	_pole_clip = &"gvhmr_HY_PoleUp_s0"
+	if not (_generated_ok and _player.body.anim_player.has_animation("moves/" + _pole_clip)):
+		_pole_clip = &""
+	state = State.POLE
+	poles_made += 1
+	_player.velocity = Vector3.ZERO
+	return true
+
+
+func _pole_step(delta: float) -> void:
+	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
+	var override: Variant = _player.movement_input_override
+	if override is Vector2:
+		input = override as Vector2
+	var radius: float = _pole["radius"]
+	var axis: Vector3 = _pole["axis"]
+	var top: float = _pole["top"]
+	var bottom: float = _pole["bottom"]
+	var vertical := -input.y # up is forward
+	var speed := POLE_UP_SPEED * vertical if vertical > 0.0 else POLE_DOWN_SPEED * vertical
+	_pole_y += speed * delta
+	_pole_angle -= input.x * POLE_TURN_SPEED * delta / (radius + POLE_OFFSET)
+	_pole_moving = move_toward(_pole_moving, absf(vertical), 6.0 * delta)
+	var out := Vector3(sin(_pole_angle), 0.0, cos(_pole_angle))
+	_pole_probe -= delta
+	if _pole_probe <= 0.0: # (the pole's ends are looked for again as the body climbs: the first look only sees a few metres of it)
+		_pole_probe = 0.2
+		var again := ClimbProbe.find_pole(_player.get_world_3d(), Vector3(axis.x, _pole_y, axis.z) + out * (radius + 0.5), -out, _player.collision_mask, [_player.get_rid()])
+		if not again.is_empty():
+			_pole["top"] = maxf(float(_pole["top"]), float(again["top"]))
+			_pole["bottom"] = minf(float(_pole["bottom"]), float(again["bottom"]))
+		elif _pole_y > float(_pole["bottom"]) + 1.0:
+			_pole["top"] = _pole_y + POLE_BODY_TOP - 0.3 # (nothing there: the top of the pole is at the hands)
+	var pos := Vector3(axis.x, _pole_y, axis.z) + out * (radius + POLE_OFFSET)
+	_player.global_position = pos
+	face(-out, delta)
+	if _pole_clip != &"":
+		var ap := _player.body.anim_player
+		if ap.current_animation != "moves/" + _pole_clip:
+			ap.play("moves/" + _pole_clip, 0.15, 0.0)
+		ap.speed_scale = 1.0
+		var anim := ap.get_animation("moves/" + _pole_clip)
+		if anim != null and absf(vertical) > 0.05:
+			var t := fposmod(ap.current_animation_position + vertical * delta * 1.2, anim.length)
+			ap.seek(t, true)
+	if Input.is_action_just_pressed(&"jump"):
+		_end_pole(out * POLE_JUMP_OUT + Vector3.UP * POLE_JUMP_UP)
+	elif Input.is_action_just_pressed(&"crouch") or _pole_y < bottom - 1.0:
+		_end_pole(Vector3.ZERO)
+	elif _pole_y > top - POLE_BODY_TOP + 0.3: # (past the top: it lets go and steps over it)
+		_pole_y = top - POLE_BODY_TOP + 0.3
+		if vertical > 0.3:
+			_end_pole(-out * 2.0 + Vector3.UP * 3.0)
+
+
+func _end_pole(velocity: Vector3) -> void:
+	state = State.FREE
+	_cooldown = 0.4
+	_pole = {}
+	_player.velocity = velocity
+	if clips_ok:
+		_clip = &""
+		_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 300
+		_player.body._airborne = false
+
+
 ## Sliding (Assassin's Creed / Uncharted): crouch while running (sprint held, >= 4.3 m/s) slides along the ground feet first, low (the crouch capsule), slowing to a stop over 0.9 s; the action key jumps out of it.
 ## The player's own physics carry the body (move_and_slide), so it goes under what the low capsule fits under and stops at what is in the way.
 var slide_enabled := true
@@ -1108,7 +1210,7 @@ func _end_wall_run(kick: bool) -> void:
 
 
 ## The generated clips the climb plays (HY-Motion, task 109): the leaps. They are loaded into the player's animation library at setup, only these (the whole pack is off by default).
-const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0"]
+const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0"]
 var generated_clips_enabled := true
 var _generated_ok := false
 var _leap_clip := &""

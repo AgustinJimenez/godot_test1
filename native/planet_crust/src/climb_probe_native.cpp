@@ -56,6 +56,8 @@ struct Cast {
 
 Vector3 vec(const Dictionary &p_d, const char *p_key) { return (Vector3)p_d[p_key]; }
 
+double flat_dist(const Vector3 &p_a, const Vector3 &p_b) { return std::hypot((double)p_a.x - (double)p_b.x, (double)p_a.z - (double)p_b.z); }
+
 Dictionary ledge_of(const Vector3 &p_point, const Vector3 &p_normal, double p_top) {
 	Dictionary d;
 	d["point"] = p_point;
@@ -171,6 +173,7 @@ void ClimbProbeNative::_bind_methods() {
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("follow", "world", "ledge", "point", "mask", "exclude"), &ClimbProbeNative::follow);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_below", "world", "feet", "forward", "mask", "exclude"), &ClimbProbeNative::find_below);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("ground_within", "world", "at", "distance", "mask", "exclude"), &ClimbProbeNative::ground_within);
+	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_pole", "world", "at", "forward", "mask", "exclude"), &ClimbProbeNative::find_pole);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_run_wall", "world", "at", "forward", "mask", "exclude"), &ClimbProbeNative::find_run_wall);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_vault", "world", "feet", "forward", "mask", "exclude"), &ClimbProbeNative::find_vault);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_corner", "world", "ledge", "side", "mask", "exclude"), &ClimbProbeNative::find_corner);
@@ -493,4 +496,88 @@ Dictionary ClimbProbeNative::find_run_wall(const Ref<World3D> &p_world, const Ve
 		best_distance = distance;
 	}
 	return best;
+}
+
+
+// A pole (or a pipe, a post) to climb: ahead of the body at the chest there is a thin vertical thing, hit straight on within 0.9 m but missed 0.3 m to either side (so it is narrower than 0.6 m), still there 0.7 m
+// above and below the chest (it goes up and down). {axis (a point on its middle line at chest height), normal (from the pole toward the body), radius, top (the highest it was seen to go up to 3 m above), bottom} or {}.
+Dictionary ClimbProbeNative::find_pole(const Ref<World3D> &p_world, const Vector3 &p_at, const Vector3 &p_forward, int64_t p_mask, const TypedArray<RID> &p_exclude) {
+	Cast c(p_world, p_mask, p_exclude);
+	Vector3 up(0, 1, 0);
+	Vector3 f(p_forward.x, 0.0, p_forward.z);
+	if (f.length_squared() < 0.25) {
+		return Dictionary();
+	}
+	f = f.normalized();
+	Vector3 side = f.cross(up).normalized();
+	Vector3 chest = p_at + up * (real_t)1.2;
+	Dictionary hit = c.ray(chest, chest + f * (real_t)0.9);
+	if (hit.is_empty() || std::fabs(vec(hit, "normal").y) > 0.3) {
+		return Dictionary();
+	}
+	Vector3 at = vec(hit, "position");
+	// the width: missed 0.3 m to either side at the same depth
+	for (real_t s : { (real_t)-0.3, (real_t)0.3 }) {
+		Vector3 from = chest + side * s;
+		Dictionary beside = c.ray(from, from + f * (real_t)0.9);
+		if (!beside.is_empty() && flat_dist(vec(beside, "position"), at) < 0.35) {
+			return Dictionary(); // a wall, not a pole
+		}
+	}
+	// its width from the two rays that just miss it (a narrow scan across it)
+	double left = 0.0;
+	double right = 0.0;
+	for (double d = 0.01; d <= 0.3; d += 0.01) {
+		Vector3 from = chest + side * (real_t)d;
+		if (c.ray(from, from + f * (real_t)0.9).is_empty() || flat_dist(vec(c.ray(from, from + f * (real_t)0.9), "position"), at) > 0.3) {
+			right = d;
+			break;
+		}
+		right = d;
+	}
+	for (double d = 0.01; d <= 0.3; d += 0.01) {
+		Vector3 from = chest - side * (real_t)d;
+		if (c.ray(from, from + f * (real_t)0.9).is_empty() || flat_dist(vec(c.ray(from, from + f * (real_t)0.9), "position"), at) > 0.3) {
+			left = d;
+			break;
+		}
+		left = d;
+	}
+	double radius = std::max(0.03, (left + right) * 0.5);
+	// it goes up and down
+	for (double dy : { -0.7, 0.7 }) {
+		Vector3 from = chest + up * (real_t)dy;
+		Dictionary v = c.ray(from, from + f * (real_t)0.9);
+		if (v.is_empty() || flat_dist(vec(v, "position"), at) > 0.3) {
+			return Dictionary();
+		}
+	}
+	Vector3 n = (-f);
+	Vector3 axis = at + f * (real_t)radius; // (the surface point pushed in by a radius)
+	// how far it goes up and down
+	double top = p_at.y + 1.2;
+	for (double dy = 0.2; dy <= 4.0; dy += 0.2) {
+		Vector3 from = Vector3(chest.x, (real_t)(chest.y + dy), chest.z);
+		Dictionary v = c.ray(from, from + f * (real_t)0.9);
+		if (v.is_empty() || flat_dist(vec(v, "position"), at) > 0.3) {
+			break;
+		}
+		top = chest.y + dy;
+	}
+	double bottom = chest.y;
+	for (double dy = 0.2; dy <= 3.0; dy += 0.2) {
+		Vector3 from = Vector3(chest.x, (real_t)(chest.y - dy), chest.z);
+		Dictionary v = c.ray(from, from + f * (real_t)0.9);
+		if (v.is_empty() || flat_dist(vec(v, "position"), at) > 0.3) {
+			break;
+		}
+		bottom = chest.y - dy;
+	}
+	Dictionary d;
+	d["axis"] = axis;
+	d["normal"] = n;
+	d["radius"] = radius;
+	d["top"] = top;
+	d["bottom"] = bottom;
+	return d;
 }

@@ -1069,7 +1069,7 @@
   "category": "Climb",
   "rating": "usable",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a vertical pole gripping with both hands and legs."
@@ -1079,7 +1079,7 @@
   "category": "Climb",
   "rating": "unrated",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a vertical pole gripping with both hands and legs."

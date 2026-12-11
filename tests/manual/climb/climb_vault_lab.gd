@@ -11,6 +11,11 @@ const RUN_FRAMES := 260
 
 var player: Player
 var climb: PlayerClimb
+var _pole := false
+var _pole_frame := 0
+var _pole_y0 := 0.0
+var _pole_top_y := 0.0
+var _pole_low_y := 0.0
 var _slide := false
 var _slide_start := Vector3.ZERO
 var _slide_frame := 0
@@ -32,11 +37,30 @@ func _ready() -> void:
 	_check = "--vault-check" in OS.get_cmdline_user_args()
 	_land = "--land-check" in OS.get_cmdline_user_args()
 	_slide = "--slide-check" in OS.get_cmdline_user_args()
+	_pole = "--pole-check" in OS.get_cmdline_user_args()
 	_video = "--video" in OS.get_cmdline_user_args()
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
 	add_child(light)
 	_box(Vector3(0.0, -0.2, 0.0), Vector3(80.0, 0.4, 80.0))
+	if _pole:
+		var pole := StaticBody3D.new()
+		pole.collision_layer = 1
+		var pshape := CollisionShape3D.new()
+		var cyl := CylinderShape3D.new()
+		cyl.radius = 0.08
+		cyl.height = 7.0
+		pshape.shape = cyl
+		pole.add_child(pshape)
+		var pmesh := MeshInstance3D.new()
+		var cmesh := CylinderMesh.new()
+		cmesh.top_radius = 0.08
+		cmesh.bottom_radius = 0.08
+		cmesh.height = 7.0
+		pmesh.mesh = cmesh
+		pole.add_child(pmesh)
+		add_child(pole)
+		pole.position = Vector3(-20.0, 3.5, 0.0)
 	for i in CASES.size():
 		var c: Array = CASES[i]
 		_box(Vector3(float(i) * 4.0, (c[0] as float) * 0.5, 0.0), Vector3(2.0, c[0], c[1]))
@@ -44,7 +68,7 @@ func _ready() -> void:
 	add_child(player)
 	INSTALL_V2.install(player.body, player.skeleton)
 	climb = INSTALL_CLIMB.install(player)
-	if _slide or _land:
+	if _slide or _land or _pole:
 		if _land:
 			_begin_land()
 	else:
@@ -140,7 +164,57 @@ func _slide_step_lab() -> void:
 		get_tree().quit(0 if _failures.is_empty() else 1)
 
 
+func _pole_step_lab() -> void:
+	_pole_frame += 1
+	if _pole_frame == 1:
+		player.global_position = Vector3(-20.0, 0.05, 0.9)
+		player.velocity = Vector3.ZERO
+		player.rotation.y = 0.0
+	elif _pole_frame == 20:
+		Input.action_press(&"jump")
+	elif _pole_frame == 22:
+		Input.action_release(&"jump")
+	if _pole_frame == 40:
+		if climb.state != PlayerClimb.State.POLE:
+			_failures.append("did not take hold of the pole (state %d, %d poles)" % [climb.state, climb.poles_made])
+			_pole_end()
+			return
+		_pole_y0 = player.global_position.y
+	if _pole_frame > 40 and _pole_frame <= 190:
+		player.movement_input_override = Vector2(0.0, -1.0) # (up)
+	elif _pole_frame > 190 and _pole_frame <= 260:
+		player.movement_input_override = Vector2(0.0, 1.0) # (down)
+		_pole_top_y = maxf(_pole_top_y, player.global_position.y)
+	elif _pole_frame > 260 and _pole_frame <= 320:
+		player.movement_input_override = Vector2(1.0, 0.0) # (round it)
+		_pole_low_y = player.global_position.y
+	else:
+		player.movement_input_override = Vector2.ZERO
+	if _pole_frame == 330:
+		Input.action_press(&"jump")
+	elif _pole_frame == 332:
+		Input.action_release(&"jump")
+	if _pole_frame == 400:
+		var rise := _pole_top_y - _pole_y0
+		if rise < 2.0:
+			_failures.append("climbed only %.2f m up the pole" % rise)
+		if _pole_low_y > _pole_top_y - 0.8:
+			_failures.append("did not come down (top %.2f, then %.2f)" % [_pole_top_y, _pole_low_y])
+		if climb.state != PlayerClimb.State.FREE:
+			_failures.append("did not let go of the pole (state %d)" % climb.state)
+		_pole_end()
+
+
+func _pole_end() -> void:
+	set_physics_process(false)
+	print("POLE_CHECK %s rise=%.2f top=%.2f then=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", _pole_top_y - _pole_y0, _pole_top_y, _pole_low_y, "; ".join(_failures)])
+	get_tree().quit(0 if _failures.is_empty() else 1)
+
+
 func _physics_process(_delta: float) -> void:
+	if _pole:
+		_pole_step_lab()
+		return
 	if _slide:
 		_slide_step_lab()
 		return
@@ -175,7 +249,7 @@ func _end_case() -> void:
 func _process(_delta: float) -> void:
 	if _camera != null and player != null:
 		var focus := player.global_position + Vector3(0.0, 0.9, 0.0)
-		_camera.look_at_from_position(focus + Vector3(3.6, 0.5, 0.0), focus)
+		_camera.look_at_from_position(focus + Vector3(0.0, 0.6, 3.6) if _pole else focus + Vector3(3.6, 0.5, 0.0), focus)
 
 
 func _finish() -> void:
