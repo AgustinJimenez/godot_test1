@@ -1,0 +1,28 @@
+{
+  "_note": "Prompts for the climbing / traversal animation pack (AGENT_TASKS/109). feature -> clips. Kimodo SOMA, fixed character phrase for consistency. 'duration' in seconds.",
+  "character": "a lean fit athletic man",
+  "seed": 7,
+  "clips": [
+    {"name": "ClimbHangIdle",      "feature": "hang",        "duration": 4, "prompt": "hangs from a ledge by both hands high above his head, feet dangling, swaying slightly and breathing, holding on"},
+    {"name": "ClimbHopUp",         "feature": "continuous",  "duration": 3, "prompt": "hangs from a wall by his hands and reaches up with one hand to a higher hold, pulls himself up and reaches again, climbing straight up a wall"},
+    {"name": "ClimbHopDown",       "feature": "continuous",  "duration": 3, "prompt": "hangs from a wall by his hands and lowers himself down, letting one hand down to a lower hold at a time, climbing down a wall"},
+    {"name": "ClimbHopLeft",       "feature": "continuous",  "duration": 3, "prompt": "hangs from a ledge by his hands and shuffles sideways to his left, one hand then the other, feet on the wall"},
+    {"name": "ClimbHopRight",      "feature": "continuous",  "duration": 3, "prompt": "hangs from a ledge by his hands and shuffles sideways to his right, one hand then the other, feet on the wall"},
+    {"name": "ClimbHopDiagUpRight","feature": "continuous",  "duration": 3, "prompt": "climbs a wall diagonally up and to the right, reaching to a hold up and right, feet pushing off the wall"},
+    {"name": "ClimbHopDiagUpLeft", "feature": "continuous",  "duration": 3, "prompt": "climbs a wall diagonally up and to the left, reaching to a hold up and left, feet pushing off the wall"},
+    {"name": "ClimbLeapGapForward","feature": "gap_leap",    "duration": 3, "prompt": "takes a running jump forward across a gap with both arms stretched up and forward to catch a ledge, body stretched in the air"},
+    {"name": "ClimbLeapGapUp",     "feature": "gap_leap",    "duration": 3, "prompt": "jumps up from standing with both arms stretched above his head to catch a high ledge, then swings as he catches it"},
+    {"name": "ClimbLeapSideHold",  "feature": "gap_leap",    "duration": 3, "prompt": "hangs from a ledge and jumps sideways to a ledge on his right, flying through the air with his arms reaching, and catches it"},
+    {"name": "ClimbCornerOut",     "feature": "corner",      "duration": 4, "prompt": "hangs from a ledge by his hands and shuffles around an outside corner of a wall, turning his body as he goes around it"},
+    {"name": "ClimbCornerIn",      "feature": "corner",      "duration": 4, "prompt": "hangs from a ledge by his hands and shuffles around an inside corner where two walls meet, turning his body as he goes"},
+    {"name": "ClimbPoleUp",        "feature": "pole",        "duration": 4, "prompt": "climbs up a vertical pole gripping it with both hands and both legs, pulling himself up"},
+    {"name": "ClimbPoleDown",      "feature": "pole",        "duration": 4, "prompt": "slides down a vertical pole gripping it with both hands and both legs"},
+    {"name": "ClimbLadderUp",      "feature": "pole",        "duration": 4, "prompt": "climbs up a ladder, hand over hand, foot over foot, facing the ladder"},
+    {"name": "ClimbLadderDown",    "feature": "pole",        "duration": 4, "prompt": "climbs down a ladder facing the ladder, hand over hand, foot over foot"},
+    {"name": "ClimbFallCatch",     "feature": "fall_slip",   "duration": 3, "prompt": "falls and suddenly catches a ledge with both hands, his body slamming against the wall and swinging, then hangs"},
+    {"name": "ClimbSlipOneHand",   "feature": "fall_slip",   "duration": 3, "prompt": "hangs from a ledge and one hand slips off, the body swinging, he scrambles to grab the ledge again with that hand"},
+    {"name": "ClimbSlipBothHands", "feature": "fall_slip",   "duration": 3, "prompt": "hangs from a ledge by his fingertips, his grip gives way and he lets go and falls backwards"},
+    {"name": "ClimbDropToHang",    "feature": "fall_slip",   "duration": 3, "prompt": "sits on the edge of a ledge, turns, and lowers himself down to hang from the edge by both hands"},
+    {"name": "ClimbPullUpTop",     "feature": "hang",        "duration": 3, "prompt": "hangs from a ledge and pulls himself up and over onto the top, then stands up"}
+  ]
+}
