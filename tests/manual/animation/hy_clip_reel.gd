@@ -53,8 +53,21 @@ func _ready() -> void:
 			continue
 		var clip := GvhmrPack.retarget(GvhmrPack.DIR + "json/%s.json" % name, _skeleton, manifest["humanoid_map"], {
 			"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
-			"hands": String(entry.get("hands", "relaxed")), "force_loop": false})
+			"hands": String(entry.get("hands", "relaxed")), "force_loop": false, "flatten_y": bool(entry.get("flatten_y", false))})
 		library.add_animation(StringName(name), clip)
+		if options.has("report"): # the hips' height along the clip, and how far the end is from the start (a loop pops by that much)
+			for track in clip.get_track_count():
+				if clip.track_get_type(track) == Animation.TYPE_POSITION_3D:
+					var lo := 1e9
+					var hi := -1e9
+					for k in clip.track_get_key_count(track):
+						var y := (clip.track_get_key_value(track, k) as Vector3).y
+						lo = minf(lo, y)
+						hi = maxf(hi, y)
+					var first := (clip.track_get_key_value(track, 0) as Vector3).y
+					var last := (clip.track_get_key_value(track, clip.track_get_key_count(track) - 1) as Vector3).y
+					print("REPORT %s hips y %.2f..%.2f, first %.2f, last %.2f, loop pop %.2f m" % [name, lo, hi, first, last, absf(last - first)])
+					break
 		_clips.append(name)
 	_player.add_animation_library(&"", library)
 	_next()

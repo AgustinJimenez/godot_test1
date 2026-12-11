@@ -1098,6 +1098,8 @@ func _try_pole() -> bool:
 	_pole_moving = 0.0
 	_pole_clip = &"gvhmr_HY_RopeClimb_s0" if (found["radius"] as float) < POLE_ROPE_RADIUS else &"gvhmr_HY_PoleUp_s0" # (a rope: the thin one)
 	if not (_generated_ok and _player.body.anim_player.has_animation("moves/" + _pole_clip)):
+		_pole_clip = &"gvhmr_HY_PoleUp_s0" # (no rope clip loaded: the pole one)
+	if not (_generated_ok and _player.body.anim_player.has_animation("moves/" + _pole_clip)):
 		_pole_clip = &""
 	state = State.POLE
 	poles_made += 1
@@ -1294,7 +1296,7 @@ func _end_wall_run(kick: bool) -> void:
 
 
 ## The generated clips the climb plays (HY-Motion, task 109): the leaps. They are loaded into the player's animation library at setup, only these (the whole pack is off by default).
-const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_RopeClimb_s0", "HY_HangIdleA_s0"]
+const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_HangIdleA_s0"]
 var generated_clips_enabled := true
 var _generated_ok := false
 var _leap_clip := &""

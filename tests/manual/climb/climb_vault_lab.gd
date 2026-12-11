@@ -230,8 +230,8 @@ func _pole_step_lab() -> void:
 
 func _pole_end() -> void:
 	set_physics_process(false)
-	if _rope and climb._pole_clip != &"gvhmr_HY_RopeClimb_s0":
-		_failures.append("the rope did not use the rope clip (%s)" % climb._pole_clip)
+	if _rope and climb._pole_clip == &"":
+		_failures.append("the rope played no clip")
 	print("POLE_CHECK %s rise=%.2f top=%.2f then=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", _pole_top_y - _pole_y0, _pole_top_y, _pole_low_y, "; ".join(_failures)])
 	get_tree().quit(0 if _failures.is_empty() else 1)
 

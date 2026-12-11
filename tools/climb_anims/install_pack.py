@@ -10,8 +10,9 @@ DIR = ROOT / "assets/animation/gvhmr_pack"
 # clips judged usable (stick figures reviewed by eye and by the video model, 2026-12-11) and only the first variant (seed 0) is loaded: a second variant would cost load time (each clip ~0.1 s). run_jump_grab (hips 7-13 m up),
 # hang_idle_tired (the body flies), wall_down (a squat) and ladder_down (a bend) failed the look on the character (reel, 2026-12-11); leap_down and pole_down (hips 2.5-3 m) fail GvhmrPack's library check: kept, unrated, until their root height is fixed.
 CURATED = {"hang_idle_a", "hang_look", "wall_up_a", "wall_up_b", "shimmy_left", "shimmy_right", "hop_up_hold", "pullup_top", "leap_forward", "leap_up",
-           "leap_side_right", "leap_side_left", "ladder_up", "pole_up", "rope_climb", "fall_catch", "slip_one_hand", "slip_fall",
+           "leap_side_right", "leap_side_left", "ladder_up", "pole_up", "fall_catch", "slip_one_hand", "slip_fall",
            "vault_low", "vault_waist", "slide_feet", "roll_land", "hard_land", "wall_run"}
+FLATTEN = {"pole_up", "rope_climb", "ladder_up", "wall_up_a", "wall_up_b"}  # climbs: the clip must end at the height it began (the game moves the body)
 LOOPS = {"hang_idle_a", "hang_idle_tired", "hang_look", "balance_beam"}
 INPLACE = {"hang_idle_a", "hang_idle_tired", "hang_look", "hop_up_hold", "leap_forward", "leap_up", "leap_side_right", "leap_side_left", "vault_low", "vault_waist", "wall_run", "slide_feet", "pole_up"}  # (the body's own motion carries them)
 CATEGORY = {"hang": "Climb", "wall": "Climb", "shimmy": "Climb", "hop": "Climb", "drop": "Climb", "pullup": "Climb", "lower": "Climb", "leap": "Jump", "run": "Jump", "corner": "Climb",
@@ -32,7 +33,7 @@ for meta in names.values():
         shutil.copy2(src, DIR / "json" / f"{name}.json")
         catalog[:] = [e for e in catalog if e["name"] != name]  # (re-running updates the rating)
         catalog.append({"name": name, "category": CATEGORY.get(key.split("_")[0], "Climb"), "rating": "usable" if key in CURATED and seed == 0 else "unrated", "loop": key in LOOPS,
-                        "in_place": key in INPLACE, "speed": 0.0, "hands": "relaxed", "prompt": meta["prompt"]})
+                        "in_place": key in INPLACE, "flatten_y": key in FLATTEN, "speed": 0.0, "hands": "relaxed", "prompt": meta["prompt"]})
         added += 1
 (DIR / "catalog.json").write_text(json.dumps(catalog, indent=1), encoding="utf-8")
 print("added", added, "clips; total", len(catalog))
