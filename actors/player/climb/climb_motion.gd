@@ -78,6 +78,14 @@ static func zip_advance(speed: float, t: float, length: float, dir_y: float, acc
 	return Vector2(new_speed, minf(t + new_speed * delta, length))
 
 
+## (the turn this frame in rad, the share of the walk speed it keeps): a body on a beam faces the way it goes and walks only once the turn left is small.
+static func beam_turn(angle: float, max_rate: float, walk_from: float, walk_to: float, delta: float) -> Vector2:
+	var native := _n()
+	if native != null:
+		return native.call(&"beam_turn", angle, max_rate, walk_from, walk_to, delta)
+	return Vector2(clampf(angle, -max_rate * delta, max_rate * delta), 1.0 - smoothstep(walk_from, walk_to, absf(angle)))
+
+
 static func cover_velocity(along: Vector3, input_x: float, speed: float, normal: Vector3, gap: float, distance: float, blend: float) -> Vector3:
 	var native := _n()
 	if native != null:

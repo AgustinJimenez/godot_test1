@@ -28,6 +28,8 @@ public:
 	static Vector3 pole_position(const Vector3 &p_axis, double p_radius, double p_offset, double p_angle, double p_y);
 	// {speed, t}: the zipline's speed and distance along it after `p_delta`
 	static Vector2 zip_advance(double p_speed, double p_t, double p_length, double p_dir_y, double p_accel, double p_max_speed, double p_delta);
+	// (turn this frame in rad, share of the walk speed it may keep): a body on a beam faces the way it goes, turns at `max_rate` rad/s, and walks only once the turn that is left is small
+	static Vector2 beam_turn(double p_angle, double p_max_rate, double p_walk_from, double p_walk_to, double p_delta);
 	static Vector3 cover_velocity(const Vector3 &p_along, double p_input_x, double p_speed, const Vector3 &p_normal, double p_gap, double p_distance, double p_blend);
 };
 

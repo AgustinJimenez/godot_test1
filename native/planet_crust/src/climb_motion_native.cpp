@@ -14,6 +14,7 @@ void ClimbMotionNative::_bind_methods() {
 	ClassDB::bind_static_method("ClimbMotionNative", D_METHOD("wall_run_step", "dir", "speed", "vy", "normal", "distance", "target_distance", "delta"), &ClimbMotionNative::wall_run_step);
 	ClassDB::bind_static_method("ClimbMotionNative", D_METHOD("pole_position", "axis", "radius", "offset", "angle", "y"), &ClimbMotionNative::pole_position);
 	ClassDB::bind_static_method("ClimbMotionNative", D_METHOD("zip_advance", "speed", "t", "length", "dir_y", "accel", "max_speed", "delta"), &ClimbMotionNative::zip_advance);
+	ClassDB::bind_static_method("ClimbMotionNative", D_METHOD("beam_turn", "angle", "max_rate", "walk_from", "walk_to", "delta"), &ClimbMotionNative::beam_turn);
 	ClassDB::bind_static_method("ClimbMotionNative", D_METHOD("cover_velocity", "along", "input_x", "speed", "normal", "gap", "distance", "blend"), &ClimbMotionNative::cover_velocity);
 }
 
@@ -78,6 +79,13 @@ Vector2 ClimbMotionNative::zip_advance(double p_speed, double p_t, double p_leng
 	double speed = std::min(p_speed + (p_accel * (0.4 + downhill)) * p_delta, p_max_speed);
 	double t = std::min(p_t + speed * p_delta, p_length);
 	return Vector2((real_t)speed, (real_t)t);
+}
+
+Vector2 ClimbMotionNative::beam_turn(double p_angle, double p_max_rate, double p_walk_from, double p_walk_to, double p_delta) {
+	double step_max = p_max_rate * p_delta;
+	double step = std::min(std::max(p_angle, -step_max), step_max);
+	double share = 1.0 - smooth(p_walk_from, p_walk_to, std::fabs(p_angle));
+	return Vector2((real_t)step, (real_t)share);
 }
 
 Vector3 ClimbMotionNative::cover_velocity(const Vector3 &p_along, double p_input_x, double p_speed, const Vector3 &p_normal, double p_gap, double p_distance, double p_blend) {

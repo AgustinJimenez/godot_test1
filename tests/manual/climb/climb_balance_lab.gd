@@ -2,6 +2,8 @@ extends Node3D
 ## Narrow platform lab: a wide start platform, a 0.3 m beam 1 m above the floor, a wide end
 ## platform. Headless (`-- --balance-check`) a scripted player walks the whole way; it prints one
 ## BALANCE_CHECK line: slow on the beam, arms out, never fell, full speed again at the end.
+## `-- --balance-check --beam-turn`: it walks to the middle of the beam, the keys turn round, and the body has to pivot on the spot (BEAM_TURN_CHECK: standing while it turns, the turn's rate and
+## length, not off the beam) and walk back to the start platform.
 
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")
 const INSTALL_V2 := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
@@ -24,10 +26,22 @@ var _arm_spread := 0.0
 var _lowest_y := INF
 var _frame := 0
 var _shots := false
+var _turn_mode := false
+var _turn_phase := 0 # 0 walking out, 1 pivoting / walking back, 2 done
+var _turn_start_frame := 0
+var _turn_end_frame := 0
+var _turn_yaw_last := 0.0
+var _turn_yaw_rate := 0.0
+var _turn_yaw_total := 0.0
+var _turn_drift := 0.0
+var _turn_from := Vector3.ZERO
+var _turn_speed_end := -1.0
+var _turn_arrived_z := -INF
 
 
 func _ready() -> void:
 	_checking = "--balance-check" in OS.get_cmdline_user_args()
+	_turn_mode = "--beam-turn" in OS.get_cmdline_user_args()
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
 	add_child(light)
@@ -75,6 +89,9 @@ func _physics_process(_delta: float) -> void:
 	_frame += 1
 	if not _checking:
 		return
+	if _turn_mode:
+		_turn_step()
+		return
 	player.movement_input_override = Vector2(0.0, -1.0) if _frame > 60 else Vector2.ZERO
 	var z := player.global_position.z
 	var speed := Vector2(player.velocity.x, player.velocity.z).length()
@@ -89,6 +106,60 @@ func _physics_process(_delta: float) -> void:
 		_end_speed = maxf(_end_speed, speed)
 	if z < BEAM_TO - 3.0 or _frame > 1500:
 		_finish()
+
+
+func _turn_step() -> void:
+	var yaw := player.rotation.y
+	_lowest_y = minf(_lowest_y, player.global_position.y)
+	var z := player.global_position.z
+	if _turn_phase == 0:
+		player.movement_input_override = Vector2(0.0, -1.0) if _frame > 60 else Vector2.ZERO
+		_turn_yaw_last = yaw
+		if z < (BEAM_FROM + BEAM_TO) * 0.5 and climb.balance.balancing:
+			_turn_phase = 1
+			_turn_start_frame = _frame
+			_turn_from = player.global_position
+		return
+	player.movement_input_override = Vector2(0.0, 1.0) # (back toward the start: the camera has not moved, the keys point the other way)
+	var step := absf(wrapf(yaw - _turn_yaw_last, -PI, PI))
+	_turn_yaw_last = yaw
+	if climb.balance.balancing: # (off the beam the walk's own body catch-up turns the body: that is not the pivot)
+		_turn_yaw_rate = maxf(_turn_yaw_rate, step * 60.0)
+		_turn_yaw_total += step
+	if climb.balance.turning:
+		_turn_end_frame = _frame
+		_turn_drift = maxf(_turn_drift, Vector2(player.global_position.x - _turn_from.x, player.global_position.z - _turn_from.z).length())
+	elif _turn_speed_end < 0.0 and _turn_end_frame > 0:
+		_turn_speed_end = Vector2(player.velocity.x, player.velocity.z).length()
+	_turn_arrived_z = maxf(_turn_arrived_z, z)
+	if "--balance-trace" in OS.get_cmdline_user_args() and (_frame - _turn_start_frame) % 6 == 0:
+		print("TRACE f", _frame - _turn_start_frame, " yaw ", snappedf(rad_to_deg(yaw), 0.1), " look ", snappedf(rad_to_deg(player.look_basis().get_euler().y), 0.1), " turning ", climb.balance.turning, " walk ", snappedf(player.walk_speed, 0.01), " speed ", snappedf(Vector2(player.velocity.x, player.velocity.z).length(), 0.01), " z ", snappedf(z, 0.01), " in ", player.debug_movement_input)
+	if z > BEAM_FROM + 0.8 or _frame > 1800:
+		_finish_turn()
+
+
+func _finish_turn() -> void:
+	var failures: Array[String] = []
+	if _lowest_y < HEIGHT - 0.2:
+		failures.append("fell off (lowest y %.2f)" % _lowest_y)
+	if climb.balance.turns_made != 1:
+		failures.append("%d pivots (wanted 1)" % climb.balance.turns_made)
+	var seconds := float(_turn_end_frame - _turn_start_frame) / 60.0
+	if _turn_yaw_total < deg_to_rad(150.0):
+		failures.append("turned only %.0f deg" % rad_to_deg(_turn_yaw_total))
+	if _turn_yaw_total > deg_to_rad(260.0):
+		failures.append("turned %.0f deg for a half turn (it wobbled)" % rad_to_deg(_turn_yaw_total))
+	if _turn_yaw_rate > PlayerBalance.TURN_RATE * 1.15:
+		failures.append("turn rate %.0f deg/s (limit %.0f)" % [rad_to_deg(_turn_yaw_rate), rad_to_deg(PlayerBalance.TURN_RATE)])
+	if seconds > 2.5:
+		failures.append("the pivot took %.1f s" % seconds)
+	if _turn_drift > 0.6:
+		failures.append("it walked %.2f m while pivoting (it should stand)" % _turn_drift)
+	if _turn_arrived_z <= BEAM_FROM + 0.8:
+		failures.append("it did not walk back (z %.2f)" % _turn_arrived_z)
+	print("BEAM_TURN_CHECK %s pivots=%d turn=%.0fdeg rate=%.0fdeg/s pivot=%.2fs drift=%.2fm speed_after=%.2f %s" % ["PASS" if failures.is_empty() else "FAIL", climb.balance.turns_made,
+			rad_to_deg(_turn_yaw_total), rad_to_deg(_turn_yaw_rate), seconds, _turn_drift, _turn_speed_end, "; ".join(failures)])
+	get_tree().quit()
 
 
 func _finish() -> void:

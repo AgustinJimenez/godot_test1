@@ -479,6 +479,8 @@ const TURN_CLIP_DEG_PER_SEC := 90.0
 func _catch_up_body_yaw(input_dir: Vector2, sprinting: bool, delta: float) -> void:
 	if input_dir.length() < 0.1:
 		return
+	if climb != null and climb.balance != null and climb.balance.balancing and climb.balance.turn_enabled:
+		return # (on a beam the balance turns the body itself: it faces the way it goes, pivoting on the spot)
 	var max_step := deg_to_rad(BODY_CATCHUP_DEG_PER_SEC) * delta
 	var travel_angle := atan2(-input_dir.x, -input_dir.y)
 	var target_offset := _look_yaw
@@ -494,6 +496,20 @@ func _catch_up_body_yaw(input_dir: Vector2, sprinting: bool, delta: float) -> vo
 	_look_yaw -= step
 	third_person_arm.rotation.y = _look_yaw
 	rotate_y(step)
+
+
+## The body turns by `angle` (rad, about the vertical) and the camera stays where it is: the balance beam's pivot.
+func turn_body(angle: float) -> void:
+	if is_zero_approx(angle):
+		return
+	_look_yaw -= angle
+	third_person_arm.rotation.y = _look_yaw
+	rotate_y(angle)
+
+
+## The basis of where the camera looks (the body's yaw and the head's offset): the keys are relative to it.
+func look_basis() -> Basis:
+	return Basis(Vector3.UP, rotation.y + _look_yaw)
 
 
 var _turning_in_place := false

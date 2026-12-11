@@ -12,8 +12,14 @@ const ARM_SPREAD := 0.75 # m each hand goes out from the body
 const ARM_HEIGHT := 1.35 # m above the feet
 const ARM_RATE := 6.0 # 1/s the arms go out and come back
 const HOLD_TIME := 0.25 # s the narrow reading must last (a seam in the floor is not a beam)
+const TURN_RATE := deg_to_rad(140.0) # rad/s the body pivots on the beam (a reversal takes about 1.3 s)
+const TURN_WALK_FROM := deg_to_rad(18.0) # the turn left above which the walk starts to slow ...
+const TURN_WALK_TO := deg_to_rad(50.0) # ... and above which the body stands and pivots
 
 var balancing := false
+var turn_enabled := true ## on a beam the body faces the way it goes and pivots on the spot to turn (the camera does not move with it)
+var turning := false ## the body is pivoting now (it stands: the walk waits for the turn)
+var turns_made := 0
 var arm_weight := 0.0
 
 var _player: Player
@@ -40,21 +46,46 @@ func update(delta: float) -> void:
 		balancing = true
 	elif balancing and _wide_time >= HOLD_TIME:
 		balancing = false
-	_player.walk_speed = minf(_walk_speed, SLOW_SPEED) if balancing else _walk_speed
+	var pace := _turn(delta) if balancing and turn_enabled else 1.0
+	_player.walk_speed = minf(_walk_speed, SLOW_SPEED) * pace if balancing else _walk_speed
 	_player.sprint_speed = _player.walk_speed if balancing else _sprint_speed
 	arm_weight = move_toward(arm_weight, 1.0 if balancing else 0.0, ARM_RATE * delta)
 	_place_arms()
 
 
-## Ground under the feet but none a little to either side (the void is deeper than VOID_DEPTH).
+## The body faces the way it goes: the direction the keys ask (relative to the camera), the turn left to it taken at TURN_RATE with the camera staying where it is; the walk keeps only the share the
+## turn left allows, so a reversal on the beam is a slow pivot on the spot and then a walk. Returns the share of the walk speed (1 when nothing is asked).
+func _turn(delta: float) -> float:
+	var input := _player.debug_movement_input
+	var was := turning
+	turning = false
+	if input.length() < 0.3:
+		return 1.0
+	var wish := _player.look_basis() * Vector3(input.x, 0.0, input.y)
+	var face := -_player.global_basis.z
+	var angle := Vector2(face.x, face.z).angle_to(Vector2(wish.x, wish.z))
+	var result := ClimbMotion.beam_turn(-angle, TURN_RATE, TURN_WALK_FROM, TURN_WALK_TO, delta)
+	_player.turn_body(result.x)
+	turning = absf(angle) > TURN_WALK_TO
+	if turning and not was:
+		turns_made += 1
+	return result.y
+
+
+## Ground under the feet but none a little to either side (the void is deeper than VOID_DEPTH), across either of the body's two axes: a body pivoting on a beam has the beam along its right axis
+## for a moment, and it is still on a beam.
 func _is_narrow() -> bool:
+	return _void_both_sides(_player.global_basis.x) or _void_both_sides(_player.global_basis.z)
+
+
+func _void_both_sides(axis: Vector3) -> bool:
 	var feet := _player.global_position
-	var right := _player.global_basis.x
+	var flat := Vector3(axis.x, 0.0, axis.z).normalized()
 	var mask := _player.collision_mask
 	var exclude: Array[RID] = [_player.get_rid()]
 	var space := _player.get_world_3d().direct_space_state
 	for side: float in [-1.0, 1.0]:
-		var from := feet + right * side * SIDE_PROBE + Vector3.UP * 0.3
+		var from := feet + flat * side * SIDE_PROBE + Vector3.UP * 0.3
 		var query := PhysicsRayQueryParameters3D.create(from, from - Vector3.UP * (0.3 + VOID_DEPTH),
 				mask, exclude)
 		if not space.intersect_ray(query).is_empty():
