@@ -830,7 +830,7 @@ func _try_zipline() -> bool:
 	_zip_t = best_t
 	_zip_speed = maxf(_player.velocity.dot((_zip_to - _zip_from).normalized()), 1.0)
 	_states.call(&"zip_begin", _zip_from, _zip_to, _zip_t, _zip_speed, ZIP_ACCEL, ZIP_MAX_SPEED, ZIP_HANDS_HEIGHT)
-	var clip := &"gvhmr_HY_HangIdleA_s0"
+	var clip := &"gvhmr_HY_ZipHang_s3" if _generated_ok and _player.body.anim_player.has_animation("moves/gvhmr_HY_ZipHang_s3") else &"gvhmr_HY_HangIdleA_s0" # (a body hanging from a cable by both hands, swaying: the generated clip; the hang idle without it)
 	if _generated_ok and _player.body.anim_player.has_animation("moves/" + clip):
 		_player.body.anim_player.play("moves/" + clip, 0.15, 1.0)
 	state = State.ZIP
@@ -1064,7 +1064,7 @@ func _end_wall_run(velocity: Vector3) -> void:
 
 
 ## The generated clips the climb plays (HY-Motion, task 109): the leaps. They are loaded into the player's animation library at setup, only these (the whole pack is off by default).
-const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_HangIdleA_s0", "HY_SlideLow_s2", "HY_RopeC_s0", "HY_SlipOneHand_s0", "HY_HangSwing_s0", "HY_HangTired_s0"]
+const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_HangIdleA_s0", "HY_SlideLow_s2", "HY_RopeC_s0", "HY_SlipOneHand_s0", "HY_HangSwing_s0", "HY_HangTired_s0", "HY_ZipHang_s3"]
 var generated_clips_enabled := true
 var _generated_ok := false
 var _leap_clip := &""

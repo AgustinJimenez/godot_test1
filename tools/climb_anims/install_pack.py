@@ -16,9 +16,13 @@ FLATTEN = {"pole_up", "rope_climb", "ladder_up", "wall_up_a", "wall_up_b"}  # cl
 LOCK_HIPS = {"slip_one_hand"}  # clips played over the hang: the hands are held by IK on the ledge, so the pelvis must not move
 LOOPS = {"hang_idle_a", "hang_idle_tired", "hang_look", "balance_beam"}
 INPLACE = {"hang_idle_a", "hang_idle_tired", "hang_look", "hop_up_hold", "leap_forward", "leap_up", "leap_side_right", "leap_side_left", "vault_low", "vault_waist", "wall_run", "slide_feet", "pole_up"}  # (the body's own motion carries them)
+# pack3 (beam / cover / ledge / bars / zipline, 2026-12-11): the picks of pick_best.py judged on stick strips by eye; the rest stay unrated (chaotic, flipping or lying clips). Only the pick's seed is rated.
+CURATED3 = {"beam_walk", "beam_idle", "beam_turn_a", "beam_turn_b", "beam_sidestep", "beam_wobble", "cover_idle", "cover_peek", "ledge_walk_a", "sidle_wall", "rope_swing", "zip_hang", "monkey_bars_b", "stumble_catch"}
+LOOPS |= {"beam_walk", "beam_idle", "beam_sidestep", "cover_idle", "ledge_walk_a", "sidle_wall", "zip_hang"}
+INPLACE |= {"beam_walk", "beam_idle", "beam_turn_a", "beam_turn_b", "beam_sidestep", "beam_wobble", "cover_idle", "cover_peek", "ledge_walk_a", "sidle_wall", "rope_swing", "zip_hang", "monkey_bars_b", "stumble_catch"}
 CATEGORY = {"hang": "Climb", "wall": "Climb", "shimmy": "Climb", "hop": "Climb", "drop": "Climb", "pullup": "Climb", "lower": "Climb", "leap": "Jump", "run": "Jump", "corner": "Climb",
             "pole": "Climb", "ladder": "Climb", "pipe": "Climb", "rope": "Climb", "fall": "Jump", "slip": "Jump", "vault": "Climb", "slide": "Roll", "roll": "Roll", "hard": "Jump",
-            "climb": "Climb", "balance": "Walk"}
+            "climb": "Climb", "balance": "Walk", "beam": "Walk", "cover": "Walk", "sidle": "Walk", "stumble": "Walk", "sneak": "Walk", "crawl": "Walk", "tic": "Jump", "monkey": "Climb", "zip": "Climb", "ledge": "Climb", "bar": "Climb"}
 PICKS_FILE = HY / f"picks_{pack}.json"  # (pick_best.py: the best seed per prompt, for a pack without a hand-made CURATED list)
 PICKS = json.loads(PICKS_FILE.read_text(encoding="utf-8")) if PICKS_FILE.exists() else {}
 FLATTEN_PREFIX = ("pole_up", "rope", "ladder", "wall_up", "wall_down")
@@ -36,7 +40,7 @@ for meta in names.values():
         name = "HY_" + "".join(p.capitalize() for p in key.split("_")) + f"_s{seed}"
         shutil.copy2(src, DIR / "json" / f"{name}.json")
         catalog[:] = [e for e in catalog if e["name"] != name]  # (re-running updates the rating)
-        catalog.append({"name": name, "category": CATEGORY.get(key.split("_")[0], "Climb"), "rating": "usable" if ((key in CURATED and seed == 0) or (key in PICKS and PICKS[key]["seed"] == seed and not PICKS[key]["bad"])) else "unrated", "loop": key in LOOPS or key.startswith("hang_"),
+        catalog.append({"name": name, "category": CATEGORY.get(key.split("_")[0], "Climb"), "rating": "usable" if ((key in CURATED and seed == 0) or (pack == "pack3" and key in CURATED3 and key in PICKS and PICKS[key]["seed"] == seed) or (pack != "pack3" and key in PICKS and PICKS[key]["seed"] == seed and not PICKS[key]["bad"])) else "unrated", "loop": key in LOOPS or key.startswith("hang_"),
                         "in_place": key in INPLACE or key.startswith("hang_"), "flatten_y": key in FLATTEN or key.startswith(FLATTEN_PREFIX), "lock_hips": key in LOCK_HIPS or key.startswith("hang_"), "damp": 0.5 if key == "slip_one_hand" else 1.0, "speed": 0.0, "hands": "relaxed", "prompt": meta["prompt"]})
         added += 1
 # derived clips: a climb down is a climb up played backwards (the generator has no usable climb-down): (name, source clip, category)

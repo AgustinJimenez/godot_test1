@@ -52,3 +52,15 @@ Still open: cover; balance-beam turns; the state machines (hop, vault, wall run,
 - **Gap leap** (`climb_tall_wall_lab -- --tall-check --human --gaps --video`, 19.7 s): the contact sheet shows the character launching off a hold, flying with the arms reaching up and catching the next hold with a hand,
   five times, then mantling onto the top. The model answered each of the prompt's own questions with a statement (including the problems it was asked to look for: "passes through the wall", "floats"), so its answer
   carries no information; do not ask it leading questions. The by-eye verdict is the one that counts.
+
+## Pack 3 (2026-12-11): beam, cover, ledge, bars, zipline, rope, drops
+
+HY-Motion 1.0 Lite, 38 prompts x 4 seeds (`E:\repo\HY-Motion-1.0\prompts3\pack3.json`, names in `prompts_names_pack3.json`; 152 clips, 100 % success, about 8 min on the 4090). `hy_pack.py pack3`, `pick_best.py pack3`
+(17 of the 38 picks flagged BAD: lying, flipping or collapsing clips: wall kick, monkey bars A, bar swing / release, ledge walk B, cover sidle / vault, ladder top out / in, ledge lower, pole swing jump, crawl under, zip
+release, sneak walk, jump to pole, grab ledge low) and `install_pack.py pack3` (all 152 json in `assets/animation/gvhmr_pack/json`, catalog 214 -> 366 entries). Rated `usable` after reading stick strips of every
+pick by eye (the video model is too lenient to rely on): HY_BeamWalk_s2, BeamIdle_s3, BeamTurnA_s1, BeamTurnB_s0, BeamSidestep_s1, BeamWobble_s3, CoverIdle_s1, CoverPeek_s1, LedgeWalkA_s3, SidleWall_s0,
+RopeSwing_s2, ZipHang_s3, MonkeyBarsB_s3, StumbleCatch_s2 (the pole slide starts high and drops: unrated). On the character (`hy_clip_reel`, `PLAYER_GVHMR_PACK=1`): all of them load and animate; the zip hang reads as
+a body hanging by both arms from a cable with the legs tucked. `gvhmr_library_check` PASS (cover clips have hips at 0.27 m crouched, the monkey bars hang at 2.5 m: both allowed by name).
+- Used in the game now: `HY_ZipHang_s3` is the hang of the zipline ride (the hang idle without it). `zip-check` passes.
+- Catalogued, not played yet: the beam clips (the beam walk is the locomotion's: a clip swapped under it needs a live look first; the pivot is code + foot IK), cover idle / peek (the cover state is the crouch walk),
+  ledge walk, wall sidle (no state for them yet), monkey bars (no bar state), rope swing (no swing), stumble catch (no state).
