@@ -22,6 +22,8 @@ var active_until_frame := 0
 var plane_y := 0.0
 var normal := Vector3.BACK
 var lip := Vector3.ZERO
+var plane_y_side := {} ## side -> the height of the top that hand lies on (a hop: the hands are on different edges), absent: `plane_y`
+var lip_side := {} ## side -> the lip point of the edge that hand holds
 var hook := 1.0
 var head_yaw := 0.0 ## rad the head and neck are turned about the vertical (positive to the left): the look toward the reaching hand, third person only (set by the climb)
 var head_pitch := 0.0 ## rad the head is lifted (positive up)
@@ -88,8 +90,8 @@ func _hand(skel: Skeleton3D, side: StringName) -> void:
 	var up := (to_skeleton * Vector3.UP).normalized()
 	var toward := (to_skeleton * normal).normalized() # (out of the wall, toward the player)
 	var away := -toward
-	var plane := (from_skeleton * Vector3(0.0, plane_y, 0.0)).dot(up) # (up . x = plane: the top)
-	var face := (from_skeleton * lip).dot(toward) # (toward . x = face: the wall's face)
+	var plane := (from_skeleton * Vector3(0.0, float(plane_y_side.get(side, plane_y)), 0.0)).dot(up) # (up . x = plane: the top)
+	var face := (from_skeleton * (lip_side.get(side, lip) as Vector3)).dot(toward) # (toward . x = face: the wall's face)
 	_orient_hand(skel, side, up, away)
 	var prefix := "RightHand" if side == &"right" else "LeftHand"
 	for finger in FINGERS:

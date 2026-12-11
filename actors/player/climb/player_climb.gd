@@ -8,7 +8,7 @@ extends RefCounted
 ## With the Mixamo hang clips (ClimbClips) the body plays them and the hand IK only fine-tunes the
 ## hands onto the ledge; without them the legs play the fall clip and the arms are IK alone.
 
-enum State { FREE, HANG, MANTLE, WALL }
+enum State { FREE, HANG, MANTLE, WALL, HOP }
 
 const GRAB_SPEED_Y := 3.5 # m/s: faster upward than this the jump is still launching
 const HANG_FOOT_OUT := 0.12 # m the ankle is out from the wall face (the foot's thickness)
@@ -29,6 +29,11 @@ const SETTLE_RISE := 0.06 ## m the body hangs higher at the start of the settlin
 const SETTLE_PULLS := 3.0 ## small pulls (how many times it hauls itself a little higher) in the settling
 const SETTLE_TWIST := 0.10 ## rad the torso shifts its weight to either side while it settles
 const SETTLE_LOOK := 0.5 ## rad the head turns to check each hand (third person)
+const HOP_HAND_LIFT := 0.07 ## m a hand lifts off an edge on its way to the next
+const HOP_DIP := 0.05 ## m the body crouches (up) or takes the weight (down) in a hop
+const HOP_RISE := 0.07 ## m it springs past the next edge going up
+const HOP_BLEND := 0.06 ## s the body takes to settle into the hang place after a hop
+const HOP_ADAPT := 0.25 ## the share of the adaptation time a hop onto an edge takes
 const GRAB_BLEND := 0.2 # s to settle into the hang
 const SHIMMY_SPEED := 1.0 # m/s
 const MANTLE_TIME := 1.0 # s
@@ -152,6 +157,16 @@ var _grab_pending := false
 var _reverse := false # the pull-up clip plays backwards: lowering into a hang
 var _origin := Vector3.ZERO # capsule position when the pull-up clip is at its start
 var _stand_grab := false # the MANTLE state is the reach from standing (not the pull-up or the lowering)
+## Free climbing: with a direction held, the action key (jump) hops to the next edge that has room for the hands in that direction (up, down, along, diagonal), on any geometry; none there: the leap as before.
+var free_climb_enabled := true
+var hops_made := 0 # counted for the lab
+var _hop_from: Dictionary = {}
+var _hop_to: Dictionary = {}
+var _hop_t := 0.0 # 0..1
+var _hop_len := 0.7 # s
+var _hop_dir := Vector2.UP # x along the wall to the right, y up
+var _hop_start := Vector3.ZERO # the body's place when the hop began
+var _hop_lead := &"right" # the hand that goes first
 var _adapt_len := 0.0 # s after the body has settled into the hang before it can act: it finds its grip and its balance (drawn at each catch)
 var _landing_dip := 0.0 # m the hips dip at the catch (the harder the catch, the more), recovering with a small overshoot
 var _regrip := {} # side -> {t0, dur, shift}: when a hand lifts, moves a little and takes a better hold, and how long it takes
@@ -200,6 +215,8 @@ func update(delta: float) -> bool:
 			_mantle(delta)
 		State.WALL:
 			_on_wall(delta)
+		State.HOP:
+			_hop_step(delta)
 	if state != State.FREE: # (a handler may have let go in this very frame: its fade-out is next frame's)
 		_fade_in_step(delta)
 	return true
@@ -381,14 +398,16 @@ func _try_grab() -> bool:
 
 ## The catch has landed: how long the body needs to be ready (drawn, and more for a hard catch), how far the hips dip, how the legs swing, whether a hand takes a better hold. `impact` is how
 ## fast it came onto the ledge (m/s); 0 for a calm entry (it was lowered over the edge, or the standing grab's own clip ended).
-func _begin_adapt(impact: float) -> void:
+func _begin_adapt(impact: float, scale := 1.0) -> void:
 	var hard := clampf(impact / 8.0, 0.0, 1.0)
 	var calm := impact <= 0.01
-	_adapt_len = shuffle.rng.randf_range(ADAPT_MIN, ADAPT_MAX) * (ADAPT_CALM if calm else 1.0) + hard * ADAPT_HARD
+	_adapt_len = (shuffle.rng.randf_range(ADAPT_MIN, ADAPT_MAX) * (ADAPT_CALM if calm else 1.0) + hard * ADAPT_HARD) * scale
 	_landing_dip = clampf(impact * 0.012, 0.0, 0.09)
 	feet.kick(hard)
 	_regrip.clear()
 	_foot_settle.clear()
+	if scale < 0.5: # (a hop onto the next edge: the body is ready almost at once, no slow settling)
+		return
 	var window := maxf(_adapt_len, 0.4)
 	var first_left := shuffle.rng.randf() < 0.5
 	for i in 2: # (the hands take their holds one after the other, each over about a third of the time, in a random order)
@@ -484,6 +503,8 @@ func _hang(delta: float) -> void:
 	feet.stance = move_toward(feet.stance, 1.0 if shuffle.cycling(want) else 0.0, STANCE_RATE * delta) # (the legs dangle while it hangs still, set themselves on the wall to shimmy)
 	if ready and input.y < -0.5 and _start_mantle():
 		return
+	if ready and Input.is_action_just_pressed(&"jump") and free_climb_enabled and _try_hop(input):
+		return
 	if ready and Input.is_action_just_pressed(&"jump"):
 		_leap(_ledge["normal"], input)
 		return
@@ -569,6 +590,102 @@ func _hang_motion(delta: float, want: float, right: Vector3, active: bool) -> vo
 		hands.hinge = false
 		hands.lean = absf(float(_motion["roll"]))
 		hands.lean_direction = right * (shuffle.direction() if shuffle.direction() != 0.0 else 1.0)
+
+
+## The action key with a direction: the next edge that way, and the hop to it. False when there is none.
+func _try_hop(input: Vector2) -> bool:
+	var direction := Vector2(input.x, -input.y) # (forward is up the wall)
+	if direction.length() < 0.3:
+		direction = Vector2.UP # (the action key alone goes up if there is something above)
+	var found := ClimbProbe.find_next(_player.get_world_3d(), _ledge, direction, _player.collision_mask, [_player.get_rid()])
+	if found.is_empty():
+		return false
+	_begin_hop(found, direction)
+	return true
+
+
+func _begin_hop(to: Dictionary, direction: Vector2) -> void:
+	_hop_from = {"point": _ledge["point"], "normal": _ledge["normal"], "top": _ledge["top"]}
+	_hop_to = to
+	_hop_dir = direction.normalized()
+	_hop_t = 0.0
+	var distance := (_hop_from["point"] as Vector3).distance_to(to["point"] as Vector3)
+	_hop_len = (0.45 + 0.28 * clampf(distance, 0.4, 2.0)) * shuffle.rng.randf_range(0.88, 1.15)
+	_hop_start = _player.global_position
+	_hop_lead = &"right" if (direction.x > 0.2 or (absf(direction.x) <= 0.2 and shuffle.rng.randf() < 0.5)) else &"left"
+	_hop_hand_lift_cache = {}
+	state = State.HOP
+	hops_made += 1
+	feet.stance = 1.0
+
+
+## The ledge between two (the point, the wall's direction and the top, each by the share `e`).
+func _lerp_ledge(a: Dictionary, b: Dictionary, e: float) -> Dictionary:
+	var normal := ((a["normal"] as Vector3).slerp(b["normal"] as Vector3, e)).normalized()
+	return {"point": (a["point"] as Vector3).lerp(b["point"] as Vector3, e), "normal": normal, "top": lerpf(a["top"] as float, b["top"] as float, e)}
+
+
+## Where in the hop (0..1) a hand lets go of the edge it holds and takes the next: the leading hand first. Going up the hands reach in the middle, down they come last (the body drops first).
+func _hop_window(side: StringName) -> Vector2:
+	var lead := side == _hop_lead
+	if _hop_dir.y > 0.35:
+		return Vector2(0.28, 0.62) if lead else Vector2(0.45, 0.82)
+	if _hop_dir.y < -0.35:
+		return Vector2(0.5, 0.82) if lead else Vector2(0.62, 0.95)
+	return Vector2(0.2, 0.55) if lead else Vector2(0.4, 0.8)
+
+
+var _hop_hand_lift_cache := {}
+
+
+func _hop_hand_lift(side: StringName) -> float:
+	var w := _hop_window(side)
+	var at := clampf((_hop_t - w.x) / (w.y - w.x), 0.0, 1.0)
+	return HOP_HAND_LIFT * sin(PI * at) if at > 0.0 and at < 1.0 else 0.0
+
+
+func _hop_step(delta: float) -> void:
+	_time += delta
+	_hop_t = minf(_hop_t + delta / _hop_len, 1.0)
+	var p := _hop_t
+	var e := smoothstep(0.0, 1.0, p)
+	_ledge = _lerp_ledge(_hop_from, _hop_to, e)
+	var right := (-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized()
+	var arc := 0.0 # (the body crouches and springs on the way up, drops and takes the weight on the way down, a little lift sideways)
+	if _hop_dir.y > 0.35:
+		arc = -HOP_DIP * sin(PI * clampf(p / 0.3, 0.0, 1.0)) + HOP_RISE * sin(PI * clampf((p - 0.35) / 0.55, 0.0, 1.0))
+	elif _hop_dir.y < -0.35:
+		arc = 0.04 * sin(PI * clampf(p / 0.4, 0.0, 1.0)) - HOP_DIP * sin(PI * clampf((p - 0.7) / 0.3, 0.0, 1.0))
+	else:
+		arc = 0.04 * sin(PI * p)
+	var held := _hang_position() + Vector3.UP * arc
+	_player.global_position = _hop_start.lerp(held, smoothstep(0.0, 0.18, p))
+	face(-(_ledge["normal"] as Vector3), delta)
+	_hang_motion(delta, 0.0, right, false)
+	var hand_ledges := {}
+	for side: StringName in [&"left", &"right"]:
+		var w := _hop_window(side)
+		hand_ledges[side] = _lerp_ledge(_hop_from, _hop_to, smoothstep(w.x, w.y, p))
+	_place_hands(1.0, 1.0, 0.0, 0.0, hand_ledges)
+	_animate_hang(delta)
+	if _hop_t >= 1.0:
+		_end_hop()
+
+
+func _end_hop() -> void:
+	_ledge = _hop_to
+	var right := (-(_ledge["normal"] as Vector3)).cross(Vector3.UP).normalized()
+	state = State.HANG
+	_from = _player.global_position
+	_time = 0.0
+	_hang_blend = HOP_BLEND
+	_hands_ready = false
+	_grab_pending = false
+	_shimmy_lift = 0.0
+	shuffle.reset((_ledge["point"] as Vector3).dot(right))
+	feet.reset((_ledge["point"] as Vector3).dot(right))
+	feet.stance = 1.0
+	_begin_adapt(0.0, HOP_ADAPT)
 
 
 func _start_mantle() -> bool:
@@ -720,12 +837,14 @@ func _top_position() -> Vector3:
 
 ## How far the hand is lifted off the ledge: a hop's arc in the hang; the pull-up starts from the lift the hand had and eases it out over 0.2 s.
 func _hand_lift(side: StringName) -> float:
+	if state == State.HOP:
+		return _hop_hand_lift(side)
 	if state == State.HANG:
 		return shuffle.lift(side) + _regrip_lift(side)
 	return float(_lift_at_start.get(side, 0.0)) * (1.0 - smoothstep(0.0, 0.2, _time))
 
 
-func _place_hands(weight: float, hook := 1.0, drop := 0.0, slide := 0.0) -> void:
+func _place_hands(weight: float, hook := 1.0, drop := 0.0, slide := 0.0, hand_ledges := {}) -> void:
 	if hands == null:
 		return
 	var normal: Vector3 = _ledge["normal"]
@@ -734,11 +853,17 @@ func _place_hands(weight: float, hook := 1.0, drop := 0.0, slide := 0.0) -> void
 	var base := on_top.dot(right)
 	hands.targets = {}
 	for side: StringName in [&"left", &"right"]:
+		var own: Dictionary = hand_ledges.get(side, _ledge) # (a hop: each hand is between the edge it left and the one it is going to)
+		var own_normal: Vector3 = own["normal"]
+		var own_right := (-own_normal).cross(Vector3.UP).normalized()
+		var own_top := (own["point"] as Vector3) - own_normal * HAND_BACK
 		var lateral := shuffle.along(side) - base + (_regrip_shift(side) if state == State.HANG else 0.0) # (how far along the ledge from the body the hand holds)
+		if state == State.HOP:
+			lateral = -shuffle.home if side == &"left" else shuffle.home
 		if state == State.MANTLE and not _stand_grab: # (a pull-up starts with the hands wherever the shimmy left them: they come to either side of the body in its first half second, where the arms reach)
 			lateral = lerpf(lateral, (-shuffle.home if side == &"left" else shuffle.home), smoothstep(0.0, 0.5, _time))
-		var flat_wrist := on_top + right * lateral + Vector3.UP * PlayerHandHoldIKModifier.PALM_SKIN # (palm down on the top: the wrist bone is a palm's thickness above the surface)
-		var hooked_wrist := flat_wrist + normal * (HAND_BACK + PlayerHandHoldIKModifier.PALM_SKIN + HOOK_GAP) + Vector3.UP * (HOOK_KNUCKLE_UP - PlayerHandHoldIKModifier.PALM_SKIN - hands.palm_length()) # (hooked: the palm against the face, the knuckles at the lip, the wrist a palm's length under it)
+		var flat_wrist := (own_top if state == State.HOP else on_top) + (own_right if state == State.HOP else right) * lateral + Vector3.UP * PlayerHandHoldIKModifier.PALM_SKIN # (palm down on the top: the wrist bone is a palm's thickness above the surface)
+		var hooked_wrist := flat_wrist + own_normal * (HAND_BACK + PlayerHandHoldIKModifier.PALM_SKIN + HOOK_GAP) + Vector3.UP * (HOOK_KNUCKLE_UP - PlayerHandHoldIKModifier.PALM_SKIN - hands.palm_length()) # (hooked: the palm against the face, the knuckles at the lip, the wrist a palm's length under it)
 		hands.targets[side] = flat_wrist.lerp(hooked_wrist, hook) + Vector3.UP * _hand_lift(side) # (a hop frozen half-way when the pull-up began held the hand 7 cm above the platform the whole way up: the lift is for the hang, where the hops are advanced; the pull-up eases it out)
 		_hold_targets[side] = hands.targets[side] # (where the ledge holds the hand: the reach and the lean are worked out against this, not the dropped target)
 		if slide > 0.0 and hands.shoulders.has(side): # (the arms fall short of the hold: the palm slides on the platform toward the body, flat on the floor, to where it can be reached)
@@ -756,16 +881,21 @@ func _place_hands(weight: float, hook := 1.0, drop := 0.0, slide := 0.0) -> void
 		ledge_hands.lip = _ledge["point"]
 		ledge_hands.hook = hook
 		ledge_hands.dangle = 1.0 - feet.stance
+		ledge_hands.plane_y_side.clear()
+		ledge_hands.lip_side.clear()
+		for hand_side: StringName in hand_ledges:
+			ledge_hands.plane_y_side[hand_side] = (hand_ledges[hand_side]["point"] as Vector3).y
+			ledge_hands.lip_side[hand_side] = hand_ledges[hand_side]["point"]
 		ledge_hands.active_until_frame = Engine.get_physics_frames() + 15
 	hands.turn_step = 0.5 # (an arm bone turns 29 degrees a frame at most: the clip's own twist of the arm flips in one frame at the top of the pull-up)
 	hands.elbow_step = 0.05 # (an elbow moves 5 cm a frame at most: the arm flipped its bend in one frame when the shoulders came above the hands in the pull-up)
 	hands.weight = weight
 	hands.foot_targets.clear()
 	hands.foot_weight = 0.0
-	if state == State.HANG or state == State.MANTLE: # (a hang puts the toes on the wall face: knees bent out, one foot higher, so the legs do not dangle straight, the body has a stance and no limb is in the wall; the pull-up keeps the feet on the face until they come up to the top)
+	if state == State.HANG or state == State.MANTLE or state == State.HOP: # (a hang puts the toes on the wall face: knees bent out, one foot higher, so the legs do not dangle straight, the body has a stance and no limb is in the wall; the pull-up keeps the feet on the face until they come up to the top)
 		var base_y := _player.global_position.y
 		var wall_point := _ledge["point"] as Vector3
-		var in_hang := state == State.HANG
+		var in_hang := state == State.HANG or state == State.HOP
 		for side: StringName in [&"left", &"right"]:
 			var lateral := (-0.17 if side == &"left" else 0.17)
 			var hang_lift := feet.height(side) # (the raised foot is the one on the side the body goes)

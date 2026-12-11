@@ -13,7 +13,8 @@ run() {
 	scene=$2
 	arg=$3
 	pattern=$4
-	godot --headless --fixed-fps 60 --quit-after 3600 --path "$project_dir" "$scene" -- "$arg" \
+	frames=${5:-3600}
+	godot --headless --fixed-fps 60 --quit-after "$frames" --path "$project_dir" "$scene" -- "$arg" \
 		>"$log" 2>&1 || true
 	line=$(grep "$pattern" "$log" | head -1)
 	case "$line" in
@@ -25,4 +26,5 @@ run() {
 run "Climb ledge" res://tests/manual/climb/climb_lab.tscn --climb-check CLIMB_CHECK
 run "Climb wall of holds" res://tests/manual/climb/climb_wall_lab.tscn --wall-check WALL_CHECK
 run "Climb narrow platform" res://tests/manual/climb/climb_balance_lab.tscn --balance-check BALANCE_CHECK
+run "Climb tall wall (free climbing)" res://tests/manual/climb/climb_tall_wall_lab.tscn --tall-check TALL_CHECK 14000
 exit "$status"
