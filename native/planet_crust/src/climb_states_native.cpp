@@ -17,6 +17,11 @@ void ClimbStatesNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("pole_begin", "axis_point", "radius", "top", "bottom", "start_angle", "start_y", "up_speed", "down_speed", "turn_speed", "body_offset", "body_top_gap", "jump_out", "jump_up"), &ClimbStatesNative::pole_begin);
 	ClassDB::bind_method(D_METHOD("pole_set_ends", "top", "bottom"), &ClimbStatesNative::pole_set_ends);
 	ClassDB::bind_method(D_METHOD("pole_step", "delta", "input", "jump", "crouch"), &ClimbStatesNative::pole_step);
+	ClassDB::bind_method(D_METHOD("slide_begin", "dir", "speed", "time"), &ClimbStatesNative::slide_begin);
+	ClassDB::bind_method(D_METHOD("slide_step", "delta"), &ClimbStatesNative::slide_step);
+	ClassDB::bind_method(D_METHOD("slide_done", "flat_speed_after_move", "on_floor", "jump"), &ClimbStatesNative::slide_done);
+	ClassDB::bind_method(D_METHOD("cover_begin", "wall_normal", "speed", "distance"), &ClimbStatesNative::cover_begin);
+	ClassDB::bind_method(D_METHOD("cover_step", "delta", "input", "found", "gap", "hit_normal", "crouch", "jump"), &ClimbStatesNative::cover_step);
 	ClassDB::bind_method(D_METHOD("wallrun_begin", "dir", "speed", "start_vy", "normal", "time", "sink", "distance", "kick_out", "kick_up"), &ClimbStatesNative::wallrun_begin);
 	ClassDB::bind_method(D_METHOD("wallrun_step", "delta", "found", "probe_normal", "probe_distance", "ahead", "jump", "sprint"), &ClimbStatesNative::wallrun_step);
 }
@@ -133,6 +138,68 @@ Dictionary ClimbStatesNative::pole_step(double p_delta, const Vector2 &p_input, 
 	}
 	r["done"] = done;
 	r["velocity"] = velocity;
+	return r;
+}
+
+// ---- slide
+
+void ClimbStatesNative::slide_begin(const Vector3 &p_dir, double p_speed, double p_time) {
+	s_dir = p_dir;
+	s_speed = p_speed;
+	s_t = 0.0;
+	s_time = p_time;
+}
+
+Dictionary ClimbStatesNative::slide_step(double p_delta) {
+	s_t += p_delta;
+	double speed = ClimbMotionNative::slide_speed(s_speed, s_t, s_time);
+	Dictionary r;
+	r["velocity"] = Vector3(s_dir.x, 0.0, s_dir.z) * (real_t)speed;
+	r["t"] = s_t;
+	return r;
+}
+
+bool ClimbStatesNative::slide_done(double p_flat_speed_after_move, bool p_on_floor, bool p_jump) const {
+	double k = std::min(std::max(s_t / s_time, 0.0), 1.0);
+	return k >= 1.0 || p_flat_speed_after_move < 0.6 || p_jump || (!p_on_floor && s_t > 0.2);
+}
+
+// ---- cover
+
+void ClimbStatesNative::cover_begin(const Vector3 &p_wall_normal, double p_speed, double p_distance) {
+	c_normal = p_wall_normal;
+	c_speed = p_speed;
+	c_distance = p_distance;
+	c_blend = 0.0;
+}
+
+Dictionary ClimbStatesNative::cover_step(double p_delta, const Vector2 &p_input, bool p_found, double p_gap, const Vector3 &p_hit_normal, bool p_crouch, bool p_jump) {
+	Dictionary r;
+	r["facing"] = c_normal;
+	r["speed"] = 0.0;
+	r["velocity"] = Vector3();
+	r["exit_velocity"] = Vector3();
+	if (!p_found) { // the wall ended under the body
+		r["done"] = true;
+		return r;
+	}
+	c_blend = std::min(c_blend + p_delta * 4.0, 1.0);
+	Vector3 along = c_normal.cross(Vector3(0, 1, 0)).normalized();
+	r["velocity"] = ClimbMotionNative::cover_velocity(along, p_input.x, c_speed, c_normal, p_gap, c_distance, c_blend);
+	r["facing"] = c_normal;
+	Vector3 leave = c_normal;
+	c_normal = Vector3(p_hit_normal.x, 0.0, p_hit_normal.z).normalized(); // (the wall's face as it is now, for the next frame)
+	r["speed"] = std::fabs((double)p_input.x) * c_speed;
+	bool done = false;
+	Vector3 exit_velocity;
+	if (p_crouch || p_jump) {
+		done = true;
+	} else if (p_input.y < -0.6 && c_blend >= 1.0) { // forward, away from the wall: leaves cover running
+		done = true;
+		exit_velocity = leave;
+	}
+	r["done"] = done;
+	r["exit_velocity"] = exit_velocity;
 	return r;
 }
 

@@ -1025,14 +1025,14 @@ var _cover_blend := 0.0
 
 
 func _try_cover() -> bool:
-	if not cover_enabled or _cooldown > 0.0 or not _player.is_on_floor() or _player.body == null or not Input.is_action_just_pressed(&"crouch"):
+	if _states == null or not cover_enabled or _cooldown > 0.0 or not _player.is_on_floor() or _player.body == null or not Input.is_action_just_pressed(&"crouch"):
 		return false
 	var facing := -_player.global_basis.z
 	var found := ClimbProbe.find_cover(_player.get_world_3d(), _player.global_position, facing, _player.collision_mask, [_player.get_rid()])
 	if found.is_empty():
 		return false
 	_cover = found
-	_cover_blend = 0.0
+	_states.call(&"cover_begin", found["normal"], COVER_SPEED, COVER_DISTANCE)
 	_player._crouched = true
 	_player.velocity = Vector3.ZERO
 	state = State.COVER
@@ -1046,31 +1046,25 @@ func _cover_step(delta: float) -> void:
 	var override: Variant = _player.movement_input_override
 	if override is Vector2:
 		input = override as Vector2
-	_cover_blend = minf(_cover_blend + delta * 4.0, 1.0)
-	var along := normal.cross(Vector3.UP).normalized() # (right of a body facing away from the wall)
-	var want := Vector3(_player.global_position.x, 0.0, _player.global_position.z)
-	# the wall's face now: from the body toward it (-normal); the body is kept COVER_DISTANCE from it
+	# the wall's face now: from the body toward it (-normal): the engine's ray, the rest is native
 	var mid := _player.global_position + Vector3.UP * 0.8
 	var space := _player.get_world_3d().direct_space_state
 	var query := PhysicsRayQueryParameters3D.create(mid, mid - normal * 1.2, _player.collision_mask, [_player.get_rid()])
 	var hit := space.intersect_ray(query)
-	if hit.is_empty() or absf((hit["normal"] as Vector3).y) > 0.3:
+	var found := not hit.is_empty() and absf((hit["normal"] as Vector3).y) <= 0.3
+	var gap := ((hit["position"] as Vector3) - mid).dot(-normal) if found else 0.0
+	var r: Dictionary = _states.call(&"cover_step", delta, input, found, gap, hit["normal"] if found else Vector3.ZERO, Input.is_action_just_pressed(&"crouch"), Input.is_action_just_pressed(&"jump"))
+	if not found:
 		_end_cover(Vector3.ZERO) # (the wall ended under the body)
 		return
-	var gap := ((hit["position"] as Vector3) - mid).dot(-normal)
 	_cover["normal"] = Vector3((hit["normal"] as Vector3).x, 0.0, (hit["normal"] as Vector3).z).normalized()
-	_player.velocity = ClimbMotion.cover_velocity(along, input.x, COVER_SPEED, normal, gap, COVER_DISTANCE, _cover_blend) # (along the wall, and to the right distance from it)
+	_player.velocity = r["velocity"]
 	_player.move_and_slide()
-	face(normal, delta)
+	face(r["facing"], delta)
 	_player._update_capsule(delta)
-	var speed := absf(input.x) * COVER_SPEED
-	_player.body.update_motion(true, false, speed, false, true, 0.0, delta, false, Vector2(input.x, 0.0))
-	if Input.is_action_just_pressed(&"crouch"):
-		_end_cover(Vector3.ZERO)
-	elif Input.is_action_just_pressed(&"jump"):
-		_end_cover(Vector3.ZERO)
-	elif input.y < -0.6 and _cover_blend >= 1.0: # (forward: away from the wall: leaves cover running)
-		_end_cover(normal * 1.0)
+	_player.body.update_motion(true, false, r["speed"], false, true, 0.0, delta, false, Vector2(input.x, 0.0))
+	if bool(r["done"]):
+		_end_cover(r["exit_velocity"])
 
 
 func _end_cover(push: Vector3) -> void:
@@ -1249,7 +1243,7 @@ var _slide_t := 0.0
 
 
 func _try_slide() -> bool:
-	if not slide_enabled or _cooldown > 0.0 or not _player.is_on_floor() or _player.body == null:
+	if _states == null or not slide_enabled or _cooldown > 0.0 or not _player.is_on_floor() or _player.body == null:
 		return false
 	if not (Input.is_action_just_pressed(&"crouch") and Input.is_action_pressed(&"sprint")):
 		return false
@@ -1257,8 +1251,7 @@ func _try_slide() -> bool:
 	if flat.length() < SLIDE_MIN_SPEED:
 		return false
 	_slide_dir = flat.normalized()
-	_slide_speed = flat.length()
-	_slide_t = 0.0
+	_states.call(&"slide_begin", _slide_dir, flat.length(), SLIDE_TIME)
 	_player._crouched = true
 	var clip := &"gvhmr_HY_SlideLow_s2" # (lying on the back, feet first: the picked variant; the first slide clip is the fallback)
 	if _generated_ok and not _player.body.anim_player.has_animation("moves/" + clip):
@@ -1271,11 +1264,9 @@ func _try_slide() -> bool:
 
 
 func _slide_step(delta: float) -> void:
-	_slide_t += delta
-	var k := clampf(_slide_t / SLIDE_TIME, 0.0, 1.0)
-	var speed := ClimbMotion.slide_speed(_slide_speed, _slide_t, SLIDE_TIME)
-	_player.velocity.x = _slide_dir.x * speed
-	_player.velocity.z = _slide_dir.z * speed
+	var r: Dictionary = _states.call(&"slide_step", delta) # (the speed falling to a stop: native)
+	_player.velocity.x = (r["velocity"] as Vector3).x
+	_player.velocity.z = (r["velocity"] as Vector3).z
 	if not _player.is_on_floor():
 		_player.velocity += _player.get_gravity() * delta
 	_player.move_and_slide()
@@ -1283,7 +1274,7 @@ func _slide_step(delta: float) -> void:
 	face(_slide_dir, delta)
 	var jump := Input.is_action_just_pressed(&"jump")
 	var flat := Vector3(_player.velocity.x, 0.0, _player.velocity.z).length()
-	if k >= 1.0 or flat < 0.6 or jump or not _player.is_on_floor() and _slide_t > 0.2:
+	if bool(_states.call(&"slide_done", flat, _player.is_on_floor(), jump)):
 		state = State.FREE
 		_cooldown = 0.15
 		_player._crouched = false

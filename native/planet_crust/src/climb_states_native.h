@@ -23,6 +23,12 @@ class ClimbStatesNative : public RefCounted {
 	Vector3 p_axis;
 	double p_radius = 0.05, p_top = 0.0, p_bottom = 0.0, p_angle = 0.0, p_y = 0.0, p_moving = 0.0;
 	double p_up = 1.5, p_down = 2.4, p_turn = 1.0, p_offset = 0.3, p_body_top = 1.8, p_jump_out = 3.0, p_jump_up = 4.0;
+	// slide
+	Vector3 s_dir;
+	double s_speed = 0.0, s_t = 0.0, s_time = 0.9;
+	// cover
+	Vector3 c_normal;
+	double c_speed = 1.7, c_distance = 0.42, c_blend = 0.0;
 	// wall run
 	Vector3 w_dir, w_normal;
 	double w_speed = 0.0, w_vy = 0.0, w_t = 0.0, w_time = 1.3, w_sink = 4.5, w_distance = 0.4, w_kick_out = 3.5, w_kick_up = 4.5;
@@ -41,6 +47,14 @@ public:
 	void pole_begin(const Vector3 &p_axis_point, double p_pole_radius, double p_pole_top, double p_pole_bottom, double p_start_angle, double p_start_y, double p_up_speed, double p_down_speed, double p_turn_speed, double p_body_offset, double p_body_top_gap, double p_jump_out_speed, double p_jump_up_speed);
 	void pole_set_ends(double p_pole_top, double p_pole_bottom);
 	Dictionary pole_step(double p_delta, const Vector2 &p_input, bool p_jump, bool p_crouch);
+
+	void slide_begin(const Vector3 &p_dir, double p_speed, double p_time);
+	Dictionary slide_step(double p_delta); // {velocity (horizontal), t} for this frame; the script moves the body, then asks slide_done
+	bool slide_done(double p_flat_speed_after_move, bool p_on_floor, bool p_jump) const;
+
+	void cover_begin(const Vector3 &p_wall_normal, double p_speed, double p_distance);
+	// {velocity, facing, speed, done, exit_velocity}; `p_found` false = the wall ended under the body
+	Dictionary cover_step(double p_delta, const Vector2 &p_input, bool p_found, double p_gap, const Vector3 &p_hit_normal, bool p_crouch, bool p_jump);
 
 	void wallrun_begin(const Vector3 &p_dir, double p_speed, double p_start_vy, const Vector3 &p_normal, double p_time, double p_sink, double p_distance, double p_kick_out, double p_kick_up);
 	Dictionary wallrun_step(double p_delta, bool p_found, const Vector3 &p_probe_normal, double p_probe_distance, double p_ahead, bool p_jump, bool p_sprint);
