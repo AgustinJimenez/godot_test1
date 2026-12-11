@@ -22,10 +22,10 @@ static func add_to(library: AnimationLibrary, target_skeleton: Skeleton3D, human
 	for entry: Dictionary in catalog():
 		if not ratings.has(String(entry.get("rating", ""))):
 			continue
-		var clip := retarget(DIR + "json/%s.json" % entry["name"], target_skeleton, humanoid_map, {
+		var clip := retarget(DIR + "json/%s.json" % String(entry.get("source", entry["name"])), target_skeleton, humanoid_map, { # (a derived entry names its source clip)
 			"contacts": DIR + "json/%s_contacts.json" % entry["name"],
 			"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
-			"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)), "flatten_y": bool(entry.get("flatten_y", false)),
+			"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)), "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false)),
 		})
 		library.add_animation(StringName("gvhmr_" + String(entry["name"])), clip)
 		added += 1
@@ -38,10 +38,10 @@ static func add_named(library: AnimationLibrary, target_skeleton: Skeleton3D, hu
 	for entry: Dictionary in catalog():
 		if not names.has(String(entry["name"])) or library.has_animation(StringName("gvhmr_" + String(entry["name"]))):
 			continue
-		var clip := retarget(DIR + "json/%s.json" % entry["name"], target_skeleton, humanoid_map, {
+		var clip := retarget(DIR + "json/%s.json" % String(entry.get("source", entry["name"])), target_skeleton, humanoid_map, { # (a derived entry names its source clip)
 			"contacts": DIR + "json/%s_contacts.json" % entry["name"],
 			"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
-			"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)), "flatten_y": bool(entry.get("flatten_y", false)),
+			"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)), "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false)),
 		})
 		library.add_animation(StringName("gvhmr_" + String(entry["name"])), clip)
 		added += 1
@@ -92,11 +92,28 @@ static func retarget(source_json: String, target_skeleton: Skeleton3D, humanoid_
 		HumanoidRetargeter.make_clip_in_place(result)
 	if options.get("flatten_y", false): # (a climb: the body's height is the game's, the clip only moves the limbs; its loop would pop by the height it gained)
 		_remove_vertical_trend(result, String(map["Hips"]))
+	if options.get("reverse", false): # (a climb down is the climb up played backwards)
+		_reverse_animation(result)
 	var hands := String(options.get("hands", ""))
 	if hands != "":
 		HandPresets.apply(result, target_skeleton, map, hands)
 	source_skeleton.free()
 	return result
+
+
+## The clip played backwards: every key at length - its time.
+static func _reverse_animation(animation: Animation) -> void:
+	var length := animation.length
+	for track in animation.get_track_count():
+		var times: Array[float] = []
+		var values: Array = []
+		for k in animation.track_get_key_count(track):
+			times.append(animation.track_get_key_time(track, k))
+			values.append(animation.track_get_key_value(track, k))
+		for k in range(animation.track_get_key_count(track) - 1, -1, -1):
+			animation.track_remove_key(track, k)
+		for k in range(times.size() - 1, -1, -1):
+			animation.track_insert_key(track, length - times[k], values[k])
 
 
 ## Takes the straight-line rise from the first key to the last off the hips' height (the wobble stays), so a climbing clip ends at the height it began.

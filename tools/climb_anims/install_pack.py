@@ -38,5 +38,10 @@ for meta in names.values():
         catalog.append({"name": name, "category": CATEGORY.get(key.split("_")[0], "Climb"), "rating": "usable" if ((key in CURATED and seed == 0) or (key in PICKS and PICKS[key]["seed"] == seed and not PICKS[key]["bad"])) else "unrated", "loop": key in LOOPS or key.startswith("hang_"),
                         "in_place": key in INPLACE or key.startswith("hang_"), "flatten_y": key in FLATTEN or key.startswith(FLATTEN_PREFIX), "speed": 0.0, "hands": "relaxed", "prompt": meta["prompt"]})
         added += 1
+# derived clips: a climb down is a climb up played backwards (the generator has no usable climb-down): (name, source clip, category)
+for name, source in [("HY_WallDownR_s1", "HY_WallUpC_s1"), ("HY_WallDownRA_s0", "HY_WallUpA_s0"), ("HY_LadderDownR_s0", "HY_LadderUp_s0")]:
+    if (DIR / "json" / f"{source}.json").exists():
+        catalog[:] = [e for e in catalog if e["name"] != name]
+        catalog.append({"name": name, "source": source, "reverse": True, "category": "Climb", "rating": "usable", "loop": False, "in_place": False, "flatten_y": True, "speed": 0.0, "hands": "relaxed", "prompt": "the climb up clip " + source + " played backwards"})
 (DIR / "catalog.json").write_text(json.dumps(catalog, indent=1), encoding="utf-8")
 print("added", added, "clips; total", len(catalog))

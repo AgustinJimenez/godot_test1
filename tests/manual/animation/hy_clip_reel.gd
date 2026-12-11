@@ -51,9 +51,9 @@ func _ready() -> void:
 		var name := String(entry["name"])
 		if not name.begins_with(prefix) or (only.size() > 0 and not only.has(name)) or (only.size() == 0 and String(entry["rating"]) != "usable"):
 			continue
-		var clip := GvhmrPack.retarget(GvhmrPack.DIR + "json/%s.json" % name, _skeleton, manifest["humanoid_map"], {
+		var clip := GvhmrPack.retarget(GvhmrPack.DIR + "json/%s.json" % String(entry.get("source", name)), _skeleton, manifest["humanoid_map"], {
 			"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
-			"hands": String(entry.get("hands", "relaxed")), "force_loop": false, "flatten_y": bool(entry.get("flatten_y", false))})
+			"hands": String(entry.get("hands", "relaxed")), "force_loop": false, "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false))})
 		library.add_animation(StringName(name), clip)
 		if options.has("report"): # the hips' height along the clip, and how far the end is from the start (a loop pops by that much)
 			for track in clip.get_track_count():

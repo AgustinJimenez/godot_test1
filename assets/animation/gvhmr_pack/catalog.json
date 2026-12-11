@@ -2189,5 +2189,44 @@
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person lowers themselves from standing on a ledge, turns, and hangs by both hands over the edge."
+ },
+ {
+  "name": "HY_WallDownR_s1",
+  "source": "HY_WallUpC_s1",
+  "reverse": true,
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "flatten_y": true,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "the climb up clip HY_WallUpC_s1 played backwards"
+ },
+ {
+  "name": "HY_WallDownRA_s0",
+  "source": "HY_WallUpA_s0",
+  "reverse": true,
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "flatten_y": true,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "the climb up clip HY_WallUpA_s0 played backwards"
+ },
+ {
+  "name": "HY_LadderDownR_s0",
+  "source": "HY_LadderUp_s0",
+  "reverse": true,
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "flatten_y": true,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "the climb up clip HY_LadderUp_s0 played backwards"
  }
 ]
