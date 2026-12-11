@@ -15,7 +15,7 @@ const HOLD_BOTTOM := 2.2
 const HOLD_TOP := 5.4
 const START := Vector3(WALL_X, 0.05, 3.2)
 # (name, stick, seconds, what the climb has to have done by the end of it)
-const STEPS := [
+var STEPS: Array = [
 	["up", Vector2(0.0, -1.0), 1.5],
 	["right", Vector2(1.0, 0.0), 2.5],
 	["up_left", Vector2(-1.0, -1.0), 1.5],
@@ -25,6 +25,7 @@ const STEPS := [
 
 var player: Player
 var climb: PlayerClimb
+var _ladder := false
 var _checking := false
 var _shots := false
 var _frame := 0
@@ -46,7 +47,12 @@ func _ready() -> void:
 	add_child(light)
 	_add_box(Vector3(0.0, -0.2, 0.0), Vector3(60.0, 0.4, 60.0))
 	_add_box(Vector3(WALL_X, WALL_TOP * 0.5, -0.5), Vector3(8.0, WALL_TOP, 1.0))
-	_add_holds()
+	if "--ladder" in OS.get_cmdline_user_args():
+		_ladder = true
+		STEPS = [["up", Vector2(0.0, -1.0), 2.5], ["down", Vector2(0.0, 1.0), 2.0], ["top", Vector2(0.0, -1.0), 8.0]]
+		_add_ladder()
+	else:
+		_add_holds()
 	player = PLAYER_SCENE.instantiate() as Player
 	add_child(player)
 	player.global_position = START
@@ -58,6 +64,13 @@ func _ready() -> void:
 		camera.look_at_from_position(Vector3(WALL_X + 3.2, 3.6, 3.4), Vector3(WALL_X, 3.4, 0.0))
 		camera.make_current()
 		_shots = true
+
+
+func _add_ladder() -> void:
+	var ladder := ClimbLadder.new()
+	ladder.height = HOLD_TOP - 0.3
+	add_child(ladder)
+	ladder.position = Vector3(WALL_X, 0.3, 0.0)
 
 
 func _add_holds() -> void:
@@ -168,9 +181,9 @@ func _finish() -> void:
 	var down: Vector3 = _moved.get("down", Vector3.ZERO)
 	if up.y < 1.0:
 		_failures.append("climbed up only %.2f m" % up.y)
-	if right.x < 0.8:
+	if right.x < 0.8 and not _ladder:
 		_failures.append("traversed right only %.2f m" % right.x)
-	if up_left.y < 0.4 or up_left.x > -0.3:
+	if (up_left.y < 0.4 or up_left.x > -0.3) and not _ladder:
 		_failures.append("diagonal moved (%.2f, %.2f)" % [up_left.x, up_left.y])
 	if down.y > -0.8:
 		_failures.append("climbed down only %.2f m" % -down.y)
