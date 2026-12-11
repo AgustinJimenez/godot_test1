@@ -8,9 +8,9 @@ HY = Path("E:/repo/HY-Motion-1.0")
 ROOT = Path(__file__).resolve().parent.parent.parent
 DIR = ROOT / "assets/animation/gvhmr_pack"
 # clips judged usable (stick figures reviewed by eye and by the video model, 2026-12-11) and only the first variant (seed 0) is loaded: a second variant would cost load time (each clip ~0.1 s). run_jump_grab (hips 7-13 m up),
-# leap_down and pole_down (hips 2.5-3 m) fail GvhmrPack's library check: kept, unrated, until their root height is fixed.
-CURATED = {"hang_idle_a", "hang_idle_tired", "hang_look", "wall_up_a", "wall_up_b", "wall_down", "shimmy_left", "shimmy_right", "hop_up_hold", "pullup_top", "leap_forward", "leap_up",
-           "leap_side_right", "leap_side_left", "ladder_up", "ladder_down", "pole_up", "rope_climb", "fall_catch", "slip_one_hand", "slip_fall",
+# hang_idle_tired (the body flies), wall_down (a squat) and ladder_down (a bend) failed the look on the character (reel, 2026-12-11); leap_down and pole_down (hips 2.5-3 m) fail GvhmrPack's library check: kept, unrated, until their root height is fixed.
+CURATED = {"hang_idle_a", "hang_look", "wall_up_a", "wall_up_b", "shimmy_left", "shimmy_right", "hop_up_hold", "pullup_top", "leap_forward", "leap_up",
+           "leap_side_right", "leap_side_left", "ladder_up", "pole_up", "rope_climb", "fall_catch", "slip_one_hand", "slip_fall",
            "vault_low", "vault_waist", "slide_feet", "roll_land", "hard_land", "wall_run"}
 LOOPS = {"hang_idle_a", "hang_idle_tired", "hang_look", "balance_beam"}
 INPLACE = {"hang_idle_a", "hang_idle_tired", "hang_look", "hop_up_hold", "leap_forward", "leap_up", "leap_side_right", "leap_side_left", "vault_low", "vault_waist", "wall_run", "slide_feet", "pole_up"}  # (the body's own motion carries them)

@@ -607,7 +607,7 @@
  {
   "name": "HY_HangIdleTired_s0",
   "category": "Climb",
-  "rating": "usable",
+  "rating": "unrated",
   "loop": true,
   "in_place": true,
   "speed": 0.0,
@@ -687,7 +687,7 @@
  {
   "name": "HY_WallDown_s0",
   "category": "Climb",
-  "rating": "usable",
+  "rating": "unrated",
   "loop": false,
   "in_place": false,
   "speed": 0.0,
@@ -1127,7 +1127,7 @@
  {
   "name": "HY_LadderDown_s0",
   "category": "Climb",
-  "rating": "usable",
+  "rating": "unrated",
   "loop": false,
   "in_place": false,
   "speed": 0.0,

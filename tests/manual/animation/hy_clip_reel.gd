@@ -1,0 +1,85 @@
+extends Node3D
+## A reel of catalog clips on a character, for recording (`--write-movie`) and reviewing: every clip of the catalog with the rating `usable` and a name starting with `prefix` (default HY_), one after the other, each
+## with its name on screen. `godot --path . --write-movie reel.avi res://tests/manual/animation/hy_clip_reel.tscn -- [prefix=HY_] [only=A,B] [target=res://...character.json] [seconds=2.6]`
+
+var _clips: Array[String] = []
+var _index := -1
+var _time := 0.0
+var _seconds := 2.6
+var _player: AnimationPlayer
+var _skeleton: Skeleton3D
+var _label: Label
+var _camera: Camera3D
+var _focus := Vector3(0.0, 1.0, 0.0)
+var _marks: Array = [] # [clip name, start second] for the sheet maker
+
+
+func _ready() -> void:
+	var options := {}
+	for arg in OS.get_cmdline_user_args():
+		if "=" in arg:
+			options[arg.get_slice("=", 0)] = arg.get_slice("=", 1)
+	_seconds = float(options.get("seconds", "2.6"))
+	var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(String(options.get("target", "res://assets/models/mixamo_characters/Y Bot.character.json"))))
+	var root: Node = (load(manifest["model_path"]) as PackedScene).instantiate()
+	add_child(root)
+	_skeleton = root.find_child("Skeleton3D", true, false) as Skeleton3D
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-45.0, 30.0, 0.0)
+	add_child(light)
+	var floor_mesh := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(40.0, 40.0)
+	floor_mesh.mesh = plane
+	add_child(floor_mesh)
+	_camera = Camera3D.new()
+	add_child(_camera)
+	_camera.make_current()
+	var layer := CanvasLayer.new()
+	_label = Label.new()
+	_label.position = Vector2(20.0, 20.0)
+	_label.add_theme_font_size_override("font_size", 34)
+	layer.add_child(_label)
+	add_child(layer)
+	_player = AnimationPlayer.new()
+	root.add_child(_player)
+	_player.root_node = _player.get_path_to(root)
+	var library := AnimationLibrary.new()
+	var prefix := String(options.get("prefix", "HY_"))
+	var only: PackedStringArray = String(options.get("only", "")).split(",", false)
+	for entry: Dictionary in GvhmrPack.catalog():
+		var name := String(entry["name"])
+		if not name.begins_with(prefix) or (only.size() > 0 and not only.has(name)) or (only.size() == 0 and String(entry["rating"]) != "usable"):
+			continue
+		var clip := GvhmrPack.retarget(GvhmrPack.DIR + "json/%s.json" % name, _skeleton, manifest["humanoid_map"], {
+			"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
+			"hands": String(entry.get("hands", "relaxed")), "force_loop": false})
+		library.add_animation(StringName(name), clip)
+		_clips.append(name)
+	_player.add_animation_library(&"", library)
+	_next()
+
+
+func _next() -> void:
+	_index += 1
+	_time = 0.0
+	if _index >= _clips.size():
+		print("REEL_MARKS ", JSON.stringify(_marks))
+		get_tree().quit()
+		return
+	var name := _clips[_index]
+	_marks.append([name, snappedf(float(_index) * _seconds, 0.01)])
+	_label.text = name
+	_player.play(StringName(name))
+	var anim := _player.get_animation(StringName(name))
+	_player.speed_scale = maxf(anim.length / _seconds, 0.5) if anim.length > _seconds else 1.0
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	if _time >= _seconds:
+		_next()
+	if _skeleton != null and _skeleton.get_bone_count() > 0:
+		var hips := _skeleton.global_transform * _skeleton.get_bone_global_pose(0).origin
+		_focus = _focus.lerp(Vector3(hips.x, clampf(hips.y, 0.8, 2.5), hips.z), clampf(delta * 5.0, 0.0, 1.0))
+	_camera.look_at_from_position(_focus + Vector3(2.6, 0.5, 3.4), _focus)
