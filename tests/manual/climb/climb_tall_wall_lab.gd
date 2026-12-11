@@ -30,6 +30,7 @@ var _frame := 0
 var _check := false
 var _video := false
 var _human := false ## `--human`: up and down are driven by looking at where the tiles are (never the climb's own edge search): the direction a player would pick, held with the keys, and the action key
+var _junk := false ## `--junk`: the tiles are props of every size (0.4-1.0 m wide, 0.1-0.35 high, 0.12-0.45 deep) instead of identical tiles
 var _real_input := false ## `--real-input`: the climb is driven through the real input actions, not the override
 var _camera: Camera3D
 var _focus := Vector3.ZERO
@@ -58,6 +59,7 @@ func _ready() -> void:
 	_video = "--video" in args
 	_real_input = "--real-input" in args or "--human" in args
 	_human = "--human" in args
+	_junk = "--junk" in args
 	for arg in args:
 		if arg.begins_with("--yaw="):
 			_yaw = deg_to_rad(arg.get_slice("=", 1).to_float())
@@ -129,8 +131,11 @@ func _build_world() -> void:
 			var jitter_y := rng.randf_range(-0.1, 0.1)
 			if row == 0 or rng.randf() > 0.15: # (a few missing, none on the first row)
 				var tile_top := top + jitter_y
-				_box(Vector3(x + jitter_x, tile_top - TILE_SIZE.y * 0.5, TILE_SIZE.z * 0.5), TILE_SIZE)
-				_tiles.append(Vector3(x + jitter_x, tile_top, TILE_SIZE.z))
+				var size := TILE_SIZE
+				if _junk:
+					size = Vector3(rng.randf_range(0.4, 1.0), rng.randf_range(0.1, 0.35), rng.randf_range(0.12, 0.45))
+				_box(Vector3(x + jitter_x, tile_top - size.y * 0.5, size.z * 0.5), size)
+				_tiles.append(Vector3(x + jitter_x, tile_top, size.z))
 			x += 1.45
 		top += ROW_GAP
 		row += 1
@@ -295,11 +300,7 @@ func _visible_target(from: Vector3, up: bool) -> Dictionary:
 	var right := (-normal).cross(Vector3.UP).normalized()
 	var best := {}
 	var best_score := 1e9
-	var seen: Array[Vector3] = []
-	for tile in _tiles:
-		seen.append(_world_root.transform * tile)
-	var local_from := _world_root.global_transform.affine_inverse() * from
-	seen.append(_world_root.transform * Vector3(local_from.x, WALL_HEIGHT, 0.0)) # (the top of the wall is an edge in sight too)
+	var seen: Array[Vector3] = _perceive(from) # (what is in sight: found by looking at the wall, not read from the lab's own list of tiles)
 	for world_tile in seen:
 		var rel := world_tile - from
 		var du := rel.dot(right)
@@ -317,8 +318,7 @@ func _visible_target(from: Vector3, up: bool) -> Dictionary:
 	if not best.is_empty():
 		return best
 	# nothing that way from here: a tile aside, from which something is in reach (a person goes round the gap)
-	for tile in _tiles:
-		var world_tile: Vector3 = _world_root.transform * tile
+	for world_tile in seen:
 		var rel := world_tile - from
 		var du := rel.dot(right)
 		if absf(rel.y) > 0.35 or absf(du) < 0.7 or absf(du) > 1.9:
@@ -330,11 +330,88 @@ func _visible_target(from: Vector3, up: bool) -> Dictionary:
 	return best
 
 
+## Looking at the wall from a viewpoint in front of it, as an eye (a camera) does: rays are cast over a grid of the wall around `from`, the depth each one hits is compared with the wall's plane, and
+## the cells that stand out from it (more than 10 cm) are grouped into shapes: each shape is an edge in sight, at the middle of its width and the height of its top. The wall's own top, where the
+## rays begin to pass over it, is one too. Nothing here knows how the wall was built, or asks the climb where an edge is.
+func _perceive(from: Vector3) -> Array[Vector3]:
+	var normal := _world_root.global_basis * Vector3(0.0, 0.0, 1.0)
+	var right := (-normal).cross(Vector3.UP).normalized()
+	var space := get_world_3d().direct_space_state
+	var plane_point := from - normal * 0.22 # (a point on the wall's plane: the held edge's face is 0.22 in front of it, the wall behind)
+	var viewpoint := from + normal * 3.5 + Vector3.UP * 0.3
+	var step := 0.05
+	var cols := int(4.4 / step)
+	var rows := int(5.0 / step)
+	var depths := {} # Vector2i(col, row) -> how far in front of `plane_point` the ray hit (m), along the wall's normal
+	var votes := {} # the depth (to 2 cm) most rays hit at is the wall's surface
+	for col in cols:
+		var du := -2.2 + col * step
+		for row in rows:
+			var dv := -2.6 + row * step
+			var target := plane_point + right * du + Vector3.UP * dv
+			var query := PhysicsRayQueryParameters3D.create(viewpoint, viewpoint + (target - viewpoint) * 1.6, 1, [player.get_rid()])
+			var hit := space.intersect_ray(query)
+			if hit.is_empty():
+				continue
+			var depth := ((hit["position"] as Vector3) - plane_point).dot(normal)
+			depths[Vector2i(col, row)] = depth
+			var bin := roundi(depth / 0.02)
+			votes[bin] = int(votes.get(bin, 0)) + 1
+	var wall_bin := 0
+	var most := -1
+	for bin: int in votes:
+		if int(votes[bin]) > most:
+			most = int(votes[bin])
+			wall_bin = bin
+	var wall_depth := wall_bin * 0.02
+	var stands_out := {} # Vector2i(col, row) -> true: the cells that stand out from the wall
+	var wall_top := -1000.0
+	for cell: Vector2i in depths:
+		var depth: float = depths[cell]
+		if depth - wall_depth > 0.1:
+			stands_out[cell] = true
+		elif absf(depth - wall_depth) < 0.06 and absf(-2.2 + cell.x * step) < 0.1:
+			wall_top = maxf(wall_top, from.y + (-2.6 + cell.y * step))
+	var found: Array[Vector3] = []
+	var seen_cells := {}
+	for cell: Vector2i in stands_out:
+		if seen_cells.has(cell):
+			continue
+		var queue: Array[Vector2i] = [cell]
+		seen_cells[cell] = true
+		var members: Array[Vector2i] = []
+		while not queue.is_empty():
+			var current: Vector2i = queue.pop_back()
+			members.append(current)
+			for offset in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var next: Vector2i = current + offset
+				if stands_out.has(next) and not seen_cells.has(next):
+					seen_cells[next] = true
+					queue.append(next)
+		if members.size() < 8:
+			continue
+		var min_col := 100000
+		var max_col := -1
+		var max_row := -1
+		var depth_front := 0.0
+		for member in members:
+			min_col = mini(min_col, member.x)
+			max_col = maxi(max_col, member.x)
+			max_row = maxi(max_row, member.y)
+			depth_front = maxf(depth_front, float(depths[member]))
+		var du_mid := -2.2 + (min_col + max_col) * 0.5 * step
+		var dv_top := -2.6 + (max_row + 0.5) * step
+		found.append(plane_point + normal * wall_depth + right * du_mid + Vector3.UP * dv_top + normal * (depth_front - wall_depth))
+	if wall_top > -999.0 and wall_top < from.y + 2.4:
+		found.append(plane_point + normal * wall_depth + Vector3.UP * (wall_top - plane_point.y)) # (the top of the wall is an edge in sight too: straight above)
+	return found
+
+
 func _visible_target_from(from: Vector3, up: bool) -> bool:
 	var normal := _world_root.global_basis * Vector3(0.0, 0.0, 1.0)
 	var right := (-normal).cross(Vector3.UP).normalized()
-	for tile in _tiles:
-		var rel: Vector3 = (_world_root.transform * tile) - from
+	for world_tile in _perceive(from): # (looked at from that tile)
+		var rel: Vector3 = world_tile - from
 		if absf(rel.dot(right)) <= 1.7 and ((up and rel.y >= 0.6 and rel.y <= 1.55) or (not up and rel.y <= -0.7 and rel.y >= -1.9)):
 			return true
 	return false
