@@ -32,6 +32,22 @@ static func add_to(library: AnimationLibrary, target_skeleton: Skeleton3D, human
 	return added
 
 
+## Adds only the catalog clips called `names` (any rating) as "gvhmr_<Name>": what a feature needs of a big pack (the climb's leaps) without the load time of the rest. Returns how many were added.
+static func add_named(library: AnimationLibrary, target_skeleton: Skeleton3D, humanoid_map: Dictionary, names: Array) -> int:
+	var added := 0
+	for entry: Dictionary in catalog():
+		if not names.has(String(entry["name"])) or library.has_animation(StringName("gvhmr_" + String(entry["name"]))):
+			continue
+		var clip := retarget(DIR + "json/%s.json" % entry["name"], target_skeleton, humanoid_map, {
+			"contacts": DIR + "json/%s_contacts.json" % entry["name"],
+			"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
+			"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)),
+		})
+		library.add_animation(StringName("gvhmr_" + String(entry["name"])), clip)
+		added += 1
+	return added
+
+
 ## One clip (a smplx_motion_to_json.py file) retargeted onto `target_skeleton`. options: speed (m/s, 0 keeps GVHMR's),
 ## inplace, hands ("relaxed" | "fist" | ""), contacts (foot_report.py's json path), force_loop.
 static func retarget(source_json: String, target_skeleton: Skeleton3D, humanoid_map: Dictionary, options: Dictionary) -> Animation:

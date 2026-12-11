@@ -866,6 +866,8 @@ func _finish() -> void:
 		_failures.append("the direction hint: arm stretched %.2f (wanted 0.8+), hand %.2f m above its hold (wanted 0.2+), %.2f left after letting go (wanted under 0.1)" % [_hint_peak, _hint_rise, _hint_after])
 	if not _gaps and (_look_up_peak < 0.15 or _look_right_peak < 0.15 or is_equal_approx(_look_mult_a, _look_mult_b)):
 		_failures.append("the head did not face the direction held with its own strength each time: up %.2f rad (wanted 0.15+), right %.2f rad (wanted 0.15+), strengths %.2f / %.2f (must differ)" % [_look_up_peak, _look_right_peak, _look_mult_a, _look_mult_b])
+	if _gaps and climb._leap_clip_for(Vector2(0.0, 1.0)) == &"":
+		_failures.append("the generated leap clips are not in the animation library")
 	if _native_diffs > 0:
 		_failures.append("the native edge finder differs from the script in %d of %d queries" % [_native_diffs, _native_checked])
 	if _gaps:

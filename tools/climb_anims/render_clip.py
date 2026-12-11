@@ -1,5 +1,5 @@
 """Render an FBX animation to an mp4 (Blender workbench, a 3/4 front view and a side view, side by side in time) so a video model can review it.
-  blender -b -P render_clip.py -- <fbx> <out.mp4>
+  blender -b -P render_clip.py -- <fbx> <out.mp4>   (writes PNG frames to <out>_frames/; generate.py encodes them with ffmpeg: Blender 5.3 has no FFMPEG file format)
 """
 import bpy, sys, math
 from mathutils import Vector
@@ -35,8 +35,9 @@ for f in range(scene.frame_start, scene.frame_end + 1):
     cam.location = hips + Vector((math.sin(az) * 4.2, -math.cos(az) * 4.2, 0.4))
     cam.rotation_euler = (hips - cam.location).to_track_quat("-Z", "Y").to_euler()
     cam.keyframe_insert("location", frame=f); cam.keyframe_insert("rotation_euler", frame=f)
-scene.render.image_settings.file_format = "FFMPEG"
-scene.render.ffmpeg.format = "MPEG4"
-scene.render.ffmpeg.codec = "H264"
-scene.render.filepath = out_path
+import os
+frames_dir = out_path[:-4] + "_frames"
+os.makedirs(frames_dir, exist_ok=True)
+scene.render.image_settings.file_format = "PNG"
+scene.render.filepath = os.path.join(frames_dir, "f_")
 bpy.ops.render.render(animation=True)

@@ -10,7 +10,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 KIMODO = Path("E:/repo/kimodo")
 OUT = KIMODO / "generated" / "climb"
-BLENDER = Path(r"C:\Program Files\Blender Foundation\Blender 5.0\blender.exe")
+BLENDER = sorted(Path("C:/Program Files/Blender Foundation").glob("Blender */blender.exe"))[-1]  # the newest installed
 BVH2FBX = KIMODO / "unity_export" / "blender_bvh_to_fbx.py"
 REVIEW_PY = Path("E:/repo/wan2.1gp/.venv/Scripts/python.exe")
 REVIEWER = ROOT / "tools" / "video_review" / "videochat3.py"
@@ -50,6 +50,9 @@ def main():
             run([BLENDER, "--background", "--python", BVH2FBX, "--", bvh, fbx])
         if not a.no_render and fbx.exists() and not mp4.exists():
             run([BLENDER, "--background", "--python", HERE / "render_clip.py", "--", fbx, mp4])
+            frames = mp4.with_name(mp4.stem + "_frames")
+            if frames.exists():
+                run(["ffmpeg", "-v", "error", "-y", "-framerate", "30", "-i", frames / "f_%04d.png", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23", mp4])
         if a.review and mp4.exists():
             what = clip["prompt"]
             r = run([REVIEW_PY, REVIEWER, mp4, "--prompt", REVIEW_PROMPT.format(what=what)], env=dict(env, PYTHONIOENCODING="utf-8"), capture_output=True, text=True)

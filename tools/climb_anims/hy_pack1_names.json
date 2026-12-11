@@ -1,0 +1,207 @@
+{
+ "201": {
+  "name": "hang_idle_a",
+  "prompt": "A person hangs from a ledge with both hands, legs dangling, swaying slightly and breathing.",
+  "frames": 90
+ },
+ "202": {
+  "name": "hang_idle_tired",
+  "prompt": "A person hangs from a ledge by both hands, tired, shifting weight and kicking a leg.",
+  "frames": 120
+ },
+ "203": {
+  "name": "hang_look",
+  "prompt": "A person hangs from a ledge with both arms above the head and looks around left and right.",
+  "frames": 90
+ },
+ "204": {
+  "name": "wall_up_a",
+  "prompt": "A person climbs up a vertical wall, reaching up with one hand and then the other.",
+  "frames": 90
+ },
+ "205": {
+  "name": "wall_up_b",
+  "prompt": "A person rock climbing, pulling up the body and reaching for the next hold above.",
+  "frames": 90
+ },
+ "206": {
+  "name": "wall_down",
+  "prompt": "A person climbs down a vertical wall, lowering one hand at a time and feeling for footholds.",
+  "frames": 90
+ },
+ "207": {
+  "name": "wall_left",
+  "prompt": "A person traverses sideways to the left along a climbing wall, moving hands and feet one after the other.",
+  "frames": 90
+ },
+ "208": {
+  "name": "wall_right",
+  "prompt": "A person traverses sideways to the right along a climbing wall, moving hands and feet one after the other.",
+  "frames": 90
+ },
+ "209": {
+  "name": "wall_diag_up_right",
+  "prompt": "A person climbs diagonally up and to the right on a climbing wall, reaching with the right hand.",
+  "frames": 90
+ },
+ "210": {
+  "name": "wall_diag_up_left",
+  "prompt": "A person climbs diagonally up and to the left on a climbing wall, reaching with the left hand.",
+  "frames": 90
+ },
+ "211": {
+  "name": "shimmy_left",
+  "prompt": "A person hangs from a ledge and shuffles to the left, moving one hand at a time.",
+  "frames": 90
+ },
+ "212": {
+  "name": "shimmy_right",
+  "prompt": "A person hangs from a ledge and shuffles to the right, moving one hand at a time.",
+  "frames": 90
+ },
+ "213": {
+  "name": "hop_up_hold",
+  "prompt": "A person hangs from a ledge, swings the body and reaches one hand up to a higher ledge.",
+  "frames": 75
+ },
+ "214": {
+  "name": "drop_to_hang",
+  "prompt": "A person sits on a ledge, turns around and lowers the body down to hang by the hands.",
+  "frames": 90
+ },
+ "215": {
+  "name": "pullup_top",
+  "prompt": "A person pulls themselves up over a ledge onto the top and stands up.",
+  "frames": 105
+ },
+ "216": {
+  "name": "lower_from_top",
+  "prompt": "A person kneels at the edge of a ledge and lowers themselves down to hang by the hands.",
+  "frames": 90
+ },
+ "217": {
+  "name": "leap_forward",
+  "prompt": "A person jumps forward across a gap with both arms stretched out to grab a ledge.",
+  "frames": 75
+ },
+ "218": {
+  "name": "leap_up",
+  "prompt": "A person jumps straight up reaching with both arms to grab a high ledge.",
+  "frames": 75
+ },
+ "219": {
+  "name": "leap_side_right",
+  "prompt": "A person hanging from a ledge jumps sideways to the right to another ledge, arms reaching.",
+  "frames": 75
+ },
+ "220": {
+  "name": "leap_side_left",
+  "prompt": "A person hanging from a ledge jumps sideways to the left to another ledge, arms reaching.",
+  "frames": 75
+ },
+ "221": {
+  "name": "leap_down",
+  "prompt": "A person drops from a ledge and catches a lower ledge with both hands.",
+  "frames": 75
+ },
+ "222": {
+  "name": "run_jump_grab",
+  "prompt": "A person runs and jumps to grab a ledge above with both hands, swinging against the wall.",
+  "frames": 90
+ },
+ "223": {
+  "name": "corner_out",
+  "prompt": "A person hangs from a ledge and moves around the outside corner of a wall, turning the body.",
+  "frames": 90
+ },
+ "224": {
+  "name": "corner_in",
+  "prompt": "A person hangs from a ledge and moves around an inside corner where two walls meet.",
+  "frames": 90
+ },
+ "225": {
+  "name": "pole_up",
+  "prompt": "A person climbs up a vertical pole gripping with both hands and legs.",
+  "frames": 90
+ },
+ "226": {
+  "name": "pole_down",
+  "prompt": "A person slides down a vertical pole gripping with hands and legs.",
+  "frames": 90
+ },
+ "227": {
+  "name": "ladder_up",
+  "prompt": "A person climbs up a ladder, hand over hand, foot over foot.",
+  "frames": 90
+ },
+ "228": {
+  "name": "ladder_down",
+  "prompt": "A person climbs down a ladder, facing the ladder.",
+  "frames": 90
+ },
+ "229": {
+  "name": "pipe_shimmy",
+  "prompt": "A person hangs from a horizontal pipe and moves hand over hand along it.",
+  "frames": 90
+ },
+ "230": {
+  "name": "fall_catch",
+  "prompt": "A person falls and catches a ledge with both hands, swinging against the wall.",
+  "frames": 75
+ },
+ "231": {
+  "name": "slip_one_hand",
+  "prompt": "A person hangs from a ledge, one hand slips off and swings, then grabs the ledge again.",
+  "frames": 90
+ },
+ "232": {
+  "name": "slip_fall",
+  "prompt": "A person hangs from a ledge, both hands slip and the person falls backwards.",
+  "frames": 75
+ },
+ "233": {
+  "name": "vault_low",
+  "prompt": "A person runs and vaults over a low wall with one hand on top.",
+  "frames": 75
+ },
+ "234": {
+  "name": "vault_waist",
+  "prompt": "A person vaults over a waist high wall using both hands.",
+  "frames": 75
+ },
+ "235": {
+  "name": "slide_feet",
+  "prompt": "A person runs and slides on the ground feet first.",
+  "frames": 75
+ },
+ "236": {
+  "name": "wall_run",
+  "prompt": "A person runs along a wall for a few steps and then jumps off it.",
+  "frames": 75
+ },
+ "237": {
+  "name": "roll_land",
+  "prompt": "A person jumps down and rolls forward on landing.",
+  "frames": 75
+ },
+ "238": {
+  "name": "hard_land",
+  "prompt": "A person drops from a height and lands in a crouch, hands on the ground.",
+  "frames": 60
+ },
+ "239": {
+  "name": "climb_up_platform",
+  "prompt": "A person climbs up onto a waist high platform, pushing with both hands and then a knee.",
+  "frames": 75
+ },
+ "240": {
+  "name": "rope_climb",
+  "prompt": "A person climbs up a rope hand over hand.",
+  "frames": 90
+ },
+ "241": {
+  "name": "balance_beam",
+  "prompt": "A person walks along a narrow beam with arms out for balance.",
+  "frames": 90
+ }
+}

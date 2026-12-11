@@ -583,5 +583,825 @@
   "in_place": true,
   "speed": 0.9,
   "hands": "relaxed"
+ },
+ {
+  "name": "HY_HangIdleA_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": true,
+  "in_place": true,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge with both hands, legs dangling, swaying slightly and breathing."
+ },
+ {
+  "name": "HY_HangIdleA_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": true,
+  "in_place": true,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge with both hands, legs dangling, swaying slightly and breathing."
+ },
+ {
+  "name": "HY_HangIdleTired_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": true,
+  "in_place": true,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge by both hands, tired, shifting weight and kicking a leg."
+ },
+ {
+  "name": "HY_HangIdleTired_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": true,
+  "in_place": true,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge by both hands, tired, shifting weight and kicking a leg."
+ },
+ {
+  "name": "HY_HangLook_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": true,
+  "in_place": true,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge with both arms above the head and looks around left and right."
+ },
+ {
+  "name": "HY_HangLook_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": true,
+  "in_place": true,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge with both arms above the head and looks around left and right."
+ },
+ {
+  "name": "HY_WallUpA_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs up a vertical wall, reaching up with one hand and then the other."
+ },
+ {
+  "name": "HY_WallUpA_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs up a vertical wall, reaching up with one hand and then the other."
+ },
+ {
+  "name": "HY_WallUpB_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person rock climbing, pulling up the body and reaching for the next hold above."
+ },
+ {
+  "name": "HY_WallUpB_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person rock climbing, pulling up the body and reaching for the next hold above."
+ },
+ {
+  "name": "HY_WallDown_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs down a vertical wall, lowering one hand at a time and feeling for footholds."
+ },
+ {
+  "name": "HY_WallDown_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs down a vertical wall, lowering one hand at a time and feeling for footholds."
+ },
+ {
+  "name": "HY_WallLeft_s0",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person traverses sideways to the left along a climbing wall, moving hands and feet one after the other."
+ },
+ {
+  "name": "HY_WallLeft_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person traverses sideways to the left along a climbing wall, moving hands and feet one after the other."
+ },
+ {
+  "name": "HY_WallRight_s0",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person traverses sideways to the right along a climbing wall, moving hands and feet one after the other."
+ },
+ {
+  "name": "HY_WallRight_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person traverses sideways to the right along a climbing wall, moving hands and feet one after the other."
+ },
+ {
+  "name": "HY_WallDiagUpRight_s0",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs diagonally up and to the right on a climbing wall, reaching with the right hand."
+ },
+ {
+  "name": "HY_WallDiagUpRight_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs diagonally up and to the right on a climbing wall, reaching with the right hand."
+ },
+ {
+  "name": "HY_WallDiagUpLeft_s0",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs diagonally up and to the left on a climbing wall, reaching with the left hand."
+ },
+ {
+  "name": "HY_WallDiagUpLeft_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs diagonally up and to the left on a climbing wall, reaching with the left hand."
+ },
+ {
+  "name": "HY_ShimmyLeft_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge and shuffles to the left, moving one hand at a time."
+ },
+ {
+  "name": "HY_ShimmyLeft_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge and shuffles to the left, moving one hand at a time."
+ },
+ {
+  "name": "HY_ShimmyRight_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge and shuffles to the right, moving one hand at a time."
+ },
+ {
+  "name": "HY_ShimmyRight_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge and shuffles to the right, moving one hand at a time."
+ },
+ {
+  "name": "HY_HopUpHold_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": true,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge, swings the body and reaches one hand up to a higher ledge."
+ },
+ {
+  "name": "HY_HopUpHold_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": true,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge, swings the body and reaches one hand up to a higher ledge."
+ },
+ {
+  "name": "HY_DropToHang_s0",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person sits on a ledge, turns around and lowers the body down to hang by the hands."
+ },
+ {
+  "name": "HY_DropToHang_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person sits on a ledge, turns around and lowers the body down to hang by the hands."
+ },
+ {
+  "name": "HY_PullupTop_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person pulls themselves up over a ledge onto the top and stands up."
+ },
+ {
+  "name": "HY_PullupTop_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person pulls themselves up over a ledge onto the top and stands up."
+ },
+ {
+  "name": "HY_LowerFromTop_s0",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person kneels at the edge of a ledge and lowers themselves down to hang by the hands."
+ },
+ {
+  "name": "HY_LowerFromTop_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person kneels at the edge of a ledge and lowers themselves down to hang by the hands."
+ },
+ {
+  "name": "HY_LeapForward_s0",
+  "category": "Jump",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person jumps forward across a gap with both arms stretched out to grab a ledge."
+ },
+ {
+  "name": "HY_LeapForward_s1",
+  "category": "Jump",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person jumps forward across a gap with both arms stretched out to grab a ledge."
+ },
+ {
+  "name": "HY_LeapUp_s0",
+  "category": "Jump",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person jumps straight up reaching with both arms to grab a high ledge."
+ },
+ {
+  "name": "HY_LeapUp_s1",
+  "category": "Jump",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person jumps straight up reaching with both arms to grab a high ledge."
+ },
+ {
+  "name": "HY_LeapSideRight_s0",
+  "category": "Jump",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hanging from a ledge jumps sideways to the right to another ledge, arms reaching."
+ },
+ {
+  "name": "HY_LeapSideRight_s1",
+  "category": "Jump",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hanging from a ledge jumps sideways to the right to another ledge, arms reaching."
+ },
+ {
+  "name": "HY_LeapSideLeft_s0",
+  "category": "Jump",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hanging from a ledge jumps sideways to the left to another ledge, arms reaching."
+ },
+ {
+  "name": "HY_LeapSideLeft_s1",
+  "category": "Jump",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hanging from a ledge jumps sideways to the left to another ledge, arms reaching."
+ },
+ {
+  "name": "HY_LeapDown_s0",
+  "category": "Jump",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person drops from a ledge and catches a lower ledge with both hands."
+ },
+ {
+  "name": "HY_LeapDown_s1",
+  "category": "Jump",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person drops from a ledge and catches a lower ledge with both hands."
+ },
+ {
+  "name": "HY_RunJumpGrab_s0",
+  "category": "Jump",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person runs and jumps to grab a ledge above with both hands, swinging against the wall."
+ },
+ {
+  "name": "HY_RunJumpGrab_s1",
+  "category": "Jump",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person runs and jumps to grab a ledge above with both hands, swinging against the wall."
+ },
+ {
+  "name": "HY_CornerOut_s0",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge and moves around the outside corner of a wall, turning the body."
+ },
+ {
+  "name": "HY_CornerOut_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge and moves around the outside corner of a wall, turning the body."
+ },
+ {
+  "name": "HY_CornerIn_s0",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge and moves around an inside corner where two walls meet."
+ },
+ {
+  "name": "HY_CornerIn_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge and moves around an inside corner where two walls meet."
+ },
+ {
+  "name": "HY_PoleUp_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs up a vertical pole gripping with both hands and legs."
+ },
+ {
+  "name": "HY_PoleUp_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs up a vertical pole gripping with both hands and legs."
+ },
+ {
+  "name": "HY_PoleDown_s0",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person slides down a vertical pole gripping with hands and legs."
+ },
+ {
+  "name": "HY_PoleDown_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person slides down a vertical pole gripping with hands and legs."
+ },
+ {
+  "name": "HY_LadderUp_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs up a ladder, hand over hand, foot over foot."
+ },
+ {
+  "name": "HY_LadderUp_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs up a ladder, hand over hand, foot over foot."
+ },
+ {
+  "name": "HY_LadderDown_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs down a ladder, facing the ladder."
+ },
+ {
+  "name": "HY_LadderDown_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs down a ladder, facing the ladder."
+ },
+ {
+  "name": "HY_PipeShimmy_s0",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a horizontal pipe and moves hand over hand along it."
+ },
+ {
+  "name": "HY_PipeShimmy_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a horizontal pipe and moves hand over hand along it."
+ },
+ {
+  "name": "HY_FallCatch_s0",
+  "category": "Jump",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person falls and catches a ledge with both hands, swinging against the wall."
+ },
+ {
+  "name": "HY_FallCatch_s1",
+  "category": "Jump",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person falls and catches a ledge with both hands, swinging against the wall."
+ },
+ {
+  "name": "HY_SlipOneHand_s0",
+  "category": "Jump",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge, one hand slips off and swings, then grabs the ledge again."
+ },
+ {
+  "name": "HY_SlipOneHand_s1",
+  "category": "Jump",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge, one hand slips off and swings, then grabs the ledge again."
+ },
+ {
+  "name": "HY_SlipFall_s0",
+  "category": "Jump",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge, both hands slip and the person falls backwards."
+ },
+ {
+  "name": "HY_SlipFall_s1",
+  "category": "Jump",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person hangs from a ledge, both hands slip and the person falls backwards."
+ },
+ {
+  "name": "HY_VaultLow_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person runs and vaults over a low wall with one hand on top."
+ },
+ {
+  "name": "HY_VaultLow_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person runs and vaults over a low wall with one hand on top."
+ },
+ {
+  "name": "HY_VaultWaist_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person vaults over a waist high wall using both hands."
+ },
+ {
+  "name": "HY_VaultWaist_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person vaults over a waist high wall using both hands."
+ },
+ {
+  "name": "HY_SlideFeet_s0",
+  "category": "Roll",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person runs and slides on the ground feet first."
+ },
+ {
+  "name": "HY_SlideFeet_s1",
+  "category": "Roll",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person runs and slides on the ground feet first."
+ },
+ {
+  "name": "HY_WallRun_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person runs along a wall for a few steps and then jumps off it."
+ },
+ {
+  "name": "HY_WallRun_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person runs along a wall for a few steps and then jumps off it."
+ },
+ {
+  "name": "HY_RollLand_s0",
+  "category": "Roll",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person jumps down and rolls forward on landing."
+ },
+ {
+  "name": "HY_RollLand_s1",
+  "category": "Roll",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person jumps down and rolls forward on landing."
+ },
+ {
+  "name": "HY_HardLand_s0",
+  "category": "Jump",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person drops from a height and lands in a crouch, hands on the ground."
+ },
+ {
+  "name": "HY_HardLand_s1",
+  "category": "Jump",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person drops from a height and lands in a crouch, hands on the ground."
+ },
+ {
+  "name": "HY_ClimbUpPlatform_s0",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs up onto a waist high platform, pushing with both hands and then a knee."
+ },
+ {
+  "name": "HY_ClimbUpPlatform_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs up onto a waist high platform, pushing with both hands and then a knee."
+ },
+ {
+  "name": "HY_RopeClimb_s0",
+  "category": "Climb",
+  "rating": "usable",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs up a rope hand over hand."
+ },
+ {
+  "name": "HY_RopeClimb_s1",
+  "category": "Climb",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person climbs up a rope hand over hand."
+ },
+ {
+  "name": "HY_BalanceBeam_s0",
+  "category": "Walk",
+  "rating": "unrated",
+  "loop": true,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person walks along a narrow beam with arms out for balance."
+ },
+ {
+  "name": "HY_BalanceBeam_s1",
+  "category": "Walk",
+  "rating": "unrated",
+  "loop": true,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A person walks along a narrow beam with arms out for balance."
  }
 ]

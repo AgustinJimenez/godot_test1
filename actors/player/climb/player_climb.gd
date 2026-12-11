@@ -253,6 +253,7 @@ func setup(player: Player, hand_modifier: PlayerHandHoldIKModifier) -> PlayerCli
 	hands = hand_modifier
 	feet.rng = shuffle.rng # (one source of chance: a seed repeats the shimmy and the legs)
 	_wall = ClimbWall.new().setup(self, player)
+	_add_generated_clips()
 	if ClassDB.class_exists(&"ClimbGripNative"):
 		grip = ClassDB.instantiate(&"ClimbGripNative")
 		grip.call(&"set_seed", 7)
@@ -448,6 +449,8 @@ func _anticipate(delta: float) -> void:
 ## A gap leap in the air: the body faces the wall it goes to, the arms rise toward the edge as it comes, and the catch is the edge aimed for (the arc was made to end at its hang place).
 func _leap_flight(delta: float) -> bool:
 	_leap_time += delta
+	if _leap_clip != &"" and _leap_time <= delta * 1.5: # (the first frame of the flight: the generated leap clip, run quicker than it was made: a flight is under a second)
+		_player.body.anim_player.play("moves/" + _leap_clip, 0.12, 1.8)
 	var target := _leap_target
 	var normal: Vector3 = target["normal"]
 	face(-normal, delta)
@@ -856,6 +859,7 @@ func _try_gap_leap(direction: Vector2) -> bool:
 		return false # (an arc that does not end in a catch, or a jump that high the body cannot make)
 	var velocity := flat / t + Vector3.UP * vy
 	_leap_target = found
+	_leap_clip = _leap_clip_for(direction)
 	_leap_total = t
 	_leap_time = 0.0
 	leaps_made += 1
@@ -880,6 +884,38 @@ func _start_slip() -> void:
 	_slip_age = 0.0
 	slips_made += 1
 	feet.kick(0.8)
+
+
+## The generated clips the climb plays (HY-Motion, task 109): the leaps. They are loaded into the player's animation library at setup, only these (the whole pack is off by default).
+const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0"]
+var generated_clips_enabled := true
+var _generated_ok := false
+var _leap_clip := &""
+
+
+func _add_generated_clips() -> void:
+	if not generated_clips_enabled or _player == null or _player.body == null:
+		return
+	var body := _player.body
+	var map: Variant = body.get("_target_humanoid_map")
+	var lib: AnimationLibrary = body.anim_player.get_animation_library(&"moves") if body.anim_player != null else null
+	if lib == null or not (map is Dictionary) or (map as Dictionary).is_empty():
+		return
+	GvhmrPack.add_named(lib, body.skeleton, map as Dictionary, GENERATED_CLIPS)
+	_generated_ok = true
+
+
+## The clip for a leap in `direction` (x along the wall to the right, y up), "" when it is not there.
+func _leap_clip_for(direction: Vector2) -> StringName:
+	if not _generated_ok:
+		return &""
+	var name := "HY_LeapUp_s0"
+	if absf(direction.x) > 0.6 and absf(direction.y) < 0.6:
+		name = "HY_LeapSideRight_s0" if direction.x > 0.0 else "HY_LeapSideLeft_s0"
+	elif direction.y < 0.3:
+		name = "HY_LeapForward_s0"
+	var clip := StringName("gvhmr_" + name)
+	return clip if _player.body.anim_player.has_animation("moves/" + clip) else &""
 
 
 func _begin_hop(to: Dictionary, direction: Vector2) -> void:

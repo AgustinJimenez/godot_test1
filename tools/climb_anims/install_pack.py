@@ -1,0 +1,38 @@
+"""Copies a HY-Motion pack's clips into the game's catalog (assets/animation/gvhmr_pack): json/HY_<Name>_s<seed>.json and an entry in catalog.json (category from the feature, the rating from
+CURATED below: only "ok" / "usable" clips are loaded into the player's animation library, as gvhmr_HY_<Name>_s<seed>).  python tools/climb_anims/install_pack.py pack1"""
+import json, shutil, sys
+from pathlib import Path
+
+pack = sys.argv[1]
+HY = Path("E:/repo/HY-Motion-1.0")
+ROOT = Path(__file__).resolve().parent.parent.parent
+DIR = ROOT / "assets/animation/gvhmr_pack"
+# clips judged usable (stick figures reviewed by eye and by the video model, 2026-12-11) and only the first variant (seed 0) is loaded: a second variant would cost load time (each clip ~0.1 s). run_jump_grab (hips 7-13 m up),
+# leap_down and pole_down (hips 2.5-3 m) fail GvhmrPack's library check: kept, unrated, until their root height is fixed.
+CURATED = {"hang_idle_a", "hang_idle_tired", "hang_look", "wall_up_a", "wall_up_b", "wall_down", "shimmy_left", "shimmy_right", "hop_up_hold", "pullup_top", "leap_forward", "leap_up",
+           "leap_side_right", "leap_side_left", "ladder_up", "ladder_down", "pole_up", "rope_climb", "fall_catch", "slip_one_hand", "slip_fall",
+           "vault_low", "vault_waist", "slide_feet", "roll_land", "hard_land", "wall_run"}
+LOOPS = {"hang_idle_a", "hang_idle_tired", "hang_look", "balance_beam"}
+INPLACE = {"hang_idle_a", "hang_idle_tired", "hang_look", "hop_up_hold"}
+CATEGORY = {"hang": "Climb", "wall": "Climb", "shimmy": "Climb", "hop": "Climb", "drop": "Climb", "pullup": "Climb", "lower": "Climb", "leap": "Jump", "run": "Jump", "corner": "Climb",
+            "pole": "Climb", "ladder": "Climb", "pipe": "Climb", "rope": "Climb", "fall": "Jump", "slip": "Jump", "vault": "Climb", "slide": "Roll", "roll": "Roll", "hard": "Jump",
+            "climb": "Climb", "balance": "Walk"}
+catalog = json.loads((DIR / "catalog.json").read_text(encoding="utf-8"))
+have = {e["name"] for e in catalog}
+names = json.loads((HY / f"prompts_names_{pack}.json").read_text(encoding="utf-8"))
+(DIR / "json").mkdir(exist_ok=True)
+added = 0
+for meta in names.values():
+    key = meta["name"]
+    for seed in range(4):
+        src = HY / "clips" / pack / f"{key}_s{seed}.json"
+        if not src.exists():
+            continue
+        name = "HY_" + "".join(p.capitalize() for p in key.split("_")) + f"_s{seed}"
+        shutil.copy2(src, DIR / "json" / f"{name}.json")
+        catalog[:] = [e for e in catalog if e["name"] != name]  # (re-running updates the rating)
+        catalog.append({"name": name, "category": CATEGORY.get(key.split("_")[0], "Climb"), "rating": "usable" if key in CURATED and seed == 0 else "unrated", "loop": key in LOOPS,
+                        "in_place": key in INPLACE, "speed": 0.0, "hands": "relaxed", "prompt": meta["prompt"]})
+        added += 1
+(DIR / "catalog.json").write_text(json.dumps(catalog, indent=1), encoding="utf-8")
+print("added", added, "clips; total", len(catalog))
