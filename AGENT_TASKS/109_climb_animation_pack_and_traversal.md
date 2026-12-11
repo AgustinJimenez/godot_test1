@@ -66,3 +66,11 @@ a body hanging by both arms from a cable with the legs tucked. `gvhmr_library_ch
   ledge walk, wall sidle (no state for them yet), monkey bars (no bar state), rope swing (no swing), stumble catch (no state).
 - **Cover idle clip tried and dropped:** `HY_CoverIdle_s1` played over the cover state's crouch idle looked wrong on the character (a deep squat, then a bent-over lean with one arm raised); the cover keeps the crouch locomotion.
   The clip stays catalogued (usable by the stick strip, not by the character). Same for the monkey bars clip (`HY_MonkeyBarsB_s3`: the body tilts nearly flat while moving).
+
+## Kimodo pack 4 (2026-12-11): the same features as HY pack 3, tried with the second generator
+
+`tools/climb_anims/clips_pack4.json` (12 prompts: beam walk / turn / wobble, ledge sidle, bar traverse / release, rope swing, cover peek, stumble catch, wall jump, ladder top out, drop and land), generated with
+`generate.py --manifest ... --no-render` (Kimodo-SOMA-RP-v1.1, the text-encoder service was unreachable and Kimodo fell back to its local LLM2Vec encoder: about 45 s a clip, 9 min in all), converted with
+`soma_bvh_to_json.py` and read as stick strips. Verdict: Kimodo returns mostly near-standing poses for these prompts (bar traverse, ledge sidle, rope swing, ladder top out, wall jump hardly move; the hands never go
+overhead); only stumble catch, beam walk, beam wobble and the jump-like clips (bar release, drop and land) show real motion. HY-Motion pack 3 was clearly better for every one of these features, so none of the Kimodo
+clips were added to the catalog (their BVH / FBX are in `E:\repo\kimodo\generated\climb`). Kimodo stays the choice for plain walking-style motion; the climbing-specific ones come from HY-Motion.

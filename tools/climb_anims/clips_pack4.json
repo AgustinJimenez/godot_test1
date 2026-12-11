@@ -1,0 +1,79 @@
+{
+ "_note": "Kimodo pack 4 (2026-12-11): beam, ledge, bars, rope, cover, balance, parkour, ladder, drop.",
+ "character": "a lean fit athletic man",
+ "seed": 7,
+ "clips": [
+  {
+   "name": "BeamWalk",
+   "feature": "beam",
+   "prompt": "walks slowly along a narrow balance beam with both arms stretched out to the sides, placing one foot in front of the other",
+   "duration": 4
+  },
+  {
+   "name": "BeamTurn",
+   "feature": "beam",
+   "prompt": "stands on a narrow beam with arms out and turns around one hundred eighty degrees on the spot with small careful steps",
+   "duration": 4
+  },
+  {
+   "name": "BeamWobble",
+   "feature": "beam",
+   "prompt": "on a narrow beam loses his balance, wobbles with the arms waving, and recovers",
+   "duration": 3
+  },
+  {
+   "name": "LedgeSidle",
+   "feature": "ledge",
+   "prompt": "edges sideways along a narrow ledge, facing the wall, hands flat on the wall, small side steps",
+   "duration": 4
+  },
+  {
+   "name": "BarTraverse",
+   "feature": "bars",
+   "prompt": "hangs from overhead bars with both hands and moves hand over hand along them, body swinging a little",
+   "duration": 4
+  },
+  {
+   "name": "BarRelease",
+   "feature": "bars",
+   "prompt": "hangs from an overhead bar, swings forward and lets go, dropping to the ground",
+   "duration": 3
+  },
+  {
+   "name": "RopeSwing",
+   "feature": "rope",
+   "prompt": "grips a rope with both hands above his head and swings forward with the legs stretched out",
+   "duration": 3
+  },
+  {
+   "name": "CoverPeek",
+   "feature": "cover",
+   "prompt": "crouches behind a low wall and leans out to look around its edge, then ducks back",
+   "duration": 3
+  },
+  {
+   "name": "StumbleCatch",
+   "feature": "balance",
+   "prompt": "stumbles forward and catches his balance with a quick step and the arms out",
+   "duration": 2
+  },
+  {
+   "name": "WallJump",
+   "feature": "parkour",
+   "prompt": "runs at a wall, kicks off it with one foot and pushes away into a jump",
+   "duration": 3
+  },
+  {
+   "name": "LadderTopOut",
+   "feature": "ladder",
+   "prompt": "reaches the top of a ladder and steps off onto the platform",
+   "duration": 3
+  },
+  {
+   "name": "DropLand",
+   "feature": "drop",
+   "prompt": "hangs from a ledge, lets go and drops, landing in a deep crouch and standing up",
+   "duration": 3
+  }
+ ]
+}
