@@ -167,12 +167,12 @@ const NEXT_HAND_CLEAR := 0.3 ## m of free space above the top for the hands to w
 ## The edge to hop to from `ledge` (the one held) in `direction` (x: along the wall to the player's right, y: up), looked for by ray casts only, on whatever geometry is there: a flat top with
 ## a vertical face under its lip, a hand-deep and two-hands-wide, with room above for the hands. The nearest in that direction (within a fan of it), {} when there is none.
 static func find_next(world: World3D, ledge: Dictionary, direction: Vector2, mask: int,
-		exclude: Array[RID]) -> Dictionary:
+		exclude: Array[RID], reach_scale := 1.0) -> Dictionary:
 	if direction.length_squared() < 0.01:
 		return {}
 	var native := _native_probe()
 	if native != null:
-		return native.call(&"find_next", world, ledge, direction, mask, exclude)
+		return native.call(&"find_next", world, ledge, direction, mask, exclude, reach_scale)
 	var space := world.direct_space_state
 	var normal: Vector3 = ledge["normal"]
 	var right := (-normal).cross(Vector3.UP).normalized()
@@ -180,10 +180,10 @@ static func find_next(world: World3D, ledge: Dictionary, direction: Vector2, mas
 	var wanted := direction.normalized()
 	var candidates: Array = [] # [cost, du, dv]
 	# a grid of places across the wall (finer than an edge is narrow: a polar fan missed edges that fell between its rays), kept when it lies in a fan off the wanted direction and in reach
-	var du := -NEXT_REACH_SIDE
-	while du <= NEXT_REACH_SIDE:
-		var dv := -NEXT_REACH_DOWN
-		while dv <= NEXT_REACH_UP:
+	var du := -NEXT_REACH_SIDE * reach_scale
+	while du <= NEXT_REACH_SIDE * reach_scale:
+		var dv := -NEXT_REACH_DOWN * reach_scale
+		while dv <= NEXT_REACH_UP * reach_scale:
 			var offset := Vector2(du, dv)
 			var distance := offset.length()
 			dv += NEXT_GRID_V
@@ -191,7 +191,7 @@ static func find_next(world: World3D, ledge: Dictionary, direction: Vector2, mas
 				continue
 			var way := offset / distance
 			var angle := absf(wanted.angle_to(way))
-			if angle > NEXT_FAN_ANGLE or distance > _next_reach(way):
+			if angle > NEXT_FAN_ANGLE or distance > _next_reach(way) * reach_scale:
 				continue
 			# a direction held has to be honoured: up means above (not level), down below, left / right to that side
 			if (wanted.y > 0.35 and offset.y < NEXT_MIN_OFFSET) or (wanted.y < -0.35 and offset.y > -NEXT_MIN_OFFSET):

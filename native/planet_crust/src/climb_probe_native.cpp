@@ -154,14 +154,14 @@ Dictionary find_edge(Cast &c, const Vector3 &p_feet, const Vector3 &p_forward) {
 	return Dictionary();
 }
 
-double next_reach(const Vector2 &p_way) {
+double next_reach(const Vector2 &p_way, double p_scale) {
 	if (p_way.y > 0.35) {
-		return NEXT_REACH_UP;
+		return NEXT_REACH_UP * p_scale;
 	}
 	if (p_way.y < -0.35) {
-		return NEXT_REACH_DOWN;
+		return NEXT_REACH_DOWN * p_scale;
 	}
-	return NEXT_REACH_SIDE;
+	return NEXT_REACH_SIDE * p_scale;
 }
 
 } // namespace
@@ -171,7 +171,7 @@ void ClimbProbeNative::_bind_methods() {
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("follow", "world", "ledge", "point", "mask", "exclude"), &ClimbProbeNative::follow);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_below", "world", "feet", "forward", "mask", "exclude"), &ClimbProbeNative::find_below);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("ground_within", "world", "at", "distance", "mask", "exclude"), &ClimbProbeNative::ground_within);
-	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_next", "world", "ledge", "direction", "mask", "exclude"), &ClimbProbeNative::find_next);
+	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_next", "world", "ledge", "direction", "mask", "exclude", "reach_scale"), &ClimbProbeNative::find_next, DEFVAL(1.0));
 }
 
 Dictionary ClimbProbeNative::find(const Ref<World3D> &p_world, const Vector3 &p_feet, const Vector3 &p_forward, int64_t p_mask, const TypedArray<RID> &p_exclude) {
@@ -241,7 +241,7 @@ bool ClimbProbeNative::ground_within(const Ref<World3D> &p_world, const Vector3 
 	return !c.ray(p_at + Vector3(0, 1, 0) * (real_t)0.1, p_at - Vector3(0, 1, 0) * (real_t)p_distance).is_empty();
 }
 
-Dictionary ClimbProbeNative::find_next(const Ref<World3D> &p_world, const Dictionary &p_ledge, const Vector2 &p_direction, int64_t p_mask, const TypedArray<RID> &p_exclude) {
+Dictionary ClimbProbeNative::find_next(const Ref<World3D> &p_world, const Dictionary &p_ledge, const Vector2 &p_direction, int64_t p_mask, const TypedArray<RID> &p_exclude, double p_reach_scale) {
 	if (p_direction.length_squared() < 0.01) {
 		return Dictionary();
 	}
@@ -254,8 +254,8 @@ Dictionary ClimbProbeNative::find_next(const Ref<World3D> &p_world, const Dictio
 		double cost, du, dv;
 	};
 	std::vector<Candidate> candidates;
-	for (double du = -NEXT_REACH_SIDE; du <= NEXT_REACH_SIDE; du += NEXT_GRID_U) {
-		for (double dv = -NEXT_REACH_DOWN; dv <= NEXT_REACH_UP; dv += NEXT_GRID_V) {
+	for (double du = -NEXT_REACH_SIDE * p_reach_scale; du <= NEXT_REACH_SIDE * p_reach_scale; du += NEXT_GRID_U) {
+		for (double dv = -NEXT_REACH_DOWN * p_reach_scale; dv <= NEXT_REACH_UP * p_reach_scale; dv += NEXT_GRID_V) {
 			Vector2 offset((real_t)du, (real_t)dv);
 			double distance = offset.length();
 			if (distance < NEXT_MIN_DISTANCE) {
@@ -263,7 +263,7 @@ Dictionary ClimbProbeNative::find_next(const Ref<World3D> &p_world, const Dictio
 			}
 			Vector2 way = offset / (real_t)distance;
 			double angle = std::fabs((double)wanted.angle_to(way));
-			if (angle > NEXT_FAN_ANGLE || distance > next_reach(way)) {
+			if (angle > NEXT_FAN_ANGLE || distance > next_reach(way, p_reach_scale)) {
 				continue;
 			}
 			if ((wanted.y > 0.35 && offset.y < NEXT_MIN_OFFSET) || (wanted.y < -0.35 && offset.y > -NEXT_MIN_OFFSET)) {

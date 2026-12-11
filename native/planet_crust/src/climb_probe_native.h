@@ -25,7 +25,7 @@ public:
 	static Dictionary follow(const Ref<World3D> &p_world, const Dictionary &p_ledge, const Vector3 &p_point, int64_t p_mask, const TypedArray<RID> &p_exclude);
 	static Dictionary find_below(const Ref<World3D> &p_world, const Vector3 &p_feet, const Vector3 &p_forward, int64_t p_mask, const TypedArray<RID> &p_exclude);
 	static bool ground_within(const Ref<World3D> &p_world, const Vector3 &p_at, double p_distance, int64_t p_mask, const TypedArray<RID> &p_exclude);
-	static Dictionary find_next(const Ref<World3D> &p_world, const Dictionary &p_ledge, const Vector2 &p_direction, int64_t p_mask, const TypedArray<RID> &p_exclude);
+	static Dictionary find_next(const Ref<World3D> &p_world, const Dictionary &p_ledge, const Vector2 &p_direction, int64_t p_mask, const TypedArray<RID> &p_exclude, double p_reach_scale = 1.0);
 };
 
 } // namespace godot

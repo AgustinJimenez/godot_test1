@@ -52,6 +52,7 @@ var _hold_hops0 := 0
 var _hold_hops := 0
 var _hold_y0 := 0.0
 var _hold_rise := 0.0
+var _gaps := false ## a sparse wall: the next tile is beyond a hop's reach, so the climb has to leap
 var _compared := false
 var _native_checked := 0
 var _native_diffs := 0
@@ -91,6 +92,7 @@ func _ready() -> void:
 	_real_input = "--real-input" in args or "--human" in args or _keys
 	_human = "--human" in args
 	_junk = "--junk" in args
+	_gaps = "--gaps" in args
 	for arg in args:
 		if arg.begins_with("--yaw="):
 			_yaw = deg_to_rad(arg.get_slice("=", 1).to_float())
@@ -165,9 +167,10 @@ func _build_world() -> void:
 	var row := 0
 	var top := FIRST_ROW
 	while top < WALL_HEIGHT - 0.9:
-		var offset := 0.0 if row % 2 == 0 else 0.7
+		var offset := 0.0 if row % 2 == 0 else (1.5 if _gaps else 0.7)
 		var x := -WALL_HALF_WIDTH + 0.9 + offset
 		while x < WALL_HALF_WIDTH - 0.8:
+			var step_x := 3.0 if _gaps else 1.45
 			var jitter_x := rng.randf_range(-0.2, 0.2)
 			var jitter_y := rng.randf_range(-0.1, 0.1)
 			if row == 0 or rng.randf() > 0.15: # (a few missing, none on the first row)
@@ -177,8 +180,8 @@ func _build_world() -> void:
 					size = Vector3(rng.randf_range(0.4, 1.0), rng.randf_range(0.1, 0.35), rng.randf_range(0.12, 0.45))
 				_box(Vector3(x + jitter_x, tile_top - size.y * 0.5, size.z * 0.5), size)
 				_tiles.append(Vector3(x + jitter_x, tile_top, size.z))
-			x += 1.45
-		top += ROW_GAP
+			x += step_x
+		top += (2.2 if _gaps else ROW_GAP)
 		row += 1
 
 
@@ -233,7 +236,7 @@ func _physics_process(_delta: float) -> void:
 				var res := ClimbProbe.find(player.get_world_3d(), player.global_position, Vector3(0.0, 0.0, -1.0), player.collision_mask, [player.get_rid()])
 				print("PROBE z ", snappedf(player.global_position.z, 0.01), " y ", snappedf(player.global_position.y, 0.01), " vy ", snappedf(player.velocity.y, 0.1), " -> ", res.get("top", "none"), " reason ", ClimbProbe.debug_reason, " cooldown ", climb._cooldown, " on_floor ", player.is_on_floor())
 			if climb.state == PlayerClimb.State.HANG:
-				_next("hint")
+				_next("up" if _gaps else "hint")
 			elif _phase_frame > 150:
 				_fail("never caught the first tile (z %.2f y %.2f)" % [player.global_position.z, player.global_position.y])
 		"hint": # holding a direction with an edge there, without the action key: the nearer arm stretches toward it (and nothing hops); letting go, it comes back
@@ -320,7 +323,10 @@ func _physics_process(_delta: float) -> void:
 					_fail("not standing on top of the wall (y %.2f)" % player.global_position.y)
 				else:
 					_mantled_top = true
-					_next("lower")
+					if _gaps:
+						_finish()
+					else:
+						_next("lower")
 		"lower": # at the edge facing off it: crouch lowers into a hang from the wall's top
 			_set_move(Vector2.ZERO)
 			if _phase_frame == 1:
@@ -375,7 +381,7 @@ func _climb_step(direction: Vector2, _counter: int, limit := -1, next_phase := "
 	var held := _held if _held != Vector2.ZERO else direction
 	_set_move(held)
 	if climb.state == PlayerClimb.State.FREE:
-		if direction.y < 0.0 and player.global_position.y > WALL_HEIGHT - 0.6 and _hops_up > 5: # (the pull-up onto the wall's top: forward on its edge)
+		if direction.y < 0.0 and player.global_position.y > WALL_HEIGHT - 0.6 and _hops_up > (2 if _gaps else 5): # (the pull-up onto the wall's top: forward on its edge)
 			_next("stand")
 			return
 		_falls += 1
@@ -437,13 +443,15 @@ func _visible_target(from: Vector3, up: bool) -> Dictionary:
 		var rel := world_tile - from
 		var du := rel.dot(right)
 		var dv := rel.y
-		if up and (dv < 0.6 or dv > 1.55):
+		var dv_up := Vector2(1.6, 2.9) if _gaps else Vector2(0.6, 1.55)
+		var dv_down := Vector2(-3.6, -1.7) if _gaps else Vector2(-1.9, -0.7)
+		if up and (dv < dv_up.x or dv > dv_up.y):
 			continue
-		if not up and (dv > -0.7 or dv < -1.9):
+		if not up and (dv > dv_down.y or dv < dv_down.x):
 			continue
-		if absf(du) > 1.7:
+		if absf(du) > (2.6 if _gaps else 1.7):
 			continue
-		var score := absf(du) + absf(dv - (1.2 if up else -1.4)) * 0.3
+		var score := absf(du) + absf(dv - ((2.2 if _gaps else 1.2) if up else (-2.2 if _gaps else -1.4))) * 0.3
 		if score < best_score:
 			best_score = score
 			best = {"tile": world_tile, "du": du, "dv": dv}
@@ -553,11 +561,17 @@ func _visible_target_from(from: Vector3, up: bool) -> bool:
 ## the direction once the hop has started, then see which tile it landed on.
 func _human_step(up: bool, limit := -1, next_phase := "") -> void:
 	if climb.state == PlayerClimb.State.FREE:
-		if up and player.global_position.y > WALL_HEIGHT - 0.6 and _hops_up > 5:
+		if not climb._leap_target.is_empty(): # (a gap leap is in the air: the catch comes)
+			if _human_waiting:
+				_human_waiting = false
+				_human_hops += 1
+			_set_move(Vector2.ZERO)
+			return
+		if up and player.global_position.y > WALL_HEIGHT - 0.6 and _hops_up > (2 if _gaps else 5):
 			_set_move(Vector2.ZERO)
 			_next("stand")
 			return
-		_fail("the player let go (a key press that was not a hop) at y %.2f" % player.global_position.y)
+		_fail("the player let go (a key press that was not a hop) at y %.2f (last leap refused: %s)" % [player.global_position.y, climb.leap_reject])
 		return
 	if climb.state == PlayerClimb.State.HOP:
 		if _human_waiting:
@@ -821,11 +835,11 @@ func _finish() -> void:
 		_failures.append("never pulled up onto the wall's top")
 	if _highest < TOP_GOAL:
 		_failures.append("only climbed to %.2f m (wanted %.1f)" % [_highest, TOP_GOAL])
-	if _hops_up < 8:
+	if _hops_up < (3 if _gaps else 8):
 		_failures.append("only %d hops up" % _hops_up)
-	if _hops_down < 8:
+	if _hops_down < 8 and not _gaps:
 		_failures.append("only %d hops down" % _hops_down)
-	if _hops_side < 2:
+	if _hops_side < 2 and not _gaps:
 		_failures.append("only %d hops sideways" % _hops_side)
 	var worst_turn := 0.0
 	var worst_move := 0.0
@@ -848,20 +862,23 @@ func _finish() -> void:
 		_failures.append("%d key presses did not hop (the player aimed at a tile in reach)" % _human_misses)
 	if _human and _human_off_target > maxi(_human_hops / 4, 2):
 		_failures.append("%d of %d hops went the wrong way for the keys held" % [_human_off_target, _human_hops])
-	if _hint_peak < 0.8 or _hint_rise < 0.2 or _hint_after > 0.1:
+	if not _gaps and (_hint_peak < 0.8 or _hint_rise < 0.2 or _hint_after > 0.1):
 		_failures.append("the direction hint: arm stretched %.2f (wanted 0.8+), hand %.2f m above its hold (wanted 0.2+), %.2f left after letting go (wanted under 0.1)" % [_hint_peak, _hint_rise, _hint_after])
-	if _look_up_peak < 0.15 or _look_right_peak < 0.15 or is_equal_approx(_look_mult_a, _look_mult_b):
+	if not _gaps and (_look_up_peak < 0.15 or _look_right_peak < 0.15 or is_equal_approx(_look_mult_a, _look_mult_b)):
 		_failures.append("the head did not face the direction held with its own strength each time: up %.2f rad (wanted 0.15+), right %.2f rad (wanted 0.15+), strengths %.2f / %.2f (must differ)" % [_look_up_peak, _look_right_peak, _look_mult_a, _look_mult_b])
 	if _native_diffs > 0:
 		_failures.append("the native edge finder differs from the script in %d of %d queries" % [_native_diffs, _native_checked])
-	if _hold_hops < 4 or _hold_rise < 2.0:
+	if _gaps:
+		if climb.leaps_made < 4:
+			_failures.append("a sparse wall was climbed with only %d gap leaps (wanted 4+)" % climb.leaps_made)
+	elif _hold_hops < 4 or _hold_rise < 2.0:
 		_failures.append("holding the action key and forward did not keep climbing: %d hops, %.2f m up in %d frames (wanted 4+ hops, 2+ m)" % [_hold_hops, _hold_rise, _cont_run])
 	if _feet_jump > 0.05:
 		_failures.append("a foot jumped %.3f m (or the stance) when a hop ended (limit 0.05)" % _feet_jump)
 	var third_person := is_instance_valid(player.camera) and not player.camera.current # (in first person the view is the head: it is not turned)
-	if third_person and _hop_head_up < 0.12:
+	if third_person and not _gaps and _hop_head_up < 0.12:
 		_failures.append("the head did not look up while the character hopped up (%.2f rad, wanted 0.12+)" % _hop_head_up)
-	if _hops_diag < 2:
+	if _hops_diag < 2 and not _gaps:
 		_failures.append("only %d diagonal hops" % _hops_diag)
 	if _hand_error_worst > 0.1:
 		_failures.append("a hand was %.3f m from its hold in the hang (limit 0.1)" % _hand_error_worst)

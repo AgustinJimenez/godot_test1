@@ -40,6 +40,12 @@ const LOOK_DELAY := Vector2(0.04, 0.28) ## s: the reaction time before the head 
 const LOOK_STRENGTH := Vector2(0.75, 1.2) ## how far it goes (drawn each time)
 const LOOK_RISE := 5.0
 const LOOK_BACK := 3.0
+const LEAP_CATCH_DISTANCE := 0.35 ## m from the hang place the leap takes hold
+const LEAP_REACH_SCALE := 1.75 ## times a hop's reach: how far a gap leap may go
+const LEAP_MAX_SPEED := 4.2 ## m/s along the ground of a leap
+const LEAP_MIN_TIME := 0.42 ## s of flight at the least
+const LEAP_ARRIVE_SPEED := 1.2 ## m/s up the arc ends at when it goes up to the edge
+const LEAP_MAX_UP := 8.0 ## m/s: the fastest a leap may leave upward
 const HOP_REPEAT_AFTER := 0.3 ## s the action key has been held in the hang before the hops repeat by themselves
 const HINT_REACH := 0.42 ## of the way from the held edge to the next the nearer hand stretches
 const HINT_RISE_RATE := 4.0 ## 1/s the arm stretches
@@ -181,6 +187,13 @@ var hops_made := 0 # counted for the lab
 ## looks that way; let go of the direction and the arm comes back to its hold.
 ## Continuous climbing (Assassin's Creed): the action key held down keeps hopping, to the edge in the direction held, at every moment the character is ready; a tap hops once.
 var continuous_hop := true
+## The gap leap: a tap of the action key with no edge in a hop's reach but one further off in the direction held jumps for it.
+var leap_enabled := true
+var leaps_made := 0
+var leap_reject := "" # why the last gap leap was not made (for the lab)
+var _leap_target: Dictionary = {}
+var _leap_total := 0.0
+var _leap_time := 0.0
 var _jump_held := 0.0
 var hint_enabled := true
 var _hint_geom: Dictionary = {} # the edge hinted at (kept while the arm comes back)
@@ -241,6 +254,10 @@ func update(delta: float) -> bool:
 	match state:
 		State.FREE:
 			balance.update(delta)
+			if not _leap_target.is_empty() and _leap_flight(delta):
+				weight_at_catch = hands.weight if hands != null else 0.0
+				anticipating = false
+				return true
 			_anticipate(delta)
 			if _try_drop_to_hang() or _try_stand_grab() or _try_grab():
 				weight_at_catch = hands.weight if hands != null else 0.0
@@ -408,6 +425,56 @@ func _anticipate(delta: float) -> void:
 		_hand_weight = 1.0
 
 
+## A gap leap in the air: the body faces the wall it goes to, the arms rise toward the edge as it comes, and the catch is the edge aimed for (the arc was made to end at its hang place).
+func _leap_flight(delta: float) -> bool:
+	_leap_time += delta
+	var target := _leap_target
+	var normal: Vector3 = target["normal"]
+	face(-normal, delta)
+	var remaining := _leap_total - _leap_time
+	var target_body := _hang_place_of(target)
+	var near := _player.global_position.distance_to(target_body)
+	if _player.is_on_floor() and _leap_time > 0.1: # (landed short on the ground: no catch)
+		_leap_target = {}
+		anticipating = false
+		return false
+	if remaining <= 0.0 or near < LEAP_CATCH_DISTANCE:
+		_leap_target = {}
+		_catch(target)
+		return true
+	if _leap_time > _leap_total + 0.45:
+		_leap_target = {}
+		return false
+	if hands != null: # (the arms reach for the edge, more as it comes: the same fade the jump catch uses)
+		_pred_ledge = target
+		predicted_eta = remaining
+		if remaining <= ANTICIPATE_TIME:
+			if not anticipating:
+				anticipating = true
+				anticipated_frames = 0
+				_hands_ready = false
+			anticipated_frames += 1
+			_ledge = target
+			_foot_head = 0.0
+			var right := (-normal).cross(Vector3.UP).normalized()
+			shuffle.reset((target["point"] as Vector3).dot(right))
+			_hand_weight = 1.0
+			_ik_blend = move_toward(_ik_blend, ANTICIPATE_MAX * smoothstep(ANTICIPATE_TIME, ANTICIPATE_TIME * 0.25, remaining), ANTICIPATE_RATE * delta)
+			_place_hands(1.0)
+			hands.weight = _hand_weight * _ik_blend
+			hands.foot_weight = 0.0
+			hands.foot_targets.clear()
+	return false
+
+
+func _hang_place_of(ledge: Dictionary) -> Vector3:
+	var saved := _ledge
+	_ledge = ledge
+	var place := _hang_position()
+	_ledge = saved
+	return place
+
+
 func _try_grab() -> bool:
 	if _cooldown > 0.0 or _player.is_on_floor() or _player.velocity.y > GRAB_SPEED_Y or not _grab_allowed():
 		return false
@@ -421,6 +488,12 @@ func _try_grab() -> bool:
 			_down_time = 0.0
 			return true
 		return false
+	_catch(ledge)
+	return true
+
+
+## The body takes hold of `ledge` from the air (a jump's catch, a gap leap's end).
+func _catch(ledge: Dictionary) -> void:
 	_ledge = ledge
 	_from = _player.global_position
 	_time = 0.0
@@ -432,7 +505,6 @@ func _try_grab() -> bool:
 	state = State.HANG
 	_begin_adapt(maxf(-_player.velocity.y, 0.0) + Vector3(_player.velocity.x, 0.0, _player.velocity.z).length() * 0.3)
 	_player.velocity = Vector3.ZERO
-	return true
 
 
 ## The catch has landed: how long the body needs to be ready (drawn, and more for a hard catch), how far the hips dip, how the legs swing, whether a hand takes a better hold. `impact` is how
@@ -545,7 +617,8 @@ func _hang(delta: float) -> void:
 		return
 	_jump_held = _jump_held + delta if Input.is_action_pressed(&"jump") else 0.0
 	var repeating := continuous_hop and free_climb_enabled and Input.is_action_pressed(&"jump") and _jump_held > HOP_REPEAT_AFTER # (the action key held: the next hop begins by itself at each ready moment, in the direction held)
-	if ready and (Input.is_action_just_pressed(&"jump") or repeating) and free_climb_enabled and _try_hop(input):
+	var tapped := Input.is_action_just_pressed(&"jump")
+	if ready and (tapped or repeating) and free_climb_enabled and _try_hop(input, tapped):
 		return
 	if ready and Input.is_action_just_pressed(&"jump"):
 		_leap(_ledge["normal"], input)
@@ -702,14 +775,50 @@ func _hint_hand_ledges() -> Dictionary:
 	return {_hint_side: _lerp_ledge(_ledge, _hint_geom, HINT_REACH * smoothstep(0.0, 1.0, _hint_amount))}
 
 
-func _try_hop(input: Vector2) -> bool:
+func _try_hop(input: Vector2, allow_leap := false) -> bool:
 	var direction := Vector2(input.x, -input.y) # (forward is up the wall)
 	if direction.length() < 0.3:
 		direction = Vector2.UP # (the action key alone goes up if there is something above)
 	var found := ClimbProbe.find_next(_player.get_world_3d(), _ledge, direction, _player.collision_mask, [_player.get_rid()])
 	if found.is_empty():
-		return false
+		return allow_leap and leap_enabled and _try_gap_leap(direction)
 	_begin_hop(found, direction)
+	return true
+
+
+## No edge within a hop's reach: one further off (LEAP_REACH_SCALE times the reach), if there is one, is jumped for: the body lets go on a ballistic arc that ends at that edge's hang place with the arms
+## up (the catch and the arms' anticipation take the target as given, not found by the air probes). Only on a tap of the action key, not while it is held.
+func _try_gap_leap(direction: Vector2) -> bool:
+	var found := ClimbProbe.find_next(_player.get_world_3d(), _ledge, direction, _player.collision_mask, [_player.get_rid()], LEAP_REACH_SCALE)
+	if found.is_empty():
+		return false
+	var saved := _ledge
+	_ledge = found
+	var target_body := _hang_position()
+	_ledge = saved
+	var from := _player.global_position
+	var gravity := _player.get_gravity()
+	var g := maxf(gravity.length(), 1.0)
+	var delta_pos := target_body - from
+	var flat := Vector3(delta_pos.x, 0.0, delta_pos.z)
+	var dy := delta_pos.y
+	var t := 0.0
+	if dy > 0.3: # (up: the arc ends rising slowly, the way a jump catches an edge from below)
+		var ve := LEAP_ARRIVE_SPEED
+		t = (-ve + sqrt(ve * ve + 2.0 * g * dy)) / g
+	t = maxf(t, flat.length() / LEAP_MAX_SPEED)
+	t = maxf(t, LEAP_MIN_TIME)
+	var vy := (dy + 0.5 * g * t * t) / t
+	if vy - g * t > GRAB_SPEED_Y or vy > LEAP_MAX_UP:
+		leap_reject = "vy %.2f end %.2f t %.2f dy %.2f flat %.2f g %.2f" % [vy, vy - g * t, t, dy, flat.length(), g]
+		return false # (an arc that does not end in a catch, or a jump that high the body cannot make)
+	var velocity := flat / t + Vector3.UP * vy
+	_leap_target = found
+	_leap_total = t
+	_leap_time = 0.0
+	leaps_made += 1
+	_finish(velocity)
+	_cooldown = 0.0
 	return true
 
 
