@@ -13,7 +13,7 @@ CURATED = {"hang_idle_a", "hang_idle_tired", "hang_look", "wall_up_a", "wall_up_
            "leap_side_right", "leap_side_left", "ladder_up", "ladder_down", "pole_up", "rope_climb", "fall_catch", "slip_one_hand", "slip_fall",
            "vault_low", "vault_waist", "slide_feet", "roll_land", "hard_land", "wall_run"}
 LOOPS = {"hang_idle_a", "hang_idle_tired", "hang_look", "balance_beam"}
-INPLACE = {"hang_idle_a", "hang_idle_tired", "hang_look", "hop_up_hold", "leap_forward", "leap_up", "leap_side_right", "leap_side_left", "vault_low", "vault_waist"}  # (the body's own motion carries them)
+INPLACE = {"hang_idle_a", "hang_idle_tired", "hang_look", "hop_up_hold", "leap_forward", "leap_up", "leap_side_right", "leap_side_left", "vault_low", "vault_waist", "wall_run"}  # (the body's own motion carries them)
 CATEGORY = {"hang": "Climb", "wall": "Climb", "shimmy": "Climb", "hop": "Climb", "drop": "Climb", "pullup": "Climb", "lower": "Climb", "leap": "Jump", "run": "Jump", "corner": "Climb",
             "pole": "Climb", "ladder": "Climb", "pipe": "Climb", "rope": "Climb", "fall": "Jump", "slip": "Jump", "vault": "Climb", "slide": "Roll", "roll": "Roll", "hard": "Jump",
             "climb": "Climb", "balance": "Walk"}

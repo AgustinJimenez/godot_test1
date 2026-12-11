@@ -171,6 +171,7 @@ void ClimbProbeNative::_bind_methods() {
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("follow", "world", "ledge", "point", "mask", "exclude"), &ClimbProbeNative::follow);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_below", "world", "feet", "forward", "mask", "exclude"), &ClimbProbeNative::find_below);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("ground_within", "world", "at", "distance", "mask", "exclude"), &ClimbProbeNative::ground_within);
+	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_run_wall", "world", "at", "forward", "mask", "exclude"), &ClimbProbeNative::find_run_wall);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_vault", "world", "feet", "forward", "mask", "exclude"), &ClimbProbeNative::find_vault);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_corner", "world", "ledge", "side", "mask", "exclude"), &ClimbProbeNative::find_corner);
 	ClassDB::bind_static_method("ClimbProbeNative", D_METHOD("find_next", "world", "ledge", "direction", "mask", "exclude", "reach_scale"), &ClimbProbeNative::find_next, DEFVAL(1.0));
@@ -438,4 +439,58 @@ Dictionary ClimbProbeNative::find_vault(const Ref<World3D> &p_world, const Vecto
 	d["depth"] = depth;
 	d["land"] = Vector3(land_at.x, (real_t)land_y, land_at.z);
 	return d;
+}
+
+
+// A wall to run along: at the body (`at`, the feet) moving along `forward` (horizontal), a near-vertical wall to the right or the left, within 0.75 m, hit at the knee, the chest and the head (a tall
+// enough wall), with the way ahead along it clear for 0.9 m. {normal (toward the body), point (on the wall, at the chest), side (+1 right, -1 left), distance, ahead (clear metres)} or {}.
+Dictionary ClimbProbeNative::find_run_wall(const Ref<World3D> &p_world, const Vector3 &p_at, const Vector3 &p_forward, int64_t p_mask, const TypedArray<RID> &p_exclude) {
+	Cast c(p_world, p_mask, p_exclude);
+	Vector3 up(0, 1, 0);
+	Vector3 f(p_forward.x, 0.0, p_forward.z);
+	if (f.length_squared() < 0.25) {
+		return Dictionary();
+	}
+	f = f.normalized();
+	Vector3 right = f.cross(up).normalized() * -1.0; // (forward x up points left)
+	Dictionary best;
+	double best_distance = 1e9;
+	for (int s = 0; s < 2; s++) {
+		real_t side = s == 0 ? 1.0 : -1.0;
+		Vector3 dir = right * side;
+		double distance = 0.0;
+		bool all = true;
+		Dictionary chest;
+		for (double h : { 0.4, 1.1, 1.7 }) {
+			Vector3 from = p_at + up * (real_t)h;
+			Dictionary hit = c.ray(from, from + dir * (real_t)0.75);
+			if (hit.is_empty() || std::fabs(vec(hit, "normal").y) > 0.25) {
+				all = false;
+				break;
+			}
+			if (h == 1.1) {
+				chest = hit;
+				distance = (vec(hit, "position") - from).length();
+			}
+		}
+		if (!all || distance >= best_distance) {
+			continue;
+		}
+		bool ok = false;
+		Vector3 n = horizontal_unit(vec(chest, "normal"), ok);
+		if (!ok || n.dot(-dir) < 0.8) {
+			continue;
+		}
+		Vector3 ahead_from = p_at + up * (real_t)1.0;
+		Dictionary ahead = c.ray(ahead_from, ahead_from + f * (real_t)0.9);
+		double clear = ahead.is_empty() ? 0.9 : (vec(ahead, "position") - ahead_from).length();
+		best = Dictionary();
+		best["normal"] = n;
+		best["point"] = vec(chest, "position");
+		best["side"] = (int)side;
+		best["distance"] = distance;
+		best["ahead"] = clear;
+		best_distance = distance;
+	}
+	return best;
 }

@@ -1289,7 +1289,7 @@
   "category": "Climb",
   "rating": "usable",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person runs along a wall for a few steps and then jumps off it."
@@ -1299,7 +1299,7 @@
   "category": "Climb",
   "rating": "unrated",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person runs along a wall for a few steps and then jumps off it."

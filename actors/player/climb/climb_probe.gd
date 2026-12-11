@@ -229,6 +229,14 @@ static func find_vault(world: World3D, feet: Vector3, forward: Vector3, mask: in
 	return native.call(&"find_vault", world, feet, forward, mask, exclude)
 
 
+## A wall to run along, beside the body moving along `forward`: {normal, point, side (+1 right, -1 left), distance, ahead}. Native only.
+static func find_run_wall(world: World3D, at: Vector3, forward: Vector3, mask: int, exclude: Array[RID]) -> Dictionary:
+	var native := _native_probe()
+	if native == null:
+		return {}
+	return native.call(&"find_run_wall", world, at, forward, mask, exclude)
+
+
 static func _next_reach(way: Vector2) -> float:
 	if way.y > 0.35:
 		return NEXT_REACH_UP

@@ -11,6 +11,9 @@ const RUN_FRAMES := 260
 
 var player: Player
 var climb: PlayerClimb
+var _land := false ## the landing-roll check: drops from a height, a hard one rolls
+var _land_case := 0
+var _land_before := 0
 var _check := false
 var _video := false
 var _camera: Camera3D
@@ -23,6 +26,7 @@ var _failures: Array[String] = []
 
 func _ready() -> void:
 	_check = "--vault-check" in OS.get_cmdline_user_args()
+	_land = "--land-check" in OS.get_cmdline_user_args()
 	_video = "--video" in OS.get_cmdline_user_args()
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
@@ -35,7 +39,10 @@ func _ready() -> void:
 	add_child(player)
 	INSTALL_V2.install(player.body, player.skeleton)
 	climb = INSTALL_CLIMB.install(player)
-	_begin_case()
+	if _land:
+		_begin_land()
+	else:
+		_begin_case()
 	if _video:
 		_camera = Camera3D.new()
 		add_child(_camera)
@@ -68,7 +75,40 @@ func _begin_case() -> void:
 	_vaults_before = climb.vaults_made
 
 
+const LAND_CASES := [[3.4, true], [0.9, false], [4.5, true]] # (drop height, should roll)
+
+
+func _begin_land() -> void:
+	player.global_position = Vector3(-6.0, LAND_CASES[_land_case][0], 8.0)
+	player.velocity = Vector3.ZERO
+	player.rotation.y = 0.0
+	_frame_in_case = 0
+	_land_before = player.landing_rolls
+
+
+func _land_step() -> void:
+	_frame_in_case += 1
+	player.movement_input_override = Vector2(0.0, -1.0)
+	if _frame_in_case >= 150:
+		var c: Array = LAND_CASES[_land_case]
+		var rolled := player.landing_rolls - _land_before
+		var ok := (rolled == 1) if (c[1] as bool) else (rolled == 0)
+		_results.append("%.1fm:%s" % [c[0], "roll" if rolled > 0 else "land"])
+		if not ok:
+			_failures.append("a drop of %.1f m: %d landing rolls (expected %s)" % [c[0], rolled, "one" if c[1] else "none"])
+		_land_case += 1
+		if _land_case >= LAND_CASES.size():
+			set_physics_process(false)
+			print("LAND_CHECK %s %s %s" % ["PASS" if _failures.is_empty() else "FAIL", " ".join(_results), "; ".join(_failures)])
+			get_tree().quit(0 if _failures.is_empty() else 1)
+		else:
+			_begin_land()
+
+
 func _physics_process(_delta: float) -> void:
+	if _land:
+		_land_step()
+		return
 	if not _check and not _video:
 		return
 	_frame_in_case += 1

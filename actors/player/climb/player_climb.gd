@@ -8,7 +8,7 @@ extends RefCounted
 ## With the Mixamo hang clips (ClimbClips) the body plays them and the hand IK only fine-tunes the
 ## hands onto the ledge; without them the legs play the fall clip and the arms are IK alone.
 
-enum State { FREE, HANG, MANTLE, WALL, HOP, VAULT }
+enum State { FREE, HANG, MANTLE, WALL, HOP, VAULT, WALLRUN }
 
 const GRAB_SPEED_Y := 3.5 # m/s: faster upward than this the jump is still launching
 const HANG_FOOT_OUT := 0.12 # m the ankle is out from the wall face (the foot's thickness)
@@ -46,6 +46,13 @@ const LOOK_DELAY := Vector2(0.04, 0.28) ## s: the reaction time before the head 
 const LOOK_STRENGTH := Vector2(0.75, 1.2) ## how far it goes (drawn each time)
 const LOOK_RISE := 5.0
 const LOOK_BACK := 3.0
+const WALLRUN_MIN_SPEED := 4.2 ## m/s along the wall to start
+const WALLRUN_TIME := 1.3 ## s at most
+const WALLRUN_RISE := 2.2 ## m/s up it starts with at least
+const WALLRUN_SINK := 4.5 ## m/s^2 down (gravity is about 2x that)
+const WALLRUN_DISTANCE := 0.4 ## m the body's middle is from the wall
+const WALLRUN_KICK_OUT := 3.5
+const WALLRUN_KICK_UP := 4.5
 const VAULT_MIN_SPEED := 2.2 ## m/s: the run an obstacle is vaulted at
 const VAULT_START_DISTANCE := 0.95 ## m from its face
 const VAULT_BASE_TIME := 0.62 ## s
@@ -284,7 +291,7 @@ func update(delta: float) -> bool:
 				anticipating = false
 				return true
 			_anticipate(delta)
-			if _try_vault() or _try_drop_to_hang() or _try_stand_grab() or _try_grab():
+			if _try_wall_run(delta) or _try_vault() or _try_drop_to_hang() or _try_stand_grab() or _try_grab():
 				weight_at_catch = hands.weight if hands != null else 0.0
 				anticipating = false
 				return true
@@ -300,6 +307,8 @@ func update(delta: float) -> bool:
 			_hop_step(delta)
 		State.VAULT:
 			_vault_step(delta)
+		State.WALLRUN:
+			_wall_run_step(delta)
 	if state != State.FREE: # (a handler may have let go in this very frame: its fade-out is next frame's)
 		_fade_in_step(delta)
 	return true
@@ -963,8 +972,85 @@ func _end_vault(forward: Vector3) -> void:
 		_player.body._airborne = false
 
 
+## Wall running (Prince of Persia / Assassin's Creed): in the air, sprint held, moving fast along a wall that is beside the body (a tall near-vertical wall within 0.75 m at the knee, chest and head),
+## the body runs along it for up to 1.3 s, rising a little then sinking slowly, then comes off it (or kicks off with the action key, away from the wall and up). `ClimbProbe.find_run_wall` (native).
+var wall_run_enabled := true
+var wall_runs_made := 0
+var _wr_dir := Vector3.ZERO
+var _wr_speed := 0.0
+var _wr_vy := 0.0
+var _wr_t := 0.0
+var _wr_normal := Vector3.ZERO
+var _wr_side := 1
+var _wr_cool := 0.0
+var _wr_clip := &""
+
+
+func _try_wall_run(delta: float) -> bool:
+	_wr_cool = maxf(_wr_cool - delta, 0.0)
+	if not wall_run_enabled or _wr_cool > 0.0 or _cooldown > 0.0 or _player.is_on_floor() or _player.body == null:
+		return false
+	var flat := Vector3(_player.velocity.x, 0.0, _player.velocity.z)
+	if flat.length() < WALLRUN_MIN_SPEED or not Input.is_action_pressed(&"sprint") or _player.velocity.y < -3.0:
+		return false
+	var found := ClimbProbe.find_run_wall(_player.get_world_3d(), _player.global_position, flat.normalized(), _player.collision_mask, [_player.get_rid()])
+	if found.is_empty() or (found["ahead"] as float) < 0.5:
+		return false
+	_wr_normal = found["normal"]
+	_wr_side = found["side"]
+	_wr_dir = (flat - _wr_normal * flat.dot(_wr_normal)).normalized() # (along the wall)
+	_wr_speed = maxf(flat.length(), WALLRUN_MIN_SPEED)
+	_wr_vy = maxf(_player.velocity.y, WALLRUN_RISE)
+	_wr_t = 0.0
+	_wr_clip = &"gvhmr_HY_WallRun_s0"
+	if not (_generated_ok and _player.body.anim_player.has_animation("moves/" + _wr_clip)):
+		_wr_clip = &""
+	if _wr_clip != &"":
+		_player.body.anim_player.play("moves/" + _wr_clip, 0.12, 1.3)
+	state = State.WALLRUN
+	wall_runs_made += 1
+	_player.velocity = Vector3.ZERO
+	return true
+
+
+func _wall_run_step(delta: float) -> void:
+	_wr_t += delta
+	var jump := Input.is_action_just_pressed(&"jump")
+	var found := ClimbProbe.find_run_wall(_player.get_world_3d(), _player.global_position, _wr_dir, _player.collision_mask, [_player.get_rid()])
+	var ended := _wr_t >= WALLRUN_TIME or found.is_empty() or (found["ahead"] as float) < 0.4 or _wr_vy < -3.0 or not Input.is_action_pressed(&"sprint")
+	if not found.is_empty():
+		_wr_normal = found["normal"]
+		# (kept at the body's distance from the wall: closer / further is eased to it)
+		var dist: float = found["distance"]
+		_player.global_position += (-_wr_normal) * (dist - WALLRUN_DISTANCE) * minf(delta * 8.0, 1.0)
+	_wr_vy -= WALLRUN_SINK * delta
+	_wall_run_move(delta)
+	face(_wr_dir, delta)
+	if ended or jump:
+		_end_wall_run(jump)
+
+
+func _wall_run_move(delta: float) -> void:
+	var step := _wr_dir * _wr_speed * delta + Vector3.UP * _wr_vy * delta
+	_player.global_position += step
+
+
+func _end_wall_run(kick: bool) -> void:
+	state = State.FREE
+	_cooldown = 0.2
+	_wr_cool = 0.8
+	if kick: # (off the wall, away from it and up)
+		_player.velocity = _wr_dir * _wr_speed * 0.8 + _wr_normal * WALLRUN_KICK_OUT + Vector3.UP * WALLRUN_KICK_UP
+	else:
+		_player.velocity = _wr_dir * _wr_speed * 0.9 + Vector3.UP * minf(_wr_vy, 1.0)
+	if clips_ok:
+		_clip = &""
+		_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 300
+		_player.body._airborne = false
+
+
 ## The generated clips the climb plays (HY-Motion, task 109): the leaps. They are loaded into the player's animation library at setup, only these (the whole pack is off by default).
-const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0"]
+const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0"]
 var generated_clips_enabled := true
 var _generated_ok := false
 var _leap_clip := &""

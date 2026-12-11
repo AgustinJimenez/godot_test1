@@ -508,6 +508,43 @@ var _run_stop_left := 0.0
 var _sprint_recent := 0.0 ## seconds since the last frame that sprinted
 
 
+## Starts the roll (the clip, the direction, the time); false when the body is busy with another action.
+func _begin_roll(direction: Vector3) -> bool:
+	if body.play_action_animation(&"unarmed_roll", 1.8, 0.16):
+		_crouched = false
+		_roll_direction = direction
+		_roll_time_left = roll_duration
+		_roll_cooldown_left = roll_duration + roll_cooldown
+		return true
+	return false
+
+
+## A hard landing while moving rolls out of it (Assassin's Creed / Uncharted): landing after falling faster than `landing_roll_speed` with a direction held or a run on goes into the roll along it.
+@export var landing_roll_enabled := true
+@export var landing_roll_speed := 7.5 ## m/s of fall speed (a drop of about 3 m)
+var _air_fall_speed := 0.0
+var landing_rolls := 0
+
+
+func _update_landing_roll() -> void:
+	if free_mode_enabled or (climb != null and climb.is_active()):
+		_air_fall_speed = 0.0
+		return
+	if not is_on_floor():
+		_air_fall_speed = maxf(_air_fall_speed, -velocity.y)
+		return
+	var fell := _air_fall_speed
+	_air_fall_speed = 0.0
+	if not landing_roll_enabled or fell < landing_roll_speed or _roll_time_left > 0.0 or _crouched:
+		return
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	var way := flat if flat.length() > 1.5 else (Basis(Vector3.UP, rotation.y + _look_yaw) * Vector3(_smoothed_input_dir.x, 0.0, _smoothed_input_dir.y))
+	if way.length() < 0.3:
+		return
+	if _begin_roll(way.normalized()):
+		landing_rolls += 1
+
+
 func _update_run_stop(sprinting: bool, delta: float) -> void:
 	_sprint_recent = 0.0 if sprinting else _sprint_recent + delta
 	if _run_stop_left > 0.0:
@@ -598,6 +635,7 @@ func _physics_process(delta: float) -> void:
 	_update_run_stop(sprinting, delta)
 	_update_capsule(delta)
 	_roll_cooldown_left = maxf(_roll_cooldown_left - delta, 0.0)
+	_update_landing_roll()
 	_punch_cooldown_left = maxf(_punch_cooldown_left - delta, 0.0)
 	var look_basis := Basis(Vector3.UP, rotation.y + _look_yaw)
 	if (gameplay_action_input_enabled and Input.is_action_just_pressed(&"roll") and is_on_floor()
@@ -607,11 +645,7 @@ func _physics_process(delta: float) -> void:
 		var requested_direction := (look_basis * (
 				roll_input.normalized() if not roll_input.is_zero_approx() else Vector3.FORWARD)
 				).normalized()
-		if body.play_action_animation(&"unarmed_roll", 1.8, 0.16):
-			_crouched = false
-			_roll_direction = requested_direction
-			_roll_time_left = roll_duration
-			_roll_cooldown_left = roll_duration + roll_cooldown
+		_begin_roll(requested_direction)
 	elif (gameplay_action_input_enabled and Input.is_action_just_pressed(&"melee") and item_hands != null and item_hands.can_swing()):
 		item_hands.swing_carried() # (a hand-held item, a stone: the hand swings it, see PlayerItemHands)
 	elif (gameplay_action_input_enabled and Input.is_action_just_pressed(&"melee") and is_on_floor()
