@@ -10,6 +10,9 @@ const TIMEOUT_FRAMES := 7000
 
 var player: Player
 var climb: PlayerClimb
+var _grip := false
+var _grip_phase := "hang"
+var _grip_slips_seen := 0
 var _inside := false
 var _check := false
 var _video := false
@@ -34,6 +37,7 @@ func _ready() -> void:
 	_check = "--corner-check" in args
 	_video = "--video" in args
 	_inside = "--corner=in" in args
+	_grip = "--grip-check" in args
 	_build()
 	player = PLAYER_SCENE.instantiate() as Player
 	add_child(player)
@@ -110,6 +114,9 @@ func _physics_process(_delta: float) -> void:
 		print("CORNER from ", str(_prev_ledge), " to ", str(climb._hop_to))
 	if climb.state == PlayerClimb.State.HANG:
 		_prev_ledge = climb._ledge
+	if _grip:
+		_grip_step()
+		return
 	if climb.state == PlayerClimb.State.FREE:
 		_fail("the player let go at %s" % str(player.global_position))
 		return
@@ -126,6 +133,36 @@ func _physics_process(_delta: float) -> void:
 		_fail("timed out: %d corners, %d hops, ledge %s, body %s" % [climb.corners_made, climb.hops_made, str(climb._ledge), str(player.global_position)])
 
 
+## Grip: hanging still with a fast drain, a hand slips (and the body drops), then both let go; on the ground the grip comes back.
+func _grip_step() -> void:
+	if _phase_frame == 1 and _grip_phase == "hang":
+		climb.grip_enabled = true
+		climb.grip.set_drain_hang(0.2)
+		climb.grip.set_recover(0.5)
+	match _grip_phase:
+		"hang":
+			if climb.state == PlayerClimb.State.FREE:
+				_grip_phase = "fall"
+				_phase_frame = 0
+			elif _phase_frame > 1500:
+				_fail("hanging still for %d frames never let go (grip %.2f, %d slips)" % [_phase_frame, climb.grip.get_grip(), climb.slips_made])
+		"fall":
+			if player.is_on_floor():
+				_grip_phase = "recover"
+				_phase_frame = 0
+			elif _phase_frame > 600:
+				_fail("did not land")
+		"recover":
+			if _phase_frame > 180:
+				if climb.slips_made < 1:
+					_failures.append("the grip ran out without a hand slipping first")
+				if climb.grip_falls != 1:
+					_failures.append("%d grip falls (wanted 1)" % climb.grip_falls)
+				if float(climb.grip.get_grip()) < 0.6:
+					_failures.append("the grip did not come back on the ground (%.2f)" % float(climb.grip.get_grip()))
+				_finish()
+
+
 func _fail(reason: String) -> void:
 	_failures.append(reason)
 	_finish()
@@ -140,7 +177,7 @@ func _process(_delta: float) -> void:
 func _finish() -> void:
 	set_physics_process(false)
 	var hops := climb.hops_made
-	if climb.corners_made < 4:
+	if climb.corners_made < 4 and not _grip:
 		_failures.append("only %d corners (wanted 4)" % climb.corners_made)
 	var back := Vector2(player.global_position.x, player.global_position.z).distance_to(Vector2(_start_pos.x, _start_pos.z))
 	print("CORNER_CHECK %s mode=%s corners=%d hops=%d y=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", "in" if _inside else "out", climb.corners_made, hops, player.global_position.y, "; ".join(_failures)])

@@ -24,6 +24,12 @@ const ADAPT_MAX := 1.6 ## the longest of the draw ...
 const ADAPT_HARD := 0.7 ## ... and up to this much more after a hard catch (a fast fall onto the ledge)
 const ADAPT_CALM := 0.45 ## the share a calm entry takes (lowered over the edge, the standing grab)
 const REGRIP_LIFT := 0.022 ## m a hand lifts to take a better hold
+const SLIP_LIFT := 3.5 ## times that, for a hand that slips
+const SLIP_DIP := 0.1 ## m the body drops when a hand slips
+const SLIP_TIME := 0.7 ## s a slip lasts
+const HOP_GRIP_COST := 0.03 ## of the grip a hop takes
+const LEAP_GRIP_COST := 0.08
+const GRIP_FALL_COOLDOWN := 1.5 ## s after the grip gave out before anything can be caught
 const REGRIP_SHIFT := 0.035 ## m a hand moves along the ledge as it does
 const SETTLE_RISE := 0.06 ## m the body hangs higher at the start of the settling than it will (the elbows bent: the arms have 2-3 cm of slack, so it cannot hang lower without the hands leaving the ledge)
 const SETTLE_PULLS := 3.0 ## small pulls (how many times it hauls itself a little higher) in the settling
@@ -188,6 +194,13 @@ var hops_made := 0 # counted for the lab
 ## Continuous climbing (Assassin's Creed): the action key held down keeps hopping, to the edge in the direction held, at every moment the character is ready; a tap hops once.
 var continuous_hop := true
 ## The gap leap: a tap of the action key with no edge in a hop's reach but one further off in the direction held jumps for it.
+## Grip (the climb may tire): the native store `ClimbGripNative` drains while hanging and with each hop, recovers on the ground; low, a hand slips (it lifts off and shakes, the body drops a hand's breadth),
+## empty, both let go and the body falls. Off unless `gameplay/climb/grip_loss` is on (the climb is not tiring by default).
+var grip_enabled: bool = ProjectSettings.get_setting("gameplay/climb/grip_loss", false)
+var grip: Object = null
+var slips_made := 0
+var grip_falls := 0
+var _slip_age := 99.0
 var corners_enabled := true ## the hop sideways at the end of a ledge goes round an outside corner or to an inside one
 var corners_made := 0
 var leap_enabled := true
@@ -240,6 +253,9 @@ func setup(player: Player, hand_modifier: PlayerHandHoldIKModifier) -> PlayerCli
 	hands = hand_modifier
 	feet.rng = shuffle.rng # (one source of chance: a seed repeats the shimmy and the legs)
 	_wall = ClimbWall.new().setup(self, player)
+	if ClassDB.class_exists(&"ClimbGripNative"):
+		grip = ClassDB.instantiate(&"ClimbGripNative")
+		grip.call(&"set_seed", 7)
 	balance = PlayerBalance.new().setup(player, hands)
 	var reach := hands.arm_reach() * REACH_FRACTION
 	var across := SHOULDER_BACK + HAND_BACK + SHOULDER_BEHIND # shoulder to hand, horizontally
@@ -256,6 +272,8 @@ func update(delta: float) -> bool:
 	match state:
 		State.FREE:
 			balance.update(delta)
+			if grip != null and grip_enabled and _player.is_on_floor():
+				grip.call(&"update", delta, false)
 			if not _leap_target.is_empty() and _leap_flight(delta):
 				weight_at_catch = hands.weight if hands != null else 0.0
 				anticipating = false
@@ -542,6 +560,22 @@ func _adapt_progress() -> float:
 	return clampf((_time - _hang_blend) / _adapt_len, 0.0, 1.0)
 
 
+## The grip tires: a hand slips, then both let go (the body falls). True when it let go.
+func _grip_step(delta: float) -> bool:
+	_slip_age += delta
+	if grip == null or not grip_enabled:
+		return false
+	var event: int = grip.call(&"update", delta, true)
+	if event == 1:
+		_start_slip()
+	elif event == 2:
+		grip_falls += 1
+		_finish(Vector3.ZERO)
+		_cooldown = GRIP_FALL_COOLDOWN # (a body with no grip left does not catch the ledge it just fell from)
+		return true
+	return false
+
+
 ## The body hangs a little high at first, the elbows bent, and relaxes into the hang place over the adaptation, with a few small pulls on the way.
 func _settle_offset(_normal: Vector3) -> Vector3:
 	var a := _adapt_progress()
@@ -575,7 +609,7 @@ func _regrip_lift(side: StringName) -> float:
 		return 0.0
 	var g: Dictionary = _regrip[side]
 	var at := (_time - float(g["t0"])) / float(g["dur"])
-	return REGRIP_LIFT * sin(PI * at) if at >= 0.0 and at <= 1.0 else 0.0
+	return REGRIP_LIFT * float(g.get("amp", 1.0)) * sin(PI * at) if at >= 0.0 and at <= 1.0 else 0.0
 
 
 ## How far along the ledge the hand has moved so far on its way to the better hold (m): it slides over while lifted, and keeps it (the shuffle's place takes it over when the hold is done).
@@ -590,6 +624,8 @@ func _regrip_shift(side: StringName) -> float:
 
 
 func _hang(delta: float) -> void:
+	if _grip_step(delta):
+		return
 	_time += delta
 	var normal: Vector3 = _ledge["normal"]
 	var right := (-normal).cross(Vector3.UP).normalized() # to the player's right, facing the wall
@@ -631,7 +667,7 @@ func _hang(delta: float) -> void:
 	_hang_motion(delta, want, right, true)
 	var landing := -_landing_dip * exp(-_time * 4.5) * cos(_time * 9.0) # (the catch jolts the hips down, and they come back with a small overshoot)
 	_advance_settling()
-	var held := _hang_position() + _settle_offset(normal) + Vector3.UP * (_shimmy_lift + float(_motion["bob"]) + landing) + normal * float(_motion["depth"]) + right * float(_motion["lateral"])
+	var held := _hang_position() + _settle_offset(normal) + Vector3.UP * (_shimmy_lift + float(_motion["bob"]) + landing - _slip_dip()) + normal * float(_motion["depth"]) + right * float(_motion["lateral"])
 	_player.global_position = _from.lerp(held, smoothstep(0.0, _hang_blend, _time))
 	face((-normal).rotated(Vector3.UP, float(_motion["yaw"])), delta)
 	_place_hands(1.0, 1.0, 0.0, 0.0, _hint_hand_ledges())
@@ -823,9 +859,27 @@ func _try_gap_leap(direction: Vector2) -> bool:
 	_leap_total = t
 	_leap_time = 0.0
 	leaps_made += 1
+	if grip != null and grip_enabled:
+		grip.call(&"spend", LEAP_GRIP_COST)
 	_finish(velocity)
 	_cooldown = 0.0
 	return true
+
+
+## How far the body has dropped in a slip (m): quickly down, then back as the hand takes hold again.
+func _slip_dip() -> float:
+	if _slip_age >= SLIP_TIME:
+		return 0.0
+	return SLIP_DIP * sin(PI * clampf(_slip_age / SLIP_TIME, 0.0, 1.0))
+
+
+## A hand slips: it lifts off its hold and shakes back onto it, the body drops and swings back, the legs kick.
+func _start_slip() -> void:
+	var side: StringName = &"left" if shuffle.rng.randf() < 0.5 else &"right"
+	_regrip[side] = {"t0": _time, "dur": SLIP_TIME, "shift": shuffle.rng.randf_range(-0.04, 0.04), "done": false, "amp": SLIP_LIFT}
+	_slip_age = 0.0
+	slips_made += 1
+	feet.kick(0.8)
 
 
 func _begin_hop(to: Dictionary, direction: Vector2) -> void:
@@ -838,6 +892,8 @@ func _begin_hop(to: Dictionary, direction: Vector2) -> void:
 	_hop_start = _player.global_position
 	_hop_lead = &"right" if (direction.x > 0.2 or (absf(direction.x) <= 0.2 and shuffle.rng.randf() < 0.5)) else &"left"
 	_hop_hand_lift_cache = {}
+	if grip != null and grip_enabled:
+		grip.call(&"spend", HOP_GRIP_COST)
 	_hop_hint_k = HINT_REACH * smoothstep(0.0, 1.0, _hint_amount) # (the arm that was stretching carries on from where it was)
 	_hop_hint_side = _hint_side
 	_hint_amount = 0.0

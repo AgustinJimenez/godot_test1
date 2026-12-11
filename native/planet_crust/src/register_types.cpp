@@ -1,5 +1,6 @@
 #include "perf_probe_native.h"
 #include "flora_meshes_native.h"
+#include "climb_grip_native.h"
 #include "climb_probe_native.h"
 #include "hair_sway_native.h"
 #include "hair_sim_native.h"
@@ -109,6 +110,7 @@ void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
 	}
 	GDREGISTER_CLASS(PlantSpecies);
 	GDREGISTER_CLASS(ClimbProbeNative);
+	GDREGISTER_CLASS(ClimbGripNative);
 	GDREGISTER_CLASS(TreeGenome);
 	GDREGISTER_CLASS(TreeArchetypes);
 	GDREGISTER_CLASS(SpeciesGenerator);
