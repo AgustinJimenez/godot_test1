@@ -29,6 +29,7 @@ var _swing_released := false
 var _swing_rope: ClimbRopeSwing = null
 var _swing_to_ground := false
 var _swing_clip_min := INF
+var _swing_hand_gap := 0.0
 var _swing_tip_low := INF
 var _swing_theta_last := 0.0
 var _swing_release_frame := 0
@@ -401,6 +402,14 @@ func _swing_step_lab() -> void:
 					continue
 				var t := clampf((points[i] - axis_a).dot(axis_b - axis_a) / (axis_b - axis_a).length_squared(), 0.0, 1.0)
 				_swing_clip_min = minf(_swing_clip_min, points[i].distance_to(axis_a + (axis_b - axis_a) * t))
+		if _swing_frame > 100 and _swing_rope != null and _swing_rope.sim != null and climb.hands != null and climb.hands.debug_wrist.has(&"left"): # (the hands on the rope: each wrist near the rope's line)
+			var line_points: PackedVector3Array = _swing_rope.sim.positions()
+			for side: StringName in [&"left", &"right"]:
+				var wrist: Vector3 = climb.hands.debug_wrist[side]
+				var nearest := INF
+				for i in line_points.size() - 1:
+					nearest = minf(nearest, wrist.distance_to(Geometry3D.get_closest_point_to_segment(wrist, line_points[i], line_points[i + 1])))
+				_swing_hand_gap = maxf(_swing_hand_gap, nearest)
 		if _swing_rope != null and _swing_rope.sim != null:
 			var rope_points: PackedVector3Array = _swing_rope.sim.positions()
 			_swing_tip_low = minf(_swing_tip_low, rope_points[rope_points.size() - 1].y)
@@ -436,7 +445,9 @@ func _swing_end() -> void:
 			_failures.append("the rope passes %.2f m from the body's axis (clips it)" % _swing_clip_min)
 		if _swing_tip_low > 0.6:
 			_failures.append("the rope's end hangs at y %.2f (it should reach the ground)" % _swing_tip_low)
-	print("SWING_CHECK %s peak=%.2f land_x=%.1f swings=%d rope_to_body=%.2f rope_end_y=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", _swing_peak, _swing_land_x, climb.swings_made, _swing_clip_min, _swing_tip_low, "; ".join(_failures)])
+	if _swing_hand_gap > 0.25:
+		_failures.append("a wrist was %.2f m from the rope (the hands are floating)" % _swing_hand_gap)
+	print("SWING_CHECK %s peak=%.2f land_x=%.1f swings=%d rope_to_body=%.2f rope_end_y=%.2f hand_gap=%.3f %s" % ["PASS" if _failures.is_empty() else "FAIL", _swing_peak, _swing_land_x, climb.swings_made, _swing_clip_min, _swing_tip_low, _swing_hand_gap, "; ".join(_failures)])
 	get_tree().quit(0 if _failures.is_empty() else 1)
 
 

@@ -33,7 +33,7 @@ void ClimbRopeSimNative::step(double p_delta, int p_pin, const Vector3 &p_pin_po
 		return;
 	}
 	double dt = std::min(p_delta, 1.0 / 30.0);
-	double damp = std::exp(-0.7 * dt);
+	double damp = std::exp(-1.6 * dt);
 	Vector3 pull = Vector3(0, -1, 0) * (real_t)(p_gravity * dt * dt);
 	for (int i = 1; i < n; i++) {
 		Vector3 v = (p[i] - q[i]) * (real_t)damp;
@@ -64,6 +64,25 @@ void ClimbRopeSimNative::step(double p_delta, int p_pin, const Vector3 &p_pin_po
 			}
 			p[i] += d * (real_t)(error * wa / sum);
 			p[i + 1] -= d * (real_t)(error * wb / sum);
+		}
+		for (int i = 0; i + 2 < n; i++) { // (a little stiffness against bending: a rope hangs and sways, it does not coil like a snake)
+			Vector3 d = p[i + 2] - p[i];
+			double length = d.length();
+			double rest = 2.0 * segment;
+			if (length < 1e-9 || length >= rest * 0.985) {
+				continue;
+			}
+			double push = (rest * 0.985 - length) / length * 0.12;
+			bool fixed_a = i == 0 || i == p_pin;
+			bool fixed_b = (i + 2) == p_pin;
+			double wa = fixed_a ? 0.0 : 1.0;
+			double wb = fixed_b ? 0.0 : 1.0;
+			double sum = wa + wb;
+			if (sum <= 0.0) {
+				continue;
+			}
+			p[i] -= d * (real_t)(push * wa / sum);
+			p[i + 2] += d * (real_t)(push * wb / sum);
 		}
 		for (int i = 1; i < n; i++) {
 			if (p_body_on && !(p_pin >= 0 && std::abs(i - p_pin) <= 1)) { // (the body pushes the rope aside, except at the hands that hold it)

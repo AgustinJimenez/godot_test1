@@ -28,11 +28,11 @@ const FALL_CATCH_SPEED := 5.5 ## m/s of fall speed at a catch above which the ge
 const COVER_SPEED := 1.7 ## m/s along the wall in cover
 const LEDGE_WALK_MIN_DISTANCE := 0.28 ## m from the wall on a narrow ledge at the least (the capsule's radius and a little)
 const COVER_DISTANCE := 0.42 ## m from the wall
-const ZIP_HANDS_HEIGHT := 2.0 ## m from the feet to the line
-const ZIP_GRAB_RADIUS := 0.9 ## m the hands may be from the line to catch it
+const ZIP_HANDS_HEIGHT := 1.75 ## m from the feet to the line (a rope, a bar, a cable overhead: the most the arms reach in the generated hang poses is about 1.65 m at the wrists)
+const ZIP_GRAB_RADIUS := 1.1 ## m the hands may be from the line to catch it
 const ZIP_ACCEL := 5.0 ## m/s^2 (more downhill)
 const ZIP_MAX_SPEED := 8.0
-const SWING_GRAB_RADIUS := 1.0 ## m the hands may be from a rope's free end to take it
+const SWING_GRAB_RADIUS := 1.3 ## m the hands may be from a rope's free end to take it
 const BAR_SPEED := 1.3 ## m/s hand over hand along monkey bars
 const POLE_ROPE_RADIUS := 0.05 ## m: a thinner one is a rope (its own clip)
 const POLE_UP_SPEED := 1.5 ## m/s up a pole
@@ -828,6 +828,45 @@ var _zip_t := 0.0 # metres along the line
 var _zip_speed := 0.0
 
 
+## The hands on a line overhead (a rope, a bar, a cable): each wrist goes a little under its grip point on the line (the fingers curl over it), the hand IK keeps it there. `upper` / `lower` are the two grip points.
+var _overhead_height := ZIP_HANDS_HEIGHT ## kept for the begin of a state (the first frames have no posed shoulders to read)
+var _overhead_offset := Vector3.ZERO ## where the posed shoulders' middle is from the body's place (smoothed): the generated hang clips curl and lean the body, so a fixed hang left the hands 0.4 m short of the line
+var _overhead_last := Vector3.ZERO
+var _overhead_known := false
+
+
+## Fits the body's place so its posed shoulders are under the grip point `line_point`, an arm's reach (0.85 of it) below: the arms then reach the line in any pose the clip passes through.
+func _fit_overhead(line_point: Vector3) -> void:
+	if hands != null and _overhead_known and hands.shoulders.has(&"left") and hands.shoulders.has(&"right"):
+		var middle := ((hands.shoulders[&"left"] as Vector3) + (hands.shoulders[&"right"] as Vector3)) * 0.5
+		_overhead_offset = _overhead_offset.lerp(middle - _overhead_last, 0.3)
+		_player.global_position = line_point - Vector3.UP * (0.85 * hands.arm_reach()) - _overhead_offset
+	else:
+		_player.global_position = Vector3(_player.global_position.x, line_point.y - _overhead_height, _player.global_position.z)
+		_overhead_offset = Vector3(0.0, _overhead_height - 0.85 * (hands.arm_reach() if hands != null else 0.5), 0.0)
+	_overhead_last = _player.global_position
+	_overhead_known = true
+
+
+func _begin_overhead() -> void:
+	_overhead_known = false
+	_overhead_height = ZIP_HANDS_HEIGHT
+
+
+func _grip_overhead(upper: Vector3, lower: Vector3) -> void:
+	if hands == null:
+		return
+	var under := Vector3.UP * (hands.palm_length() * 0.55)
+	hands.targets = {&"left": upper - under, &"right": lower - under}
+	hands.weight = 1.0
+	hands.foot_weight = 0.0
+	hands.foot_targets.clear()
+	hands.hinge = false
+	hands.lean = 0.0
+	hands.turn_step = 0.5
+	hands.elbow_step = 0.05
+
+
 func _try_zipline() -> bool:
 	if _states == null or not zipline_enabled or _cooldown > 0.0 or _player.body == null or not Input.is_action_just_pressed(&"jump"):
 		return false
@@ -854,6 +893,7 @@ func _try_zipline() -> bool:
 	_zip_to = best_line.end_point()
 	_zip_t = best_t
 	_zip_speed = maxf(_player.velocity.dot((_zip_to - _zip_from).normalized()), 1.0)
+	_begin_overhead()
 	_states.call(&"zip_begin", _zip_from, _zip_to, _zip_t, _zip_speed, ZIP_ACCEL, ZIP_MAX_SPEED, ZIP_HANDS_HEIGHT)
 	var clip := &"gvhmr_HY_ZipHang_s3" if _generated_ok and _player.body.anim_player.has_animation("moves/gvhmr_HY_ZipHang_s3") else &"gvhmr_HY_HangIdleA_s0" # (a body hanging from a cable by both hands, swaying: the generated clip; the hang idle without it)
 	if _generated_ok and _player.body.anim_player.has_animation("moves/" + clip):
@@ -868,12 +908,17 @@ func _zip_step(delta: float) -> void:
 	var r: Dictionary = _states.call(&"zip_step", delta, Input.is_action_just_pressed(&"jump"))
 	_player.global_position = r["position"]
 	face(r["facing"], delta)
+	var along := (_zip_to - _zip_from).normalized()
+	var zip_hands := _player.global_position + Vector3.UP * ZIP_HANDS_HEIGHT
+	_fit_overhead(zip_hands)
+	_grip_overhead(zip_hands + along * 0.12, zip_hands - along * 0.12) # (both hands on the line, one a little ahead)
 	if bool(r["done"]):
 		_end_zip(r["velocity"])
 
 
 func _end_zip(velocity: Vector3) -> void:
 	state = State.FREE
+	_fade_out = hands != null and _ik_blend > 0.0 # (the hands let go of the line over the IK fade)
 	_cooldown = 0.5
 	_player.velocity = velocity
 	if clips_ok:
@@ -918,6 +963,7 @@ func _try_swing() -> bool:
 	_states.call(&"swing_begin", best.global_position, pendulum, grab, _player.velocity, _swing_axis, _player.get_gravity().length(), ZIP_HANDS_HEIGHT)
 	_swing_rope = best
 	_swing_pin = int(best_near["index"])
+	_begin_overhead()
 	state = State.SWING
 	swings_made += 1
 	swing_peak = 0.0
@@ -936,7 +982,11 @@ func _swing_step(delta: float) -> void:
 	swing_theta = float(r["theta"])
 	swing_peak = maxf(swing_peak, absf(swing_theta))
 	if is_instance_valid(_swing_rope):
-		_swing_rope.pin(_swing_pin, _player.global_position + Vector3.UP * ZIP_HANDS_HEIGHT) # (the rope's node at the hands goes with them; the part below hangs free, the body pushes it aside)
+		var swing_hands := _player.global_position + Vector3.UP * ZIP_HANDS_HEIGHT
+		_fit_overhead(swing_hands)
+		_swing_rope.pin(_swing_pin, swing_hands) # (the rope's node at the hands goes with them; the part below hangs free, the body pushes it aside)
+		var up_the_rope := (_swing_rope.global_position - swing_hands).normalized()
+		_grip_overhead(swing_hands + up_the_rope * 0.22, swing_hands) # (one hand over the other on the rope)
 	if _generated_ok:
 		var clip := &"gvhmr_HY_RopeSwing_s2" if _player.body.anim_player.has_animation("moves/gvhmr_HY_RopeSwing_s2") else &"gvhmr_HY_ZipHang_s3"
 		if clip != _bar_clip and _player.body.anim_player.has_animation("moves/" + clip):
@@ -975,6 +1025,7 @@ func _try_bar() -> bool:
 			best_line = line
 	if best_line == null:
 		return false
+	_begin_overhead()
 	_states.call(&"bar_begin", best_line.start_point(), best_line.end_point(), best_t, BAR_SPEED, ZIP_HANDS_HEIGHT, -_player.global_basis.z)
 	_bar_clip = &""
 	state = State.BAR
@@ -990,6 +1041,10 @@ func _bar_step(delta: float) -> void:
 	var r: Dictionary = _states.call(&"bar_step", delta, -input.y, Input.is_action_just_pressed(&"jump"), Input.is_action_just_pressed(&"crouch"))
 	_player.global_position = r["position"]
 	face(r["facing"], delta)
+	var bar_hands := _player.global_position + Vector3.UP * ZIP_HANDS_HEIGHT
+	_fit_overhead(bar_hands)
+	var bar_way: Vector3 = r["facing"]
+	_grip_overhead(bar_hands + bar_way * 0.16, bar_hands - bar_way * 0.16)
 	if _generated_ok:
 		var clip := &"gvhmr_HY_ZipHang_s3" # (the generated monkey bars clip tilted the body nearly flat while moving: the cable hang does for both, the hands are overhead)
 		if clip != _bar_clip and _player.body.anim_player.has_animation("moves/" + clip):
@@ -1001,6 +1056,7 @@ func _bar_step(delta: float) -> void:
 
 func _end_bar(velocity: Vector3) -> void:
 	state = State.FREE
+	_fade_out = hands != null and _ik_blend > 0.0 # (the hands let go of the line over the IK fade)
 	_cooldown = 0.5
 	_player.velocity = velocity
 	if clips_ok:
