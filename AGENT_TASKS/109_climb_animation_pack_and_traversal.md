@@ -46,3 +46,9 @@ Still open: cover; balance-beam turns; the state machines (hop, vault, wall run,
   shuffling in place; no sliding, no fall. The numbers agree (`BEAM_TURN_CHECK`: 180 deg at 140 deg/s, 0.06 m drift). Not seen yet: a foot clip made for turning on a beam (the foot IK steps it).
 - **Zipline** (`climb_vault_lab -- --zip-check` recording): VideoChat3 says both hands are on the cable, the body hangs below it facing along it, it lets go and lands, "no visual problems"; the contact sheet shows the
   same (hands up on the cable, legs dangling, then a landing). Confirmed by eye as well as by the model.
+- **Slip** (`climb_corner_lab -- --grip-check --seed=7 --video`, recorded with the current code): VideoChat3 sees a slip, a swing and a kick, but then says the hand "takes hold of the ledge again": wrong, this check's
+  grip also gives out and the character falls and lands (the contact sheet shows it). A dense sheet around the slip (5 frames/s) shows the designed slip: the body tilts, one hand lifts off the ledge, the head dips, it
+  recovers upright holding both hands, and the grip then gives out (arms drop to the sides, it falls and crouches on landing). Confirmed by eye; the model's "takes hold again" is not.
+- **Gap leap** (`climb_tall_wall_lab -- --tall-check --human --gaps --video`, 19.7 s): the contact sheet shows the character launching off a hold, flying with the arms reaching up and catching the next hold with a hand,
+  five times, then mantling onto the top. The model answered each of the prompt's own questions with a statement (including the problems it was asked to look for: "passes through the wall", "floats"), so its answer
+  carries no information; do not ask it leading questions. The by-eye verdict is the one that counts.
