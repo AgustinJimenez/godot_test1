@@ -29,6 +29,7 @@ var _phase_frame := 0
 var _frame := 0
 var _check := false
 var _video := false
+var _real_input := false ## `--real-input`: the climb is driven through the real input actions, not the override
 var _camera: Camera3D
 var _focus := Vector3.ZERO
 var _failures: Array[String] = []
@@ -54,6 +55,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	_check = "--tall-check" in args
 	_video = "--video" in args
+	_real_input = "--real-input" in args
 	for arg in args:
 		if arg.begins_with("--yaw="):
 			_yaw = deg_to_rad(arg.get_slice("=", 1).to_float())
@@ -154,11 +156,11 @@ func _physics_process(_delta: float) -> void:
 		return
 	match _phase:
 		"settle":
-			player.movement_input_override = Vector2.ZERO
+			_set_move(Vector2.ZERO)
 			if _phase_frame > 60:
 				_next("run")
 		"run":
-			player.movement_input_override = Vector2(0.0, -1.0)
+			_set_move(Vector2(0.0, -1.0))
 			if false:
 				var res := ClimbProbe.find(player.get_world_3d(), player.global_position, Vector3(0.0, 0.0, -1.0), player.collision_mask, [player.get_rid()])
 				print("PROBE z ", snappedf(player.global_position.z, 0.01), " y ", snappedf(player.global_position.y, 0.01), " -> ", res, " last reason ", ClimbProbe.debug_reason)
@@ -176,7 +178,7 @@ func _physics_process(_delta: float) -> void:
 		"up": # forward + the action key on every ready moment: climb to the top
 			_climb_step(Vector2(0.0, -1.0), _hops_up)
 		"stand": # on top of the wall after the pull-up
-			player.movement_input_override = Vector2.ZERO
+			_set_move(Vector2.ZERO)
 			if _phase_frame > 60:
 				if absf(player.global_position.y - WALL_HEIGHT) > 0.2 or not player.is_on_floor():
 					_fail("not standing on top of the wall (y %.2f)" % player.global_position.y)
@@ -184,7 +186,7 @@ func _physics_process(_delta: float) -> void:
 					_mantled_top = true
 					_next("lower")
 		"lower": # at the edge facing off it: crouch lowers into a hang from the wall's top
-			player.movement_input_override = Vector2.ZERO
+			_set_move(Vector2.ZERO)
 			if _phase_frame == 1:
 				var local := _world_root.global_transform.affine_inverse() * player.global_position
 				player.global_position = _world_root.transform * Vector3(local.x, WALL_HEIGHT, -0.3)
@@ -207,7 +209,7 @@ func _physics_process(_delta: float) -> void:
 		"down":
 			_climb_step(Vector2(0.0, 1.0), _hops_down)
 		"drop":
-			player.movement_input_override = Vector2.ZERO
+			_set_move(Vector2.ZERO)
 			if _phase_frame == 20 and climb.state == PlayerClimb.State.HANG:
 				_press(&"crouch")
 			elif _phase_frame > 200:
@@ -215,7 +217,7 @@ func _physics_process(_delta: float) -> void:
 
 
 func _phase_frame_wait(frames: int, next_phase: String) -> void:
-	player.movement_input_override = Vector2.ZERO
+	_set_move(Vector2.ZERO)
 	if _phase_frame >= frames:
 		_next(next_phase)
 
@@ -223,7 +225,7 @@ func _phase_frame_wait(frames: int, next_phase: String) -> void:
 ## Hold the direction and press the action key whenever the body is ready; count the hops; the phase ends when the edge found is the last one (nothing in that direction).
 func _climb_step(direction: Vector2, _counter: int, limit := -1, next_phase := "") -> void:
 	var held := _held if _held != Vector2.ZERO else direction
-	player.movement_input_override = held
+	_set_move(held)
 	if climb.state == PlayerClimb.State.FREE:
 		if direction.y < 0.0 and player.global_position.y > WALL_HEIGHT - 0.6 and _hops_up > 5: # (the pull-up onto the wall's top: forward on its edge)
 			_next("stand")
@@ -257,7 +259,7 @@ func _climb_step(direction: Vector2, _counter: int, limit := -1, next_phase := "
 			var dest := ClimbProbe.find_next(player.get_world_3d(), climb._ledge, detour, player.collision_mask, [player.get_rid()])
 			if not dest.is_empty() and not ClimbProbe.find_next(player.get_world_3d(), dest, way, player.collision_mask, [player.get_rid()]).is_empty(): # (a detour that leads on: from there the way it is going is open)
 				_held = Vector2(detour.x, -detour.y)
-				player.movement_input_override = _held
+				_set_move(_held)
 				_press(&"jump")
 				_hop_pending = true
 				_detours += 1
@@ -276,7 +278,7 @@ func _climb_step(direction: Vector2, _counter: int, limit := -1, next_phase := "
 
 
 func _sideways(sign: float) -> void:
-	player.movement_input_override = Vector2(sign, 0.0)
+	_set_move(Vector2(sign, 0.0))
 	if climb.state != PlayerClimb.State.HANG or not climb.ready_for_input():
 		_hop_pending = false
 		return
@@ -315,7 +317,7 @@ func _diagonals() -> void:
 		_finish()
 		return
 	var direction: Vector2 = DIAGONALS[mini(_diag_index, DIAGONALS.size() - 1)]
-	player.movement_input_override = Vector2(direction.x, -direction.y)
+	_set_move(Vector2(direction.x, -direction.y))
 	if climb.state != PlayerClimb.State.HANG or not climb.ready_for_input():
 		_hop_pending = false
 		return
@@ -337,6 +339,20 @@ func _diagonals() -> void:
 	_hop_pending = true
 	_diag_waiting = true
 	_hops_diag += 1
+
+
+## The direction the player holds. Normally through the player's input override; with `--real-input` through the real input actions (move_forward / move_back / move_left / move_right and jump
+## pressed as a key would be), so that the whole climb is driven the way a player's keys drive it.
+func _set_move(direction: Vector2) -> void:
+	if not _real_input:
+		player.movement_input_override = direction
+		return
+	player.movement_input_override = null
+	for pair in [[&"move_left", maxf(-direction.x, 0.0)], [&"move_right", maxf(direction.x, 0.0)], [&"move_forward", maxf(-direction.y, 0.0)], [&"move_back", maxf(direction.y, 0.0)]]:
+		if float(pair[1]) > 0.0:
+			Input.action_press(pair[0], float(pair[1]))
+		else:
+			Input.action_release(pair[0])
 
 
 func _press(action: StringName) -> void:
@@ -399,6 +415,6 @@ func _finish() -> void:
 		_failures.append("only %d diagonal hops" % _hops_diag)
 	if _hand_error_worst > 0.1:
 		_failures.append("a hand was %.3f m from its hold in the hang (limit 0.1)" % _hand_error_worst)
-	print("TALL_CHECK %s detours=%d highest=%.2f hops up/down/side/diag=%d/%d/%d/%d snaps=turn%.0f/move%.0f/body%d hand_error=%.3f tiles=%d hang_frames=%d %s" % [
-			"PASS" if _failures.is_empty() else "FAIL", _detours, _highest, _hops_up, _hops_down, _hops_side, _hops_diag, worst_turn, worst_move, body_wide, _hand_error_worst, _tiles.size(), _hang_frames, "; ".join(_failures)])
+	print("TALL_CHECK %s real_input=%s detours=%d highest=%.2f hops up/down/side/diag=%d/%d/%d/%d snaps=turn%.0f/move%.0f/body%d hand_error=%.3f tiles=%d hang_frames=%d %s" % [
+			"PASS" if _failures.is_empty() else "FAIL", str(_real_input), _detours, _highest, _hops_up, _hops_down, _hops_side, _hops_diag, worst_turn, worst_move, body_wide, _hand_error_worst, _tiles.size(), _hang_frames, "; ".join(_failures)])
 	get_tree().quit()
