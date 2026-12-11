@@ -84,3 +84,11 @@ existing code. Open design choice: automatic (the body recovers when the push is
 
 - **Built (the same day):** the edge catch above is `PlayerBalance`'s: pushing toward the void off a beam is fought for 0.5 s (arms flailing, the walk collapsing), then it commits and falls; a short push is caught. Labs
   `--beam-push` and `--beam-push --short` pass; all other labs print the same results. The ledge safety was not the mechanism (it only holds back drops above `ledge_short_fall_height`).
+
+## VideoChat3 on the newer recordings with a neutral prompt (2026-12-11)
+
+Prompt: "Describe, in order and with times, what the 3D game character does ... Only describe what you can see." (no leading questions). Against what the recordings really show: beam walk "jumps up and down, lands back on
+the platform" (wrong: it walks along a beam, arms out); hold-wall climb "jumps up and starts climbing the wall" (right, then "jumps off and lands": the mantle and landing); rope swing "jumping in the air, falls and spins,
+stands up" (partly: the swing and the landing, not the rope); monkey bars "jumping up and down" (wrong: it hangs and moves along the bar); ledge walk "walking on a platform, holding his arms out" (the walk, not the wall or the
+arms); beam pivot "dances around" (wrong: a 180 degree pivot). The model reads motion as jumping or dancing and names none of the climbing props. Its answers are not evidence for or against a clip; the contact
+sheets are. A bigger video model (or frame-by-frame image review with a vision model) is what a real check of these would need.
