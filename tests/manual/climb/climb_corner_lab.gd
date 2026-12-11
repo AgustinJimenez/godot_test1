@@ -10,6 +10,9 @@ const TIMEOUT_FRAMES := 7000
 
 var player: Player
 var climb: PlayerClimb
+var _pipe := false
+var _pipe_frame := 0
+var _pipe_x0 := 0.0
 var _grip := false
 var _grip_phase := "hang"
 var _grip_slips_seen := 0
@@ -38,6 +41,7 @@ func _ready() -> void:
 	_video = "--video" in args
 	_inside = "--corner=in" in args
 	_grip = "--grip-check" in args
+	_pipe = "--pipe-check" in args
 	_build()
 	player = PLAYER_SCENE.instantiate() as Player
 	add_child(player)
@@ -74,7 +78,35 @@ func _box(at: Vector3, size: Vector3) -> void:
 	body.position = at
 
 
+func _build_pipe() -> void:
+	_box(Vector3(0.0, 4.0, -0.5), Vector3(14.0, 8.0, 1.0)) # a wall, its face at z = 0
+	var pipe := StaticBody3D.new()
+	pipe.collision_layer = 1
+	var shape := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = 0.1
+	cyl.height = 10.0
+	shape.shape = cyl
+	pipe.add_child(shape)
+	var mesh := MeshInstance3D.new()
+	var cmesh := CylinderMesh.new()
+	cmesh.top_radius = 0.1
+	cmesh.bottom_radius = 0.1
+	cmesh.height = 10.0
+	mesh.mesh = cmesh
+	pipe.add_child(mesh)
+	add_child(pipe)
+	pipe.rotation_degrees = Vector3(0.0, 0.0, 90.0) # (along x)
+	pipe.position = Vector3(0.0, 3.0, 0.35) # (a pipe on brackets, 0.25 m off the wall)
+
+
 func _build() -> void:
+	if _pipe:
+		_build_pipe()
+		var light := DirectionalLight3D.new()
+		add_child(light)
+		_box(Vector3(0.0, -0.2, 0.0), Vector3(60.0, 0.4, 60.0))
+		return
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
 	add_child(light)
@@ -92,6 +124,8 @@ func _build() -> void:
 
 ## The ledge the player begins on: the middle of a side of the ring, looking at the wall.
 func _start_ledge() -> Dictionary:
+	if _pipe:
+		return {"point": Vector3(0.0, 3.1, 0.45), "normal": Vector3(0.0, 0.0, 1.0), "top": 3.1}
 	if not _inside:
 		return {"point": Vector3(0.0, LEDGE_Y, 2.3), "normal": Vector3(0.0, 0.0, 1.0), "top": LEDGE_Y}
 	return {"point": Vector3(-1.5, LEDGE_Y, -2.7), "normal": Vector3(0.0, 0.0, 1.0), "top": LEDGE_Y}
@@ -116,6 +150,9 @@ func _physics_process(_delta: float) -> void:
 		print("CORNER from ", str(_prev_ledge), " to ", str(climb._hop_to))
 	if climb.state == PlayerClimb.State.HANG:
 		_prev_ledge = climb._ledge
+	if _pipe:
+		_pipe_step()
+		return
 	if _grip:
 		_grip_step()
 		return
@@ -163,6 +200,37 @@ func _grip_step() -> void:
 				if float(climb.grip.get_grip()) < 0.6:
 					_failures.append("the grip did not come back on the ground (%.2f)" % float(climb.grip.get_grip()))
 				_finish()
+
+
+## A pipe (round, 20 cm): found from below as an edge, hung from, and hopped along.
+func _pipe_step() -> void:
+	_pipe_frame += 1
+	if _pipe_frame == 1:
+		_pipe_x0 = player.global_position.x
+		var found := ClimbProbe.find(player.get_world_3d(), Vector3(0.0, 1.0, 1.2), Vector3(0.0, 0.0, -1.0), player.collision_mask, [player.get_rid()])
+		if found.is_empty():
+			_failures.append("the pipe was not found as an edge from below")
+		elif absf((found["top"] as float) - 3.1) > 0.08:
+			_failures.append("the pipe's top read %.2f (3.10)" % found["top"])
+	player.movement_input_override = Vector2(1.0, 0.0) if climb.state == PlayerClimb.State.HANG and climb.ready_for_input() else Vector2.ZERO
+	if climb.state == PlayerClimb.State.HANG and climb.ready_for_input() and _pipe_frame % 30 == 0:
+		Input.action_press(&"jump")
+	else:
+		Input.action_release(&"jump")
+	if climb.state == PlayerClimb.State.FREE and _pipe_frame > 60:
+		_failures.append("the player let go of the pipe at x %.2f" % player.global_position.x)
+		_pipe_end()
+	if _pipe_frame == 900:
+		var along := player.global_position.x - _pipe_x0
+		if along < 1.5:
+			_failures.append("hopped only %.2f m along the pipe" % along)
+		_pipe_end()
+
+
+func _pipe_end() -> void:
+	set_physics_process(false)
+	print("PIPE_CHECK %s along=%.2f hops=%d %s" % ["PASS" if _failures.is_empty() else "FAIL", player.global_position.x - _pipe_x0, climb.hops_made, "; ".join(_failures)])
+	get_tree().quit(0 if _failures.is_empty() else 1)
 
 
 func _fail(reason: String) -> void:

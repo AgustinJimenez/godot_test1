@@ -10,7 +10,8 @@ const WALL_REACH := 0.75 # m ahead of the capsule centre
 const MIN_TOP := 1.4 # m above the feet: lower than this is walked or stepped on
 const MAX_TOP := 3.2 # m above the feet: higher than a jump plus the arms can reach
 const TOP_INSET := 0.12 # m behind the wall face where the top surface is sampled
-const FLAT := 0.9 # normal.y of a surface that counts as a top
+const FLAT := 0.8 # normal.y of a surface that counts as a top (0.9 until rounded edges: a pipe's top is only flat near its middle)
+const FLAT_TOLERANCE := 0.06 # m the top may fall away over the hand's depth and width
 const SAME_TOP := 0.12 # m a ledge may rise or fall along a shimmy step
 const EDGE_USUAL_REACH := 2.3 # m over the feet: the height of a catch the body makes most easily (the edge search tries nearest this first)
 
@@ -302,4 +303,4 @@ static func _flat_at(space: PhysicsDirectSpaceState3D, at: Vector3, top_y: float
 		exclude: Array[RID]) -> bool:
 	var from := Vector3(at.x, top_y + 0.2, at.z)
 	var hit := _ray(space, from, from - Vector3.UP * 0.4, mask, exclude)
-	return not hit.is_empty() and (hit["normal"] as Vector3).y >= FLAT and absf((hit["position"] as Vector3).y - top_y) < 0.04
+	return not hit.is_empty() and (hit["normal"] as Vector3).y >= FLAT and absf((hit["position"] as Vector3).y - top_y) < FLAT_TOLERANCE

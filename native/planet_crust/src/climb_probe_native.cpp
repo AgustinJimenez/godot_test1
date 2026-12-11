@@ -16,7 +16,8 @@ const double WALL_REACH = 0.75;
 const double MIN_TOP = 1.4;
 const double MAX_TOP = 3.2;
 const double TOP_INSET = 0.12;
-const double FLAT = 0.9;
+const double FLAT = 0.8; // (0.9 until rounded edges: a pipe's top is only flat near its middle)
+const double FLAT_TOLERANCE = 0.06; // m the top may fall away over the hand's depth and width
 const double SAME_TOP = 0.12;
 const double EDGE_USUAL_REACH = 2.3;
 const double NEXT_DEPTH = 0.08;
@@ -86,7 +87,7 @@ Dictionary top_of(Cast &c, const Vector3 &p_wall_at, const Vector3 &p_normal, do
 bool flat_at(Cast &c, const Vector3 &p_at, double p_top_y) {
 	Vector3 from(p_at.x, (real_t)(p_top_y + 0.2), p_at.z);
 	Dictionary hit = c.ray(from, from - Vector3(0, 1, 0) * (real_t)0.4);
-	return !hit.is_empty() && vec(hit, "normal").y >= FLAT && std::fabs(vec(hit, "position").y - p_top_y) < 0.04;
+	return !hit.is_empty() && vec(hit, "normal").y >= FLAT && std::fabs(vec(hit, "position").y - p_top_y) < FLAT_TOLERANCE;
 }
 
 Dictionary edge_at(Cast &c, const Vector3 &p_normal, const Vector3 &p_right, const Vector3 &p_spot) {
