@@ -13,6 +13,10 @@ var player: Player
 var climb: PlayerClimb
 var _rope := false
 var _cover := false
+var _ledge := false
+var _ledge_frame := 0
+var _ledge_x0 := 0.0
+var _ledge_min_y := INF
 var _cover_frame := 0
 var _cover_x0 := 0.0
 var _zip := false
@@ -60,6 +64,7 @@ func _ready() -> void:
 	_slide = "--slide-check" in OS.get_cmdline_user_args()
 	_pole = "--pole-check" in OS.get_cmdline_user_args()
 	_zip = "--zip-check" in OS.get_cmdline_user_args()
+	_ledge = "--ledge-check" in OS.get_cmdline_user_args()
 	_bars = "--bar-check" in OS.get_cmdline_user_args()
 	_swing = "--swing-check" in OS.get_cmdline_user_args()
 	_cover = "--cover-check" in OS.get_cmdline_user_args()
@@ -78,6 +83,9 @@ func _ready() -> void:
 		_zip_line.end = Vector3(12.0, -0.3, 0.0)
 		add_child(_zip_line)
 		_zip_line.position = Vector3(-30.0, 2.8, 0.0)
+	if _ledge:
+		_box(Vector3(-40.0, 1.2, 0.0), Vector3(8.0, 2.4, 0.4)) # a wall, faces at z = +-0.2
+		_box(Vector3(-40.0, 0.5, 0.55), Vector3(8.0, 1.0, 0.7)) # a ledge 0.7 m wide and 1 m up along its foot (its top at y = 1)
 	if _swing:
 		var rope := ClimbRopeSwing.new()
 		rope.length = 3.2
@@ -120,7 +128,7 @@ func _ready() -> void:
 	add_child(player)
 	INSTALL_V2.install(player.body, player.skeleton)
 	climb = INSTALL_CLIMB.install(player)
-	if _slide or _land or _pole or _zip or _cover or _bars or _swing:
+	if _slide or _land or _pole or _zip or _cover or _bars or _swing or _ledge:
 		if _land:
 			_begin_land()
 	else:
@@ -295,6 +303,64 @@ func _zip_step_lab() -> void:
 		if climb.ziplines_ridden != 1:
 			_failures.append("%d rides" % climb.ziplines_ridden)
 		_zip_end()
+
+
+## Ledge walk: standing on a 0.7 m ledge at the foot of a wall (the balance reads it as narrow), crouch takes it along the wall facing it, the left / right keys shuffle along it (1.7 m/s, it stays on the ledge),
+## crouch again lets go. `-- --ledge-check` prints LEDGE_CHECK.
+func _ledge_step_lab() -> void:
+	_ledge_frame += 1
+	if _ledge_frame == 1:
+		player.global_position = Vector3(-40.0, 1.02, 0.55)
+		climb._cooldown = 0.8 # (it lands on the ledge from 2 cm: the wall's top edge must not be caught on the way)
+		player.velocity = Vector3.ZERO
+		player.rotation.y = 0.0 # (facing -z, toward the wall)
+	elif _ledge_frame == 60:
+		Input.action_press(&"crouch")
+	elif _ledge_frame == 62:
+		Input.action_release(&"crouch")
+	if "--ledge-trace" in OS.get_cmdline_user_args() and _ledge_frame % 10 == 0:
+		print("LTRACE f", _ledge_frame, " pos ", player.global_position, " floor ", player.is_on_floor(), " bal ", climb.balance.balancing, " state ", climb.state)
+	if _ledge_frame >= 40:
+		_ledge_min_y = minf(_ledge_min_y, player.global_position.y)
+	if _ledge_frame == 80:
+		if not climb.balance.balancing:
+			_failures.append("the balance did not read the ledge as narrow")
+		if climb.state != PlayerClimb.State.COVER or climb.ledge_walks != 1:
+			_failures.append("did not start the ledge walk (state %d, walks %d)" % [climb.state, climb.ledge_walks])
+			_ledge_end()
+			return
+		if player._crouched:
+			_failures.append("crouched on the ledge walk")
+		_ledge_x0 = player.global_position.x
+	if _ledge_frame > 80 and _ledge_frame <= 200:
+		player.movement_input_override = Vector2(1.0, 0.0)
+	else:
+		player.movement_input_override = Vector2.ZERO
+	if _ledge_frame == 201:
+		var moved := player.global_position.x - _ledge_x0
+		if moved < 1.5:
+			_failures.append("shuffled only %.2f m along the ledge (right key: +x wanted)" % moved)
+		if absf(player.global_position.z - 0.55) > 0.15:
+			_failures.append("off the ledge's middle: z %.2f" % player.global_position.z)
+		if climb.state != PlayerClimb.State.COVER:
+			_failures.append("left the ledge walk by itself (state %d)" % climb.state)
+	elif _ledge_frame == 220:
+		Input.action_press(&"crouch")
+	elif _ledge_frame == 222:
+		Input.action_release(&"crouch")
+	if _ledge_frame == 260:
+		if climb.state != PlayerClimb.State.FREE:
+			_failures.append("did not leave the ledge walk (state %d)" % climb.state)
+		if _ledge_min_y < 0.9:
+			_failures.append("fell off the ledge (lowest y %.2f)" % _ledge_min_y)
+		_ledge_end()
+
+
+func _ledge_end() -> void:
+	set_physics_process(false)
+	player.movement_input_override = null
+	print("LEDGE_CHECK %s moved=%.2f lowest_y=%.2f z=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", player.global_position.x - _ledge_x0, _ledge_min_y, player.global_position.z, "; ".join(_failures)])
+	get_tree().quit(0 if _failures.is_empty() else 1)
 
 
 ## Rope swing: jump up to the rope's free end, pump forward (the swing grows), let go at the top of a forward swing: it flies on beyond the rope's reach. `-- --swing-check` prints SWING_CHECK.
@@ -503,6 +569,9 @@ func _physics_process(_delta: float) -> void:
 	if _cover:
 		_cover_step_lab()
 		return
+	if _ledge:
+		_ledge_step_lab()
+		return
 	if _zip:
 		_zip_step_lab()
 		return
@@ -549,7 +618,7 @@ func _end_case() -> void:
 func _process(_delta: float) -> void:
 	if _camera != null and player != null:
 		var focus := player.global_position + Vector3(0.0, 0.9, 0.0)
-		_camera.look_at_from_position(focus + Vector3(0.0, 0.6, 3.6) if (_pole or _zip or _cover or _bars or _swing) else focus + Vector3(3.6, 0.5, 0.0), focus)
+		_camera.look_at_from_position(focus + Vector3(0.0, 0.6, 3.6) if (_pole or _zip or _cover or _bars or _swing or _ledge) else focus + Vector3(3.6, 0.5, 0.0), focus)
 
 
 func _finish() -> void:

@@ -26,6 +26,7 @@ const LEAP_GRIP_COST := 0.08
 const GRIP_FALL_COOLDOWN := 1.5 ## s after the grip gave out before anything can be caught
 const FALL_CATCH_SPEED := 5.5 ## m/s of fall speed at a catch above which the generated fall-catch clip plays
 const COVER_SPEED := 1.7 ## m/s along the wall in cover
+const LEDGE_WALK_MIN_DISTANCE := 0.28 ## m from the wall on a narrow ledge at the least (the capsule's radius and a little)
 const COVER_DISTANCE := 0.42 ## m from the wall
 const ZIP_HANDS_HEIGHT := 2.0 ## m from the feet to the line
 const ZIP_GRAB_RADIUS := 0.9 ## m the hands may be from the line to catch it
@@ -744,6 +745,10 @@ var _cover: Dictionary = {}
 var _cover_blend := 0.0
 
 
+var _cover_ledge := false ## the cover is a ledge walk: standing on a narrow ledge beside a wall, facing it, shuffling along it
+var ledge_walks := 0
+
+
 func _try_cover() -> bool:
 	if _states == null or not cover_enabled or _cooldown > 0.0 or not _player.is_on_floor() or _player.body == null or not Input.is_action_just_pressed(&"crouch"):
 		return false
@@ -752,8 +757,13 @@ func _try_cover() -> bool:
 	if found.is_empty():
 		return false
 	_cover = found
-	_states.call(&"cover_begin", found["normal"], COVER_SPEED, COVER_DISTANCE)
-	_player._crouched = true
+	_cover_ledge = balance != null and balance.balancing # (on a narrow ledge: it stays standing, close to the wall it was, facing it)
+	var distance := COVER_DISTANCE
+	if _cover_ledge:
+		distance = clampf(absf((_player.global_position - (found["point"] as Vector3)).dot(found["normal"])), LEDGE_WALK_MIN_DISTANCE, COVER_DISTANCE)
+		ledge_walks += 1
+	_states.call(&"cover_begin", found["normal"], COVER_SPEED, distance)
+	_player._crouched = not _cover_ledge
 	_player.velocity = Vector3.ZERO
 	state = State.COVER
 	covers_taken += 1
@@ -773,16 +783,17 @@ func _cover_step(delta: float) -> void:
 	var hit := space.intersect_ray(query)
 	var found := not hit.is_empty() and absf((hit["normal"] as Vector3).y) <= 0.3
 	var gap := ((hit["position"] as Vector3) - mid).dot(-normal) if found else 0.0
-	var r: Dictionary = _states.call(&"cover_step", delta, input, found, gap, hit["normal"] if found else Vector3.ZERO, Input.is_action_just_pressed(&"crouch"), Input.is_action_just_pressed(&"jump"))
+	var asked := Vector2(-input.x, 0.0) if _cover_ledge else input # (facing the wall, the body's right is the other way along it; and stepping back is no way out of a ledge)
+	var r: Dictionary = _states.call(&"cover_step", delta, asked, found, gap, hit["normal"] if found else Vector3.ZERO, Input.is_action_just_pressed(&"crouch"), Input.is_action_just_pressed(&"jump"))
 	if not found:
 		_end_cover(Vector3.ZERO) # (the wall ended under the body)
 		return
 	_cover["normal"] = Vector3((hit["normal"] as Vector3).x, 0.0, (hit["normal"] as Vector3).z).normalized()
 	_player.velocity = r["velocity"]
 	_player.move_and_slide()
-	face(r["facing"], delta)
+	face(-(r["facing"] as Vector3) if _cover_ledge else r["facing"], delta)
 	_player._update_capsule(delta)
-	_player.body.update_motion(true, false, r["speed"], false, true, 0.0, delta, false, Vector2(input.x, 0.0))
+	_player.body.update_motion(not _cover_ledge, false, r["speed"], false, true, 0.0, delta, false, Vector2(input.x, 0.0))
 	if bool(r["done"]):
 		_end_cover(r["exit_velocity"])
 
