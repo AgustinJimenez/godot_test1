@@ -38,3 +38,11 @@ Added since: ropes, ziplines, hard landing, reviewed clips on the character (ree
 Still open: cover; balance-beam turns; the state machines (hop, vault, wall run, pole, zip, slide, grip use) are GDScript, only the probes (edge, corner, vault, run wall, pole) and the grip store are native C++; the generated wall / hang / shimmy / climb-down clips are in the catalog but the climb plays only the leap, vault, wall run, slide, pole / rope, fall-catch, slip, hard-landing and zipline ones; the video model is a lenient and mostly negative judge here; none of it has been played live.
 - Balance-beam turns: tried a pivot on the spot in `PlayerBalance` and reverted it: the player controller keeps the body facing the camera heading while a direction is held (`_catch_up_body_yaw`), so a reversed direction is a backpedal and turning is turning the camera; a pivot fights that (the body settled at 70 degrees). The slow walk and the arms out already apply both ways on a beam.
 - Cover done (`State.COVER`, native `find_cover`, `climb_vault_lab --cover-check`), so the open list is: the state machines are GDScript by the project rule, the generated wall / hang / shimmy clips are catalogued but not played, nothing played live.
+
+## Video reviews of the beam pivot and the zipline (second pass)
+
+- **Beam pivot** (`climb_balance_lab -- --balance-check --beam-turn --balance-shots`, recorded with `--write-movie`): VideoChat3 only says "turns around and walks back along the beam" and sees no problem (it is lenient: it
+  lists no problems for most clips). A contact sheet of the pivot, read by hand, shows the body standing on the beam with the arms out and turning from facing away through side-on to facing the camera, the feet
+  shuffling in place; no sliding, no fall. The numbers agree (`BEAM_TURN_CHECK`: 180 deg at 140 deg/s, 0.06 m drift). Not seen yet: a foot clip made for turning on a beam (the foot IK steps it).
+- **Zipline** (`climb_vault_lab -- --zip-check` recording): VideoChat3 says both hands are on the cable, the body hangs below it facing along it, it lets go and lands, "no visual problems"; the contact sheet shows the
+  same (hands up on the cable, legs dangling, then a landing). Confirmed by eye as well as by the model.
