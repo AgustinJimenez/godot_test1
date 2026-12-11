@@ -13,6 +13,7 @@ CURATED = {"hang_idle_a", "hang_look", "wall_up_a", "wall_up_b", "shimmy_left", 
            "leap_side_right", "leap_side_left", "ladder_up", "pole_up", "fall_catch", "slip_one_hand", "slip_fall",
            "vault_low", "vault_waist", "slide_feet", "roll_land", "hard_land", "wall_run"}
 FLATTEN = {"pole_up", "rope_climb", "ladder_up", "wall_up_a", "wall_up_b"}  # climbs: the clip must end at the height it began (the game moves the body)
+LOCK_HIPS = {"slip_one_hand"}  # clips played over the hang: the hands are held by IK on the ledge, so the pelvis must not move
 LOOPS = {"hang_idle_a", "hang_idle_tired", "hang_look", "balance_beam"}
 INPLACE = {"hang_idle_a", "hang_idle_tired", "hang_look", "hop_up_hold", "leap_forward", "leap_up", "leap_side_right", "leap_side_left", "vault_low", "vault_waist", "wall_run", "slide_feet", "pole_up"}  # (the body's own motion carries them)
 CATEGORY = {"hang": "Climb", "wall": "Climb", "shimmy": "Climb", "hop": "Climb", "drop": "Climb", "pullup": "Climb", "lower": "Climb", "leap": "Jump", "run": "Jump", "corner": "Climb",
@@ -36,7 +37,7 @@ for meta in names.values():
         shutil.copy2(src, DIR / "json" / f"{name}.json")
         catalog[:] = [e for e in catalog if e["name"] != name]  # (re-running updates the rating)
         catalog.append({"name": name, "category": CATEGORY.get(key.split("_")[0], "Climb"), "rating": "usable" if ((key in CURATED and seed == 0) or (key in PICKS and PICKS[key]["seed"] == seed and not PICKS[key]["bad"])) else "unrated", "loop": key in LOOPS or key.startswith("hang_"),
-                        "in_place": key in INPLACE or key.startswith("hang_"), "flatten_y": key in FLATTEN or key.startswith(FLATTEN_PREFIX), "speed": 0.0, "hands": "relaxed", "prompt": meta["prompt"]})
+                        "in_place": key in INPLACE or key.startswith("hang_"), "flatten_y": key in FLATTEN or key.startswith(FLATTEN_PREFIX), "lock_hips": key in LOCK_HIPS or key.startswith("hang_"), "damp": 0.5 if key == "slip_one_hand" else 1.0, "speed": 0.0, "hands": "relaxed", "prompt": meta["prompt"]})
         added += 1
 # derived clips: a climb down is a climb up played backwards (the generator has no usable climb-down): (name, source clip, category)
 for name, source in [("HY_WallDownR_s1", "HY_WallUpC_s1"), ("HY_WallDownRA_s0", "HY_WallUpA_s0"), ("HY_LadderDownR_s0", "HY_LadderUp_s0")]:

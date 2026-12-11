@@ -52,7 +52,11 @@ func _ready() -> void:
 	add_child(player)
 	INSTALL_V2.install(player.body, player.skeleton)
 	climb = INSTALL_CLIMB.install(player)
-	climb.shuffle.set_seed(11)
+	var seed_value := 11
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--seed="):
+			seed_value = arg.get_slice("=", 1).to_int()
+	climb.shuffle.set_seed(seed_value)
 	var ledge := _start_ledge()
 	player.global_position = Vector3(0.0, 0.0, 0.0)
 	climb._ledge = ledge

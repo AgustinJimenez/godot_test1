@@ -591,6 +591,8 @@
   "loop": true,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge with both hands, legs dangling, swaying slightly and breathing."
@@ -602,6 +604,8 @@
   "loop": true,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge with both hands, legs dangling, swaying slightly and breathing."
@@ -613,6 +617,8 @@
   "loop": true,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge by both hands, tired, shifting weight and kicking a leg."
@@ -624,6 +630,8 @@
   "loop": true,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge by both hands, tired, shifting weight and kicking a leg."
@@ -635,6 +643,8 @@
   "loop": true,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge with both arms above the head and looks around left and right."
@@ -646,6 +656,8 @@
   "loop": true,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge with both arms above the head and looks around left and right."
@@ -657,6 +669,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a vertical wall, reaching up with one hand and then the other."
@@ -668,6 +682,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a vertical wall, reaching up with one hand and then the other."
@@ -679,6 +695,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person rock climbing, pulling up the body and reaching for the next hold above."
@@ -690,6 +708,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person rock climbing, pulling up the body and reaching for the next hold above."
@@ -701,6 +721,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs down a vertical wall, lowering one hand at a time and feeling for footholds."
@@ -712,6 +734,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs down a vertical wall, lowering one hand at a time and feeling for footholds."
@@ -723,6 +747,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person traverses sideways to the left along a climbing wall, moving hands and feet one after the other."
@@ -734,6 +760,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person traverses sideways to the left along a climbing wall, moving hands and feet one after the other."
@@ -745,6 +773,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person traverses sideways to the right along a climbing wall, moving hands and feet one after the other."
@@ -756,6 +786,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person traverses sideways to the right along a climbing wall, moving hands and feet one after the other."
@@ -767,6 +799,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs diagonally up and to the right on a climbing wall, reaching with the right hand."
@@ -778,6 +812,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs diagonally up and to the right on a climbing wall, reaching with the right hand."
@@ -789,6 +825,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs diagonally up and to the left on a climbing wall, reaching with the left hand."
@@ -800,6 +838,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs diagonally up and to the left on a climbing wall, reaching with the left hand."
@@ -811,6 +851,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge and shuffles to the left, moving one hand at a time."
@@ -822,6 +864,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge and shuffles to the left, moving one hand at a time."
@@ -833,6 +877,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge and shuffles to the right, moving one hand at a time."
@@ -844,6 +890,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge and shuffles to the right, moving one hand at a time."
@@ -855,6 +903,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge, swings the body and reaches one hand up to a higher ledge."
@@ -866,6 +916,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge, swings the body and reaches one hand up to a higher ledge."
@@ -877,6 +929,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person sits on a ledge, turns around and lowers the body down to hang by the hands."
@@ -888,6 +942,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person sits on a ledge, turns around and lowers the body down to hang by the hands."
@@ -899,6 +955,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person pulls themselves up over a ledge onto the top and stands up."
@@ -910,6 +968,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person pulls themselves up over a ledge onto the top and stands up."
@@ -921,6 +981,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person kneels at the edge of a ledge and lowers themselves down to hang by the hands."
@@ -932,6 +994,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person kneels at the edge of a ledge and lowers themselves down to hang by the hands."
@@ -943,6 +1007,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person jumps forward across a gap with both arms stretched out to grab a ledge."
@@ -954,6 +1020,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person jumps forward across a gap with both arms stretched out to grab a ledge."
@@ -965,6 +1033,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person jumps straight up reaching with both arms to grab a high ledge."
@@ -976,6 +1046,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person jumps straight up reaching with both arms to grab a high ledge."
@@ -987,6 +1059,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hanging from a ledge jumps sideways to the right to another ledge, arms reaching."
@@ -998,6 +1072,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hanging from a ledge jumps sideways to the right to another ledge, arms reaching."
@@ -1009,6 +1085,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hanging from a ledge jumps sideways to the left to another ledge, arms reaching."
@@ -1020,6 +1098,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hanging from a ledge jumps sideways to the left to another ledge, arms reaching."
@@ -1031,6 +1111,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person drops from a ledge and catches a lower ledge with both hands."
@@ -1042,6 +1124,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person drops from a ledge and catches a lower ledge with both hands."
@@ -1053,6 +1137,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person runs and jumps to grab a ledge above with both hands, swinging against the wall."
@@ -1064,6 +1150,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person runs and jumps to grab a ledge above with both hands, swinging against the wall."
@@ -1075,6 +1163,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge and moves around the outside corner of a wall, turning the body."
@@ -1086,6 +1176,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge and moves around the outside corner of a wall, turning the body."
@@ -1097,6 +1189,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge and moves around an inside corner where two walls meet."
@@ -1108,6 +1202,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge and moves around an inside corner where two walls meet."
@@ -1119,6 +1215,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a vertical pole gripping with both hands and legs."
@@ -1130,6 +1228,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a vertical pole gripping with both hands and legs."
@@ -1141,6 +1241,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person slides down a vertical pole gripping with hands and legs."
@@ -1152,6 +1254,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person slides down a vertical pole gripping with hands and legs."
@@ -1163,6 +1267,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a ladder, hand over hand, foot over foot."
@@ -1174,6 +1280,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a ladder, hand over hand, foot over foot."
@@ -1185,6 +1293,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs down a ladder, facing the ladder."
@@ -1196,6 +1306,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs down a ladder, facing the ladder."
@@ -1207,6 +1319,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a horizontal pipe and moves hand over hand along it."
@@ -1218,6 +1332,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a horizontal pipe and moves hand over hand along it."
@@ -1229,6 +1345,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person falls and catches a ledge with both hands, swinging against the wall."
@@ -1240,6 +1358,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person falls and catches a ledge with both hands, swinging against the wall."
@@ -1251,6 +1371,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 0.5,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge, one hand slips off and swings, then grabs the ledge again."
@@ -1262,6 +1384,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 0.5,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge, one hand slips off and swings, then grabs the ledge again."
@@ -1273,6 +1397,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge, both hands slip and the person falls backwards."
@@ -1284,6 +1410,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge, both hands slip and the person falls backwards."
@@ -1295,6 +1423,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person runs and vaults over a low wall with one hand on top."
@@ -1306,6 +1436,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person runs and vaults over a low wall with one hand on top."
@@ -1317,6 +1449,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person vaults over a waist high wall using both hands."
@@ -1328,6 +1462,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person vaults over a waist high wall using both hands."
@@ -1339,6 +1475,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person runs and slides on the ground feet first."
@@ -1350,6 +1488,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person runs and slides on the ground feet first."
@@ -1361,6 +1501,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person runs along a wall for a few steps and then jumps off it."
@@ -1372,6 +1514,8 @@
   "loop": false,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person runs along a wall for a few steps and then jumps off it."
@@ -1383,6 +1527,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person jumps down and rolls forward on landing."
@@ -1394,6 +1540,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person jumps down and rolls forward on landing."
@@ -1405,6 +1553,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person drops from a height and lands in a crouch, hands on the ground."
@@ -1416,6 +1566,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person drops from a height and lands in a crouch, hands on the ground."
@@ -1427,6 +1579,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up onto a waist high platform, pushing with both hands and then a knee."
@@ -1438,6 +1592,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up onto a waist high platform, pushing with both hands and then a knee."
@@ -1449,6 +1605,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a rope hand over hand."
@@ -1460,6 +1618,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a rope hand over hand."
@@ -1471,6 +1631,8 @@
   "loop": true,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person walks along a narrow beam with arms out for balance."
@@ -1482,6 +1644,8 @@
   "loop": true,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person walks along a narrow beam with arms out for balance."
@@ -1493,6 +1657,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a rope hand over hand, pulling with the arms and gripping the rope with the feet."
@@ -1504,6 +1670,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a rope hand over hand, pulling with the arms and gripping the rope with the feet."
@@ -1515,6 +1683,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a rope hand over hand, pulling with the arms and gripping the rope with the feet."
@@ -1526,6 +1696,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a rope hand over hand, pulling with the arms and gripping the rope with the feet."
@@ -1537,6 +1709,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs a rope upward, both hands gripping the rope, legs wrapped around it."
@@ -1548,6 +1722,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs a rope upward, both hands gripping the rope, legs wrapped around it."
@@ -1559,6 +1735,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs a rope upward, both hands gripping the rope, legs wrapped around it."
@@ -1570,6 +1748,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs a rope upward, both hands gripping the rope, legs wrapped around it."
@@ -1581,6 +1761,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person pulls themselves up a rope with arm over arm."
@@ -1592,6 +1774,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person pulls themselves up a rope with arm over arm."
@@ -1603,6 +1787,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person pulls themselves up a rope with arm over arm."
@@ -1614,6 +1800,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person pulls themselves up a rope with arm over arm."
@@ -1625,6 +1813,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person descends a ladder backwards, facing the ladder, one hand and one foot at a time."
@@ -1636,6 +1826,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person descends a ladder backwards, facing the ladder, one hand and one foot at a time."
@@ -1647,6 +1839,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person descends a ladder backwards, facing the ladder, one hand and one foot at a time."
@@ -1658,6 +1852,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person descends a ladder backwards, facing the ladder, one hand and one foot at a time."
@@ -1669,6 +1865,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs down a ladder with both hands on the rungs, stepping down."
@@ -1680,6 +1878,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs down a ladder with both hands on the rungs, stepping down."
@@ -1691,6 +1891,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs down a ladder with both hands on the rungs, stepping down."
@@ -1702,6 +1904,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs down a ladder with both hands on the rungs, stepping down."
@@ -1713,6 +1917,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs down a rock climbing wall, hanging by the hands and lowering one foot at a time."
@@ -1724,6 +1930,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs down a rock climbing wall, hanging by the hands and lowering one foot at a time."
@@ -1735,6 +1943,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs down a rock climbing wall, hanging by the hands and lowering one foot at a time."
@@ -1746,6 +1956,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs down a rock climbing wall, hanging by the hands and lowering one foot at a time."
@@ -1757,6 +1969,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person descends a cliff face, facing the rock, reaching down with a hand and a foot."
@@ -1768,6 +1982,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person descends a cliff face, facing the rock, reaching down with a hand and a foot."
@@ -1779,6 +1995,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person descends a cliff face, facing the rock, reaching down with a hand and a foot."
@@ -1790,6 +2008,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person descends a cliff face, facing the rock, reaching down with a hand and a foot."
@@ -1801,6 +2021,8 @@
   "loop": true,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a bar with both hands above the head, the legs dangling, swaying gently back and forth."
@@ -1812,6 +2034,8 @@
   "loop": true,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a bar with both hands above the head, the legs dangling, swaying gently back and forth."
@@ -1823,6 +2047,8 @@
   "loop": true,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a bar with both hands above the head, the legs dangling, swaying gently back and forth."
@@ -1834,6 +2060,8 @@
   "loop": true,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a bar with both hands above the head, the legs dangling, swaying gently back and forth."
@@ -1845,6 +2073,8 @@
   "loop": true,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge by both hands, arms stretched, breathing heavily, and shifts the grip."
@@ -1856,6 +2086,8 @@
   "loop": true,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge by both hands, arms stretched, breathing heavily, and shifts the grip."
@@ -1867,6 +2099,8 @@
   "loop": true,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge by both hands, arms stretched, breathing heavily, and shifts the grip."
@@ -1878,6 +2112,8 @@
   "loop": true,
   "in_place": true,
   "flatten_y": false,
+  "lock_hips": true,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge by both hands, arms stretched, breathing heavily, and shifts the grip."
@@ -1889,6 +2125,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge by both hands and moves along it sideways to the left, hand over hand."
@@ -1900,6 +2138,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge by both hands and moves along it sideways to the left, hand over hand."
@@ -1911,6 +2151,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge by both hands and moves along it sideways to the left, hand over hand."
@@ -1922,6 +2164,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge by both hands and moves along it sideways to the left, hand over hand."
@@ -1933,6 +2177,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a horizontal bar and moves sideways to the right, hand over hand, legs hanging."
@@ -1944,6 +2190,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a horizontal bar and moves sideways to the right, hand over hand, legs hanging."
@@ -1955,6 +2203,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a horizontal bar and moves sideways to the right, hand over hand, legs hanging."
@@ -1966,6 +2216,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a horizontal bar and moves sideways to the right, hand over hand, legs hanging."
@@ -1977,6 +2229,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a rock wall, reaching up with the left hand, then pulling up and stepping up with the right foot."
@@ -1988,6 +2242,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a rock wall, reaching up with the left hand, then pulling up and stepping up with the right foot."
@@ -1999,6 +2255,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a rock wall, reaching up with the left hand, then pulling up and stepping up with the right foot."
@@ -2010,6 +2268,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs up a rock wall, reaching up with the left hand, then pulling up and stepping up with the right foot."
@@ -2021,6 +2281,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs a ladder-like wall upward, one hand and the opposite foot at a time."
@@ -2032,6 +2294,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs a ladder-like wall upward, one hand and the opposite foot at a time."
@@ -2043,6 +2307,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs a ladder-like wall upward, one hand and the opposite foot at a time."
@@ -2054,6 +2320,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": true,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person climbs a ladder-like wall upward, one hand and the opposite foot at a time."
@@ -2065,6 +2333,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person slides along the ground on their back, feet first, with the legs out in front."
@@ -2076,6 +2346,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person slides along the ground on their back, feet first, with the legs out in front."
@@ -2087,6 +2359,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person slides along the ground on their back, feet first, with the legs out in front."
@@ -2098,6 +2372,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person slides along the ground on their back, feet first, with the legs out in front."
@@ -2109,6 +2385,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge by both hands, pulls the body up until the chest is above the ledge, then climbs onto it."
@@ -2120,6 +2398,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge by both hands, pulls the body up until the chest is above the ledge, then climbs onto it."
@@ -2131,6 +2411,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge by both hands, pulls the body up until the chest is above the ledge, then climbs onto it."
@@ -2142,6 +2424,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person hangs from a ledge by both hands, pulls the body up until the chest is above the ledge, then climbs onto it."
@@ -2153,6 +2437,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person lowers themselves from standing on a ledge, turns, and hangs by both hands over the edge."
@@ -2164,6 +2450,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person lowers themselves from standing on a ledge, turns, and hangs by both hands over the edge."
@@ -2175,6 +2463,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person lowers themselves from standing on a ledge, turns, and hangs by both hands over the edge."
@@ -2186,6 +2476,8 @@
   "loop": false,
   "in_place": false,
   "flatten_y": false,
+  "lock_hips": false,
+  "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person lowers themselves from standing on a ledge, turns, and hangs by both hands over the edge."

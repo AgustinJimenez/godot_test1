@@ -25,7 +25,7 @@ static func add_to(library: AnimationLibrary, target_skeleton: Skeleton3D, human
 		var clip := retarget(DIR + "json/%s.json" % String(entry.get("source", entry["name"])), target_skeleton, humanoid_map, { # (a derived entry names its source clip)
 			"contacts": DIR + "json/%s_contacts.json" % entry["name"],
 			"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
-			"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)), "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false)),
+			"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)), "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false)), "lock_hips": bool(entry.get("lock_hips", false)), "damp": float(entry.get("damp", 1.0)),
 		})
 		library.add_animation(StringName("gvhmr_" + String(entry["name"])), clip)
 		added += 1
@@ -41,7 +41,7 @@ static func add_named(library: AnimationLibrary, target_skeleton: Skeleton3D, hu
 		var clip := retarget(DIR + "json/%s.json" % String(entry.get("source", entry["name"])), target_skeleton, humanoid_map, { # (a derived entry names its source clip)
 			"contacts": DIR + "json/%s_contacts.json" % entry["name"],
 			"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
-			"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)), "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false)),
+			"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)), "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false)), "lock_hips": bool(entry.get("lock_hips", false)), "damp": float(entry.get("damp", 1.0)),
 		})
 		library.add_animation(StringName("gvhmr_" + String(entry["name"])), clip)
 		added += 1
@@ -90,6 +90,10 @@ static func retarget(source_json: String, target_skeleton: Skeleton3D, humanoid_
 			force_loop, false, chains, hips_args, foot_lock)
 	if options.get("inplace", false):
 		HumanoidRetargeter.make_clip_in_place(result)
+	if float(options.get("damp", 1.0)) < 1.0: # (a clip played over a held pose: its swing is cut to this share of the way from its first pose)
+		_damp_rotations(result, float(options["damp"]))
+	if options.get("lock_hips", false): # (the body's own motion is made elsewhere (the hang, held by the hands' IK): the clip moves the limbs and the torso, not the pelvis)
+		_lock_hips(result, String(map["Hips"]))
 	if options.get("flatten_y", false): # (a climb: the body's height is the game's, the clip only moves the limbs; its loop would pop by the height it gained)
 		_remove_vertical_trend(result, String(map["Hips"]))
 	if options.get("reverse", false): # (a climb down is the climb up played backwards)
@@ -99,6 +103,27 @@ static func retarget(source_json: String, target_skeleton: Skeleton3D, humanoid_
 		HandPresets.apply(result, target_skeleton, map, hands)
 	source_skeleton.free()
 	return result
+
+
+## Every joint's rotation moved `share` of the way from its first key's rotation (1 = the clip as it is, 0 = the first pose held).
+static func _damp_rotations(animation: Animation, share: float) -> void:
+	for track in animation.get_track_count():
+		if animation.track_get_type(track) != Animation.TYPE_ROTATION_3D or animation.track_get_key_count(track) < 2:
+			continue
+		var first := animation.track_get_key_value(track, 0) as Quaternion
+		for k in animation.track_get_key_count(track):
+			animation.track_set_key_value(track, k, first.slerp(animation.track_get_key_value(track, k) as Quaternion, share))
+
+
+## The hips' position held at its first key for the whole clip.
+static func _lock_hips(animation: Animation, hips: String) -> void:
+	for track in animation.get_track_count():
+		if animation.track_get_type(track) != Animation.TYPE_POSITION_3D or not String(animation.track_get_path(track)).ends_with(":" + hips):
+			continue
+		var first := animation.track_get_key_value(track, 0) as Vector3
+		for k in animation.track_get_key_count(track):
+			animation.track_set_key_value(track, k, first)
+		return
 
 
 ## The clip played backwards: every key at length - its time.
