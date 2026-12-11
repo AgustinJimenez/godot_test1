@@ -25,6 +25,7 @@ const ADAPT_HARD := 0.7 ## ... and up to this much more after a hard catch (a fa
 const ADAPT_CALM := 0.45 ## the share a calm entry takes (lowered over the edge, the standing grab)
 const REGRIP_LIFT := 0.022 ## m a hand lifts to take a better hold
 const HANG_VARIANT_AFTER := Vector2(6.0, 12.0) ## s of idle hanging before a variant clip plays (drawn)
+const HANG_VARIANT_BLEND := 0.9 ## s the body takes to go into a variant clip and back out (the clips move the whole body)
 const HANG_VARIANT_MAX := 3.0 ## s a variant clip plays at most
 const SLIP_LIFT := 3.5 ## times that, for a hand that slips
 const SLIP_DIP := 0.1 ## m the body drops when a hand slips
@@ -1810,7 +1811,7 @@ func _animate_hang(delta: float) -> void:
 	if _time > GRAB_CLIP_TIME:
 		_grab_pending = false
 	if _variant_clip != &"" and _time < _variant_until and _slip_age >= SLIP_TIME: # (a long idle hang: now and then the body swings or tires, from the generated clips, the hands stay on the ledge by IK)
-		_play(_variant_clip, 0.35, 1.0)
+		_play(_variant_clip, HANG_VARIANT_BLEND, 1.0)
 	elif _slip_age < SLIP_TIME and slip_clip_enabled and _generated_ok and _player.body.anim_player.has_animation("moves/gvhmr_HY_SlipOneHand_s0"): # (a slip: the body's own motion from the generated clip, the hands stay on the ledge by IK)
 		_play(&"gvhmr_HY_SlipOneHand_s0", 0.08, 1.0)
 	elif _grab_pending and _catch_clip != &"":
@@ -1818,7 +1819,7 @@ func _animate_hang(delta: float) -> void:
 	elif _grab_pending:
 		_play(ClimbClips.GRAB, 0.1, GRAB_CLIP_SPEED)
 	else:
-		_play(ClimbClips.IDLE, 0.2, 1.0)
+		_play(ClimbClips.IDLE, HANG_VARIANT_BLEND if (_variant_until > 0.0 and _time < _variant_until + 1.5) else 0.2, 1.0) # (back from a variant: as slowly as it went in)
 
 
 func _play(clip: StringName, blend: float, speed: float, reverse := false) -> void:

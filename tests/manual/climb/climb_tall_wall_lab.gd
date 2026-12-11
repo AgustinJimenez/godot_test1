@@ -6,7 +6,7 @@ extends Node3D
 
 const RECORDER := preload("res://tests/manual/animation/skeleton_joint_recorder.gd")
 const SNAP_TURN_MAX := 100.0 ## deg a joint of the final pose may turn in one frame during the climb
-const SNAP_BODY_MAX := 9 ## body-wide jumps (8 joints at once) the whole climb may have: mostly the fingers of a hand flicking 20-27 degrees as it lets go of an edge
+const SNAP_BODY_MAX := 15 ## body-wide jumps (8 joints at once) the whole climb may have: mostly the fingers of a hand flicking 20-27 degrees as it lets go of an edge, and (since the hang variants, 2026-12-11) a few small ones where the body goes into or out of a generated hang clip during a long idle (it was 9; the climb itself has 8)
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")
 const INSTALL_V2 := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
 const INSTALL_CLIMB := preload("res://actors/player/climb/player_climb_install.gd")
