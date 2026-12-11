@@ -12,6 +12,10 @@ const RUN_FRAMES := 260
 var player: Player
 var climb: PlayerClimb
 var _rope := false
+var _zip := false
+var _zip_frame := 0
+var _zip_start := Vector3.ZERO
+var _zip_line: ClimbZipline
 var _pole := false
 var _pole_frame := 0
 var _pole_y0 := 0.0
@@ -40,11 +44,17 @@ func _ready() -> void:
 	_land = "--land-check" in OS.get_cmdline_user_args()
 	_slide = "--slide-check" in OS.get_cmdline_user_args()
 	_pole = "--pole-check" in OS.get_cmdline_user_args()
+	_zip = "--zip-check" in OS.get_cmdline_user_args()
 	_video = "--video" in OS.get_cmdline_user_args()
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
 	add_child(light)
 	_box(Vector3(0.0, -0.2, 0.0), Vector3(80.0, 0.4, 80.0))
+	if _zip:
+		_zip_line = ClimbZipline.new()
+		_zip_line.end = Vector3(12.0, -0.3, 0.0)
+		add_child(_zip_line)
+		_zip_line.position = Vector3(-30.0, 2.8, 0.0)
 	if "--rope-check" in OS.get_cmdline_user_args():
 		_rope = true
 		_pole = true
@@ -77,7 +87,7 @@ func _ready() -> void:
 	add_child(player)
 	INSTALL_V2.install(player.body, player.skeleton)
 	climb = INSTALL_CLIMB.install(player)
-	if _slide or _land or _pole:
+	if _slide or _land or _pole or _zip:
 		if _land:
 			_begin_land()
 	else:
@@ -226,7 +236,44 @@ func _pole_end() -> void:
 	get_tree().quit(0 if _failures.is_empty() else 1)
 
 
+func _zip_step_lab() -> void:
+	_zip_frame += 1
+	if _zip_frame == 1:
+		player.global_position = Vector3(-29.5, 0.05, 0.0) # (under the line, a metre in from its start)
+		player.velocity = Vector3.ZERO
+		player.rotation.y = -PI * 0.5
+	elif _zip_frame == 20:
+		Input.action_press(&"jump")
+	elif _zip_frame == 22:
+		Input.action_release(&"jump")
+	if _zip_frame == 40 and climb.state != PlayerClimb.State.ZIP:
+		_failures.append("did not take hold of the zipline (state %d)" % climb.state)
+		_zip_end()
+		return
+	if _zip_frame == 41:
+		_zip_start = player.global_position
+	if _zip_frame == 360:
+		var end := _zip_line.end_point()
+		var moved := player.global_position.x - _zip_start.x
+		if moved < 8.0:
+			_failures.append("rode only %.1f m along the line" % moved)
+		if climb.state != PlayerClimb.State.FREE:
+			_failures.append("still on the line (state %d)" % climb.state)
+		if climb.ziplines_ridden != 1:
+			_failures.append("%d rides" % climb.ziplines_ridden)
+		_zip_end()
+
+
+func _zip_end() -> void:
+	set_physics_process(false)
+	print("ZIP_CHECK %s rode=%.1f x=%.1f %s" % ["PASS" if _failures.is_empty() else "FAIL", player.global_position.x - _zip_start.x, player.global_position.x, "; ".join(_failures)])
+	get_tree().quit(0 if _failures.is_empty() else 1)
+
+
 func _physics_process(_delta: float) -> void:
+	if _zip:
+		_zip_step_lab()
+		return
 	if _pole:
 		_pole_step_lab()
 		return
@@ -264,7 +311,7 @@ func _end_case() -> void:
 func _process(_delta: float) -> void:
 	if _camera != null and player != null:
 		var focus := player.global_position + Vector3(0.0, 0.9, 0.0)
-		_camera.look_at_from_position(focus + Vector3(0.0, 0.6, 3.6) if _pole else focus + Vector3(3.6, 0.5, 0.0), focus)
+		_camera.look_at_from_position(focus + Vector3(0.0, 0.6, 3.6) if (_pole or _zip) else focus + Vector3(3.6, 0.5, 0.0), focus)
 
 
 func _finish() -> void:

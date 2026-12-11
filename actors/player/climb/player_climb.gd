@@ -8,7 +8,7 @@ extends RefCounted
 ## With the Mixamo hang clips (ClimbClips) the body plays them and the hand IK only fine-tunes the
 ## hands onto the ledge; without them the legs play the fall clip and the arms are IK alone.
 
-enum State { FREE, HANG, MANTLE, WALL, HOP, VAULT, WALLRUN, SLIDE, POLE }
+enum State { FREE, HANG, MANTLE, WALL, HOP, VAULT, WALLRUN, SLIDE, POLE, ZIP }
 
 const GRAB_SPEED_Y := 3.5 # m/s: faster upward than this the jump is still launching
 const HANG_FOOT_OUT := 0.12 # m the ankle is out from the wall face (the foot's thickness)
@@ -47,6 +47,10 @@ const LOOK_STRENGTH := Vector2(0.75, 1.2) ## how far it goes (drawn each time)
 const LOOK_RISE := 5.0
 const LOOK_BACK := 3.0
 const FALL_CATCH_SPEED := 5.5 ## m/s of fall speed at a catch above which the generated fall-catch clip plays
+const ZIP_HANDS_HEIGHT := 2.0 ## m from the feet to the line
+const ZIP_GRAB_RADIUS := 0.9 ## m the hands may be from the line to catch it
+const ZIP_ACCEL := 5.0 ## m/s^2 (more downhill)
+const ZIP_MAX_SPEED := 8.0
 const POLE_ROPE_RADIUS := 0.05 ## m: a thinner one is a rope (its own clip)
 const POLE_UP_SPEED := 1.5 ## m/s up a pole
 const POLE_DOWN_SPEED := 2.4 ## m/s down
@@ -302,7 +306,7 @@ func update(delta: float) -> bool:
 				anticipating = false
 				return true
 			_anticipate(delta)
-			if _try_pole() or _try_slide() or _try_wall_run(delta) or _try_vault() or _try_drop_to_hang() or _try_stand_grab() or _try_grab():
+			if _try_zipline() or _try_pole() or _try_slide() or _try_wall_run(delta) or _try_vault() or _try_drop_to_hang() or _try_stand_grab() or _try_grab():
 				weight_at_catch = hands.weight if hands != null else 0.0
 				anticipating = false
 				return true
@@ -324,6 +328,8 @@ func update(delta: float) -> bool:
 			_slide_step(delta)
 		State.POLE:
 			_pole_step(delta)
+		State.ZIP:
+			_zip_step(delta)
 	if state != State.FREE: # (a handler may have let go in this very frame: its fade-out is next frame's)
 		_fade_in_step(delta)
 	return true
@@ -991,6 +997,77 @@ func _end_vault(forward: Vector3) -> void:
 		_player.body._airborne = false
 
 
+## Ziplines (Uncharted): the action key with a `ClimbZipline` line within reach over the head (0.9 m from the hands, the line's ends cut off) takes hold of it and rides down it, speeding up to 8 m/s along the line,
+## hanging from the hands (the generated hang clip, arms overhead); the action key lets go early (a hop off forward), the end of the line drops the body with its speed.
+var zipline_enabled := true
+var ziplines_ridden := 0
+var _zip_from := Vector3.ZERO
+var _zip_to := Vector3.ZERO
+var _zip_t := 0.0 # metres along the line
+var _zip_speed := 0.0
+
+
+func _try_zipline() -> bool:
+	if not zipline_enabled or _cooldown > 0.0 or _player.body == null or not Input.is_action_just_pressed(&"jump"):
+		return false
+	var hands_at := _player.global_position + Vector3.UP * ZIP_HANDS_HEIGHT
+	var best_d := ZIP_GRAB_RADIUS
+	var best_t := -1.0
+	var best_line: ClimbZipline = null
+	for node: Node in _player.get_tree().get_nodes_in_group(&"zipline"):
+		var line := node as ClimbZipline
+		if line == null:
+			continue
+		var a := line.start_point()
+		var b := line.end_point()
+		var ab := b - a
+		var along := clampf((hands_at - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+		var d := (a + ab * along).distance_to(hands_at)
+		if d < best_d and along < 0.95:
+			best_d = d
+			best_t = along * ab.length()
+			best_line = line
+	if best_line == null:
+		return false
+	_zip_from = best_line.start_point()
+	_zip_to = best_line.end_point()
+	_zip_t = best_t
+	_zip_speed = maxf(_player.velocity.dot((_zip_to - _zip_from).normalized()), 1.0)
+	var clip := &"gvhmr_HY_HangIdleA_s0"
+	if _generated_ok and _player.body.anim_player.has_animation("moves/" + clip):
+		_player.body.anim_player.play("moves/" + clip, 0.15, 1.0)
+	state = State.ZIP
+	ziplines_ridden += 1
+	_player.velocity = Vector3.ZERO
+	return true
+
+
+func _zip_step(delta: float) -> void:
+	var line := _zip_to - _zip_from
+	var length := line.length()
+	var dir := line / length
+	var downhill := clampf(-dir.y, 0.0, 1.0)
+	_zip_speed = minf(_zip_speed + (ZIP_ACCEL * (0.4 + downhill)) * delta, ZIP_MAX_SPEED)
+	_zip_t = minf(_zip_t + _zip_speed * delta, length)
+	var on_line := _zip_from + dir * _zip_t
+	_player.global_position = on_line - Vector3.UP * ZIP_HANDS_HEIGHT
+	face(Vector3(dir.x, 0.0, dir.z).normalized(), delta)
+	if Input.is_action_just_pressed(&"jump") and _zip_t > 0.5:
+		_end_zip(dir * _zip_speed * 0.8 + Vector3.UP * 3.0)
+	elif _zip_t >= length - 0.05:
+		_end_zip(dir * _zip_speed * 0.7)
+
+
+func _end_zip(velocity: Vector3) -> void:
+	state = State.FREE
+	_cooldown = 0.5
+	_player.velocity = velocity
+	if clips_ok:
+		_clip = &""
+		_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 300
+		_player.body._airborne = false
+
+
 ## Poles and pipes (Uncharted): the action key (jump) with a thin vertical pole within reach ahead (`ClimbProbe.find_pole`, native) takes hold of it: the body hugs the pole, forward climbs up it at 1.5 m/s,
 ## back goes down (2.4 m/s, a slide), left / right goes round it, the action key jumps off backwards, crouch lets go. At the top of the pole it lets go and steps off it forward.
 var pole_enabled := true
@@ -1217,7 +1294,7 @@ func _end_wall_run(kick: bool) -> void:
 
 
 ## The generated clips the climb plays (HY-Motion, task 109): the leaps. They are loaded into the player's animation library at setup, only these (the whole pack is off by default).
-const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_RopeClimb_s0"]
+const GENERATED_CLIPS := ["HY_LeapUp_s0", "HY_LeapForward_s0", "HY_LeapSideRight_s0", "HY_LeapSideLeft_s0", "HY_VaultLow_s0", "HY_VaultWaist_s0", "HY_WallRun_s0", "HY_SlideFeet_s0", "HY_PoleUp_s0", "HY_FallCatch_s0", "HY_HardLand_s0", "HY_RopeClimb_s0", "HY_HangIdleA_s0"]
 var generated_clips_enabled := true
 var _generated_ok := false
 var _leap_clip := &""
