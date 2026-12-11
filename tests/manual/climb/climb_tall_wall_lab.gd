@@ -183,6 +183,16 @@ func _physics_process(_delta: float) -> void:
 		else:
 			Input.action_release(action)
 	_released.clear()
+	var feet_now := [climb.feet.along(&"left"), climb.feet.along(&"right"), climb.feet.height(&"left"), climb.feet.height(&"right"), climb.feet.stance]
+	if climb.state == PlayerClimb.State.HOP: # (every mode: the legs and the head through a hop)
+		_in_hop = true
+		if climb._hop_dir.y > 0.35 and climb._hop_t > 0.3:
+			_hop_head_up = maxf(_hop_head_up, climb.ledge_hands.head_pitch)
+	elif _in_hop:
+		_in_hop = false
+		for i in 5:
+			_feet_jump = maxf(_feet_jump, absf(float(feet_now[i]) - float(_feet_before[i])))
+	_feet_before = feet_now
 	if climb.state == PlayerClimb.State.HANG:
 		_hang_frames += 1
 		_highest = maxf(_highest, player.global_position.y)
@@ -515,20 +525,11 @@ func _human_step(up: bool, limit := -1, next_phase := "") -> void:
 		_fail("the player let go (a key press that was not a hop) at y %.2f" % player.global_position.y)
 		return
 	if climb.state == PlayerClimb.State.HOP:
-		_feet_before = [climb.feet.along(&"left"), climb.feet.along(&"right"), climb.feet.height(&"left"), climb.feet.height(&"right"), climb.feet.stance]
-		_in_hop = true
-		if climb._hop_dir.y > 0.35 and climb._hop_t > 0.3:
-			_hop_head_up = maxf(_hop_head_up, climb.ledge_hands.head_pitch)
 		if _human_waiting:
 			_human_waiting = false
 			_human_hops += 1
 		_set_move(Vector2.ZERO) # (the keys are let go once the hop has begun)
 		return
-	if _in_hop and not _feet_before.is_empty():
-		_in_hop = false
-		var now := [climb.feet.along(&"left"), climb.feet.along(&"right"), climb.feet.height(&"left"), climb.feet.height(&"right"), climb.feet.stance]
-		for i in 5:
-			_feet_jump = maxf(_feet_jump, absf(float(now[i]) - float(_feet_before[i])))
 	if climb.state != PlayerClimb.State.HANG:
 		return
 	if _human_landing and not _human_waiting: # (the hop is over: did it go the way the keys said? (the climb takes the nearest edge that way, not a particular one))
@@ -778,7 +779,8 @@ func _finish() -> void:
 		_failures.append("the head did not face the direction held with its own strength each time: up %.2f rad (wanted 0.15+), right %.2f rad (wanted 0.15+), strengths %.2f / %.2f (must differ)" % [_look_up_peak, _look_right_peak, _look_mult_a, _look_mult_b])
 	if _feet_jump > 0.05:
 		_failures.append("a foot jumped %.3f m (or the stance) when a hop ended (limit 0.05)" % _feet_jump)
-	if _hop_head_up < 0.12:
+	var third_person := is_instance_valid(player.camera) and not player.camera.current # (in first person the view is the head: it is not turned)
+	if third_person and _hop_head_up < 0.12:
 		_failures.append("the head did not look up while the character hopped up (%.2f rad, wanted 0.12+)" % _hop_head_up)
 	if _hops_diag < 2:
 		_failures.append("only %d diagonal hops" % _hops_diag)
