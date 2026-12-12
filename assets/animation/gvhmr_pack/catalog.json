@@ -1479,7 +1479,8 @@
   "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
-  "prompt": "A person runs and slides on the ground feet first."
+  "prompt": "A person runs and slides on the ground feet first.",
+  "lock_xz": true
  },
  {
   "name": "HY_SlideFeet_s1",
@@ -1492,7 +1493,8 @@
   "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
-  "prompt": "A person runs and slides on the ground feet first."
+  "prompt": "A person runs and slides on the ground feet first.",
+  "lock_xz": true
  },
  {
   "name": "HY_WallRun_s0",
@@ -2331,52 +2333,56 @@
   "category": "Roll",
   "rating": "unrated",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "flatten_y": false,
   "lock_hips": false,
   "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
-  "prompt": "A person slides along the ground on their back, feet first, with the legs out in front."
+  "prompt": "A person slides along the ground on their back, feet first, with the legs out in front.",
+  "lock_xz": true
  },
  {
   "name": "HY_SlideLow_s1",
   "category": "Roll",
   "rating": "unrated",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "flatten_y": false,
   "lock_hips": false,
   "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
-  "prompt": "A person slides along the ground on their back, feet first, with the legs out in front."
+  "prompt": "A person slides along the ground on their back, feet first, with the legs out in front.",
+  "lock_xz": true
  },
  {
   "name": "HY_SlideLow_s2",
   "category": "Roll",
   "rating": "usable",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "flatten_y": false,
   "lock_hips": false,
   "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
-  "prompt": "A person slides along the ground on their back, feet first, with the legs out in front."
+  "prompt": "A person slides along the ground on their back, feet first, with the legs out in front.",
+  "lock_xz": true
  },
  {
   "name": "HY_SlideLow_s3",
   "category": "Roll",
   "rating": "unrated",
   "loop": false,
-  "in_place": false,
+  "in_place": true,
   "flatten_y": false,
   "lock_hips": false,
   "damp": 1.0,
   "speed": 0.0,
   "hands": "relaxed",
-  "prompt": "A person slides along the ground on their back, feet first, with the legs out in front."
+  "prompt": "A person slides along the ground on their back, feet first, with the legs out in front.",
+  "lock_xz": true
  },
  {
   "name": "HY_PullupLedge_s0",

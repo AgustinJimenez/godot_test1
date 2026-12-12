@@ -51,6 +51,7 @@ var _pole_top_y := 0.0
 var _pole_low_y := 0.0
 var _pole_hand_gap := 0.0
 var _slide := false
+var _slide_mesh_gap := 0.0
 var _slide_start := Vector3.ZERO
 var _slide_frame := 0
 var _slide_min_capsule := 9.0
@@ -229,18 +230,24 @@ func _slide_step_lab() -> void:
 		Input.action_release(&"crouch")
 	if climb.state == PlayerClimb.State.SLIDE:
 		_slide_min_capsule = minf(_slide_min_capsule, player.capsule.height)
+		var hips_bone := player.skeleton.find_bone(player.body.resolve_bone_name(&"Hips")) # (the mesh must stay with the capsule: a clip that travels on its own runs the body ahead of it, then snaps back)
+		if hips_bone >= 0:
+			var hips_world := player.skeleton.global_transform * player.skeleton.get_bone_global_pose(hips_bone).origin
+			_slide_mesh_gap = maxf(_slide_mesh_gap, Vector2(hips_world.x - player.global_position.x, hips_world.z - player.global_position.z).length())
 	if _slide_frame == 200:
 		var along := _slide_start.z - player.global_position.z
 		if climb.slides_made != 1:
 			_failures.append("%d slides (wanted 1)" % climb.slides_made)
 		if along < 3.0:
 			_failures.append("the run and slide covered only %.1f m after the key (wanted 3+)" % along)
+		if _slide_mesh_gap > 0.7:
+			_failures.append("the mesh's hips were %.2f m from the capsule in the slide (the clip travels on its own: they must stay together)" % _slide_mesh_gap)
 		if _slide_min_capsule > 1.4:
 			_failures.append("the capsule stayed %.2f m high in the slide" % _slide_min_capsule)
 		if climb.state != PlayerClimb.State.FREE or player.capsule.height < 1.5:
 			_failures.append("did not stand up after the slide (state %d, capsule %.2f)" % [climb.state, player.capsule.height])
 		set_physics_process(false)
-		print("SLIDE_CHECK %s slides=%d along=%.1f capsule_min=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", climb.slides_made, along, _slide_min_capsule, "; ".join(_failures)])
+		print("SLIDE_CHECK %s slides=%d along=%.1f capsule_min=%.2f mesh_gap=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", climb.slides_made, along, _slide_min_capsule, _slide_mesh_gap, "; ".join(_failures)])
 		get_tree().quit(0 if _failures.is_empty() else 1)
 
 
