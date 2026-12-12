@@ -39,6 +39,9 @@ func _ready() -> void:
 	_seconds = float(options.get("seconds", "2.6"))
 	_viewer = not options.has("reel") and not options.has("report")
 	_shot_dir = String(options.get("shotdir", ""))
+	_yaw = float(options.get("yaw", "0.6")) * PI / 180.0 if options.has("yaw") else _yaw
+	_distance = float(options.get("dist", str(_distance)))
+	_pitch = float(options.get("pitch", "8.6")) * PI / 180.0 if options.has("pitch") else _pitch
 	_shot_clips.assign(String(options.get("only", "")).split(",", false))
 	var manifest: Dictionary
 	var root: Node
@@ -51,6 +54,9 @@ func _ready() -> void:
 		root = HumanAvatar.build({"gender": "male", "clothes": "villager"}, 1, false)
 		add_child(root)
 		_skeleton = root.find_child("Skeleton3D", true, false) as Skeleton3D
+		if options.has("bare"): # only the body mesh: is the pose deformed, or the garment over it?
+			for mesh: Node in root.find_children("*", "MeshInstance3D", true, false):
+				(mesh as MeshInstance3D).visible = String(mesh.name).ends_with("body")
 		var prefix_found = HumanoidRetargeter.detect_bone_prefix(_skeleton)
 		manifest = {"humanoid_map": CharacterEditorRigHandler.auto_map(_skeleton) if prefix_found == null or prefix_found == "B-" else CharacterEditorRigHandler.full_map_from_prefix(_skeleton, prefix_found)}
 	var light := DirectionalLight3D.new()
@@ -240,7 +246,7 @@ func _shoot(delta: float) -> void:
 	var marks := [0.4, 1.0, 1.6]
 	if _shot_taken < marks.size() and _shot_time >= marks[_shot_taken]:
 		DirAccess.make_dir_recursive_absolute(_shot_dir)
-		get_viewport().get_texture().get_image().save_png("%s/%s_%d.png" % [_shot_dir, _clips[_index], _shot_taken])
+		get_viewport().get_texture().get_image().save_png("%s/%s_%d_yaw%d.png" % [_shot_dir, _clips[_index], _shot_taken, roundi(rad_to_deg(_yaw))])
 		_shot_taken += 1
 	if _shot_time >= 2.0:
 		var next := _shot_clips.find(_clips[_index]) + 1
