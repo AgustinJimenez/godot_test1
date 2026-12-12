@@ -10,3 +10,7 @@ __pycache__/
 
 # Downloaded Poly Haven photographs for the bark/surface fitting tools
 tools/bark/bark_downloads/
+
+# Windows leftovers of a locked native DLL being rebuilt, and a throwaway local override
+addons/tressfx/bin/~*
+override.cfg
