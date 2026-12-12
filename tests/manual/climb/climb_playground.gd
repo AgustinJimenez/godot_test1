@@ -40,7 +40,7 @@ func _ready() -> void:
 	else:
 		_floor_and_pool()
 		_stations()
-	HumanAvatar.build_without_head_hair = not "--hair" in OS.get_cmdline_user_args() # (the head hair is 2.6 million triangles of strand cards: 10 fps for a test level that never looks at it; `-- --hair` grows it)
+	HumanAvatar.build_without_head_hair = "--bald" in OS.get_cmdline_user_args() # (the head hair is level 2 (1.0 M primitives, about 40 fps); `-- --bald` leaves it off: 330 k primitives, 60 fps)
 	player = PLAYER_SCENE.instantiate() as Player
 	add_child(player)
 	player.global_position = Vector3(0.0, 0.05, 6.0)
