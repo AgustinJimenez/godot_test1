@@ -13,6 +13,10 @@ var _label: Label
 var _camera: Camera3D
 var _focus := Vector3(0.0, 1.0, 0.0)
 var _viewer := false
+var _shot_dir := "" ## `shotdir=<folder> only=A,B`: the viewer plays each named clip and saves the window at 0.4 s, 1.0 s and 1.6 s (png), then quits
+var _shot_clips: Array[String] = []
+var _shot_time := 0.0
+var _shot_taken := 0
 var _yaw := 0.6 ## the viewer's orbit camera: drag with the left or middle mouse button, wheel to zoom
 var _pitch := 0.15
 var _distance := 4.3
@@ -34,6 +38,8 @@ func _ready() -> void:
 			options[arg.get_slice("=", 0)] = arg.get_slice("=", 1)
 	_seconds = float(options.get("seconds", "2.6"))
 	_viewer = not options.has("reel") and not options.has("report")
+	_shot_dir = String(options.get("shotdir", ""))
+	_shot_clips.assign(String(options.get("only", "")).split(",", false))
 	var manifest: Dictionary
 	var root: Node
 	if options.has("target"): # a character json (the reel's old Y Bot)
@@ -81,9 +87,7 @@ func _ready() -> void:
 			continue
 		if not name.begins_with(prefix) or (only.size() > 0 and not only.has(name)) or (only.size() == 0 and String(entry["rating"]) != "usable"):
 			continue
-		var clip := GvhmrPack.retarget(GvhmrPack.DIR + "json/%s.json" % String(entry.get("source", name)), _skeleton, manifest["humanoid_map"], {
-			"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
-			"hands": String(entry.get("hands", "relaxed")), "force_loop": false, "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false))})
+		var clip := GvhmrPack.retarget(GvhmrPack.source_path(entry), _skeleton, manifest["humanoid_map"], GvhmrPack.options_of(entry))
 		library.add_animation(StringName(name), clip)
 		if options.has("report"): # the hips' height along the clip, and how far the end is from the start (a loop pops by that much)
 			for track in clip.get_track_count():
@@ -103,6 +107,8 @@ func _ready() -> void:
 	if _viewer:
 		_build_viewer(layer)
 		_fill(String(_category_picker.get_item_metadata(0)), 0)
+		if _shot_dir != "" and not _shot_clips.is_empty():
+			_pick(_clips.find(_shot_clips[0]))
 		return
 	_next()
 
@@ -183,9 +189,7 @@ func _pick(i: int) -> void:
 	var name := _clips[i]
 	var entry: Dictionary = _entries[name]
 	if not _library.has_animation(StringName(name)):
-		var clip := GvhmrPack.retarget(GvhmrPack.DIR + "json/%s.json" % String(entry.get("source", name)), _skeleton, _manifest["humanoid_map"], {
-				"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
-				"hands": String(entry.get("hands", "relaxed")), "force_loop": false, "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false))})
+		var clip := GvhmrPack.retarget(GvhmrPack.source_path(entry), _skeleton, _manifest["humanoid_map"], GvhmrPack.options_of(entry))
 		clip.loop_mode = Animation.LOOP_LINEAR
 		_library.add_animation(StringName(name), clip)
 	_picker.select(_shown.find(name))
@@ -231,7 +235,26 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_step(-1)
 
 
+func _shoot(delta: float) -> void:
+	_shot_time += delta
+	var marks := [0.4, 1.0, 1.6]
+	if _shot_taken < marks.size() and _shot_time >= marks[_shot_taken]:
+		DirAccess.make_dir_recursive_absolute(_shot_dir)
+		get_viewport().get_texture().get_image().save_png("%s/%s_%d.png" % [_shot_dir, _clips[_index], _shot_taken])
+		_shot_taken += 1
+	if _shot_time >= 2.0:
+		var next := _shot_clips.find(_clips[_index]) + 1
+		_shot_time = 0.0
+		_shot_taken = 0
+		if next >= _shot_clips.size():
+			get_tree().quit()
+		else:
+			_pick(_clips.find(_shot_clips[next]))
+
+
 func _process(delta: float) -> void:
+	if _viewer and _shot_dir != "" and not _shot_clips.is_empty():
+		_shoot(delta)
 	if not _viewer:
 		_time += delta
 		if _time >= _seconds:
