@@ -16,7 +16,7 @@ sanity fault). `--trace` writes every frame's joints to `user://animation_joints
 
 ## 2. The final pose live: `skeleton_joint_recorder`
 
-A node a lab attaches to the skeleton (`--joint-log` in `item_lab.tscn` and `foot_ik_v2_lab.tscn`; `--joint-log=trace` also writes `user://skeleton_joints.jsonl`). Each time the skeleton publishes its FINAL pose
+A node a lab attaches to the skeleton (`--joint-log` in `item_lab.tscn` and `general_playground.tscn`; `--joint-log=trace` also writes `user://skeleton_joints.jsonl`). Each time the skeleton publishes its FINAL pose
 (animation + foot IK + hand/arm modifiers: what is drawn) it measures every joint, and a turn / move over `MARGIN` times the largest of that joint's last 120 frames is a candidate. A candidate is a SNAP when the
 next frame's motion is under half of it (a spike), a fast motion when it goes on (a swing, a roll), and many joints at once in one frame is one body-wide jump (a teleport, a clip switch). The lab's steps
 are printed with their frame (`mark:`), and so is every change of the playing clip, so a snap reads against what the lab and the animation were doing. Prints a summary at exit.

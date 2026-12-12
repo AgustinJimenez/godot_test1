@@ -125,7 +125,7 @@ clip 3 / float 5 (was 6) / popped_poses 7 (was 9-10). The default spawn is the l
 ## Notes for whoever continues
 
 - Files: `tests/manual/foot_ik_v2/foot_ik_v2_modifier.gd` (at the 1000-line lint cap; put new code in
-  a helper file like `foot_ik_v2_stepper.gd` / `foot_ik_v2_lock.gd`), `foot_ik_v2_lab.gd` (cap too),
+  a helper file like `foot_ik_v2_stepper.gd` / `foot_ik_v2_lock.gd`), `general_playground.gd` (cap too),
   `foot_ik_v2_turn_check.gd` (sweep + guards), `scripts/fuzz_foot_ik_v2.sh`.
 - Helpers must be loaded with `preload` constants, not `class_name` (the editor does not register a new
   `class_name` until it rescans: the user hit "Identifier not declared").

@@ -134,7 +134,7 @@ scenarios (`fall`, `die`) stopped at "still moving 0.60 m/s" under the stock eng
 
 ### 2026-12-03 evaluation pass (`/goal evaluate and try to fix all tests`)
 - Full headless suite: 1 failure, "floor walk vibration" (reversals 11 of 268 frames, limit 3%): the lab built the dummy drops (four Players that fall in a loop) during EVERY check, and the trace
-  the snap check reads counted them. Fixed: the lab only builds the dummy drops when no other check runs (`other_check` in foot_ik_v2_lab.gd). Floor walk now 8 reversals of 306.
+  the snap check reads counted them. Fixed: the lab only builds the dummy drops when no other check runs (`other_check` in general_playground.gd). Floor walk now 8 reversals of 306.
 - Not in the suite, real: `--foot-ik-v2-ramp-check --temp-walk` (the walk the player sees) FAILS on stock and double engines alike: tip float 9.5 cm, 10 frames, all `state=stretched` on Ramp15
   (limit 8 cm); the suite's headless UAL walk passes (7.1 cm). Tried and no effect: `SLOPE_HOLD_TIME` 0.6 -> 0.3 -> 0.15 (identical numbers), so it is not the sink's start delay. Not added to the suite (it would be red): this is item A.3.
 - `ragdoll_lab` passes headless on both engines but FAILS in a window (rest speed 0.6 m/s, the head and torso still swaying at 9 s, the body ended kneeling with the head at 0.8 m): a rendering/skeleton

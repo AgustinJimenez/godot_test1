@@ -6,7 +6,7 @@
 # Deterministic per seed. A failing pose is printed as a flag you can paste to reproduce:
 #   scripts/fuzz_foot_ik_v2.sh [trials=10] [seed=1]
 # Repro one: godot --headless --fixed-fps 60 --quit-after 1600 --path . \
-#   res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check --stairs-turn=DZ:X:YAW:quick
+#   res://tests/manual/playground/general_playground.tscn -- --foot-ik-v2-idle-check --stairs-turn=DZ:X:YAW:quick
 set -u
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -23,7 +23,7 @@ poses=$(awk -v n="$trials" -v seed="$seed" 'BEGIN { srand(seed);
 
 for pose in $poses; do
 	godot --headless --fixed-fps 60 --quit-after 1600 --path "$project_dir" \
-		res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --foot-ik-v2-idle-check \
+		res://tests/manual/playground/general_playground.tscn -- --foot-ik-v2-idle-check \
 		--stairs-turn="$pose:quick" >"$log" 2>&1
 	line=$(grep "FOOT_IK_V2_IDLE_CHECK" "$log" | head -1)
 	case "$line" in

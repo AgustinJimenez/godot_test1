@@ -3,8 +3,8 @@ extends Node3D
 ## character falls again and again to show the ragdoll: down a staircase, down a ramp, off a 3 m ledge, off a 5.5 m tower. Each dummy is a real Player (the stock
 ## character, no input, its camera and HUD off); it stands for a moment, is shoved (Player.stun: the ragdoll starts with an impulse), lies for a few seconds, gets up
 ## (PlayerGetUpModifier) and is put back at its start to do it again.
-## Live: `godot --path . res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --spawn=dummies` puts the character in front of the stations (or walk to x = 100, z = 60).
-## Check: `godot --headless --fixed-fps 60 --quit-after 3000 --path . res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --dummy-check` (DUMMY_RESULT PASS / FAIL):
+## Live: `godot --path . res://tests/manual/playground/general_playground.tscn -- --spawn=dummies` puts the character in front of the stations (or walk to x = 100, z = 60).
+## Check: `godot --headless --fixed-fps 60 --quit-after 3000 --path . res://tests/manual/playground/general_playground.tscn -- --dummy-check` (DUMMY_RESULT PASS / FAIL):
 ## every dummy got knocked down and got up at least once, no NaN, no body faster than MAX_BODY_SPEED, no dummy below the floor.
 
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")

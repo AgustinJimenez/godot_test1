@@ -9,6 +9,8 @@ const ARRIVAL_DISTANCE := 4.0 ## m from the partner pad's centre, along its +z
 var label_text := "TELEPORT"
 var color := Color(0.2, 0.85, 1.0)
 var target: Node3D ## the partner pad
+var arrival_position := Vector3.INF ## when set (world), the character is put there instead of beside the partner pad (a pad to a place, not to a pad: `target` may then be the pad itself)
+var arrival_yaw := PI
 var _lock := 0.0
 
 
@@ -96,6 +98,11 @@ func _on_body_entered(p_body: Node) -> void:
 		return
 	(target as Node).call(&"lock")
 	_lock = LOCK_SECONDS
+	if arrival_position != Vector3.INF:
+		player.global_position = arrival_position
+		player.velocity = Vector3.ZERO
+		player.rotation = Vector3(0.0, arrival_yaw, 0.0)
+		return
 	player.global_position = target.global_position + Vector3(0.0, 0.3, ARRIVAL_DISTANCE)
 	player.velocity = Vector3.ZERO
 	player.rotation = Vector3(0.0, PI, 0.0) # (faces the pad it arrived beside)

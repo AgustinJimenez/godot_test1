@@ -11,7 +11,7 @@ Branch `experiment/native-foot-ik`, everything committed (last `7ff496e` + this 
 ## What v2 is
 
 `FootIKV2Modifier` (a `SkeletonModifier3D`, added last) + a pure two-bone `FootIKV2Solver`, driven by the
-lab scene `foot_ik_v2_lab.tscn`. Per foot per frame: sample the floor under the animated ankle
+lab scene `general_playground.tscn`. Per foot per frame: sample the floor under the animated ankle
 (filtered), aim the ankle at floor + sole height, solve the leg, lay the sole on the surface, re-sample,
 flatten the sole onto one tread, clear toe/tip/heel, sink to the true sole. Around it: pelvis drop
 (deep only at rest), stance narrowing, reach clamp / release, plant-weight fade, body-height lag, a

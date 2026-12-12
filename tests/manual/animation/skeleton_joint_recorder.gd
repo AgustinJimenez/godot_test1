@@ -8,7 +8,7 @@ extends Node
 ## `setup` it with the skeleton; headless it prints each snap as it happens and a summary when it leaves the tree; with `trace_path` it also writes every frame's joints (JSONL, `scripts/analyze_joint_trace.gd`
 ## reads it back).
 ##
-## Attached to a lab by its `--joint-log` flag (item_lab.gd, foot_ik_v2_lab.gd): `--joint-log` prints snaps, `--joint-log=trace` also writes user://skeleton_joints.jsonl.
+## Attached to a lab by its `--joint-log` flag (item_lab.gd, general_playground.gd): `--joint-log` prints snaps, `--joint-log=trace` also writes user://skeleton_joints.jsonl.
 
 const WINDOW := 120
 const MARGIN := 1.5

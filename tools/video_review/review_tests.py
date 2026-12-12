@@ -16,7 +16,7 @@ import time
 PROJECT = "E:/repo/godot_projects/godot_test1"
 GODOT = "E:/Godot/4.7.2/Godot_v4.7.2-stable_win64_console.exe"
 OUT = "E:/Temp/claude/ikvideo/suite_review"
-LAB = "res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn"
+LAB = "res://tests/manual/playground/general_playground.tscn"
 SNAP = "res://tests/manual/locomotion/transition_snap_lab.tscn"
 RAGDOLL = "res://tests/manual/ragdoll/ragdoll_lab.tscn"
 WEAPONS = "res://tests/manual/weapons/weapons_check.tscn"

@@ -4,7 +4,7 @@ extends Node
 ## Run: godot --path . [--write-movie X.avi] res://tests/manual/foot_ik_v2/foot_ik_v2_session.tscn [-- --only=text --from=N]
 
 const SESSION := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_session.gd")
-const LAB := "res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn"
+const LAB := "res://tests/manual/playground/general_playground.tscn"
 
 ## [label, frame limit (0 = until the lab reports), args]
 const SCENARIOS := [

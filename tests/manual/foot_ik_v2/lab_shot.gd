@@ -33,7 +33,7 @@ func _ready() -> void:
 			OS.set_environment("PLAYER_PITCH", arg.trim_prefix("--pitch="))
 	_start = Time.get_ticks_msec()
 	_next_shot = _after
-	add_child((load("res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn") as PackedScene).instantiate())
+	add_child((load("res://tests/manual/playground/general_playground.tscn") as PackedScene).instantiate())
 
 
 func _process(_delta: float) -> void:

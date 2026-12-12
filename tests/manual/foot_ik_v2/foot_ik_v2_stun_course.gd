@@ -2,8 +2,8 @@ extends Node3D
 ## The stun course of the IK v2 lab (a node the lab adds at x = 62, z = 55, far from the foot IK lanes): two platforms with pillars that slide across them and a bar that sweeps round.
 ## A cylinder that hits the character stuns it (Player.stun): the body goes ragdoll for a few seconds, then gets up (PlayerGetUpModifier). The lab's own third-person camera follows the
 ## character the whole time (the capsule follows the ragdoll's pelvis while it is stunned).
-## Live: `godot --path . res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --spawn=stun` puts the character at the start of the course (or just walk to x = 62, z = 55).
-## Check: `godot --headless --fixed-fps 60 --quit-after 3000 --path . res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --stun-check` puts the character on the sweeper's platform; the bar comes round and hits it, and the check judges the stun,
+## Live: `godot --path . res://tests/manual/playground/general_playground.tscn -- --spawn=stun` puts the character at the start of the course (or just walk to x = 62, z = 55).
+## Check: `godot --headless --fixed-fps 60 --quit-after 3000 --path . res://tests/manual/playground/general_playground.tscn -- --stun-check` puts the character on the sweeper's platform; the bar comes round and hits it, and the check judges the stun,
 ## the ragdoll and the recovery (STUN_RESULT PASS / FAIL).
 
 const HIT_IMPULSE_PER_MS := 60.0 ## N s on the chest per m/s of the cylinder's speed at the contact

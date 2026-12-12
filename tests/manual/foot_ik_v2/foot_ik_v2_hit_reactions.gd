@@ -5,7 +5,7 @@ extends Node3D
 ## CARS (x = +30): three cars hit three dummies at 5, 10 and 18 m/s (18, 36, 65 km/h): heavy, low, they lift the body onto the bonnet's line and throw it.
 ## BRUTES (x = +48): a big enemy (2.6 m tall): two charge a dummy at 4 and 8 m/s (a shoulder charge), a third stands in front of its dummy and swings an arm sideways at the head height.
 ## LAUNCH PAD (x = +16): a round pad; whoever stands on it for CHARGE seconds (it glows) is thrown away towards +z, into a heap of crates and a wall. Works for the lab's character too.
-## Live: `godot --path . res://tests/manual/foot_ik_v2/foot_ik_v2_lab.tscn -- --spawn=hits` (or walk to x = 100, z = 10; it only acts when the character is within 70 m).
+## Live: `godot --path . res://tests/manual/playground/general_playground.tscn -- --spawn=hits` (or walk to x = 100, z = 10; it only acts when the character is within 70 m).
 ## Check: `... -- --hit-check` (HIT_RESULT PASS / FAIL): every lane's dummy knocked down and up again, the faster the box the farther the dummy goes (never much less than a slower one),
 ## the pad throws its dummy at least 3 m, no NaN, no body above MAX_BODY_SPEED, nothing under the floor. `--hit-cam=lanes|cars|brutes|pad` = a camera of its own (for the recordings).
 
