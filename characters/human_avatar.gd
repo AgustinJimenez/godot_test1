@@ -24,6 +24,7 @@ const META_RIG: StringName = &"human_rig"
 
 ## True while a crowd of stand-ins is built (the foot IK lab's dummies): they get no head hair, which is drawn and simulated every frame for each character and made 16 dummies cost seconds per frame.
 static var build_without_head_hair := false
+static var saved_hair_lod := 1 ## the hair level `build_saved` (the player) grows: 1 is 2.9 M primitives (60 fps on the 4090 in the playground; 17 fps in a loaded run), 2 is 1.0 M
 
 
 ## The saved character `character_name` (CharacterStore, `dir`) as a game character, or null when there is no such character.
@@ -31,7 +32,7 @@ static func build_saved(character_name: String, dir: String = "user://characters
 	var state: Dictionary = CharacterStore.load_character(dir, character_name)
 	if state.is_empty():
 		return null
-	return build(state, 2, simulate_cloth, hair_async) # (hair level 2: level 1 was 2.9 M primitives in a frame, 17 fps; level 2 is 1.0 M, 40 fps)
+	return build(state, saved_hair_lod, simulate_cloth, hair_async)
 
 
 # The glutes dented when a thigh swung back (the weights changed from the pelvis to the thigh over a few millimetres): HumanRig.smooth_skin averages the weights of the
