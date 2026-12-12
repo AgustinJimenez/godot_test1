@@ -44,6 +44,7 @@ func update(player: Player) -> void:
 	var camera := player.get_viewport().get_camera_3d()
 	underwater = camera != null and camera.global_position.y < level - 0.05
 	if swimming:
+		player._air_fall_speed = 0.0 # (the water takes a fall: touching the bottom after a dive is no hard landing)
 		var wanted := level - FLOAT_DEPTH
 		var rise := clampf((wanted - player.global_position.y) * 4.0, -2.5, 2.5)
 		if Input.is_action_pressed(&"jump"):

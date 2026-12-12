@@ -8,13 +8,20 @@ const INSTALL_V2 := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.g
 const INSTALL_CLIMB := preload("res://actors/player/climb/player_climb_install.gd")
 
 var player: Player
+var _pool: ClimbPlaygroundPool
 var climb: PlayerClimb
 var _frames := 0
 var _smoke := false
+var _pool_check := false
+var _pool_failures: Array[String] = []
+var _pool_min_y := 0.0
+var _pool_float_y := 0.0
+var _pool_hard := 0
 
 
 func _ready() -> void:
 	_smoke = "--smoke" in OS.get_cmdline_user_args()
+	_pool_check = "--pool-check" in OS.get_cmdline_user_args()
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
 	add_child(light)
@@ -25,21 +32,72 @@ func _ready() -> void:
 	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.environment.ambient_light_color = Color(0.7, 0.7, 0.75)
 	add_child(environment)
-	_box(Vector3(4.0, -0.2, 0.0), Vector3(140.0, 0.4, 60.0)) # the floor, its top at y = 0
+	_floor_and_pool()
 	_stations()
 	player = PLAYER_SCENE.instantiate() as Player
 	add_child(player)
 	player.global_position = Vector3(0.0, 0.05, 6.0)
 	INSTALL_V2.install(player.body, player.skeleton)
 	climb = INSTALL_CLIMB.install(player)
+	_pool.target = player
 	_hud()
 
 
 func _physics_process(_delta: float) -> void:
 	_frames += 1
+	if _pool_check:
+		_pool_step()
+		return
 	if _smoke and _frames == 90:
 		print("PLAYGROUND_OK state=%d y=%.2f" % [climb.state, player.global_position.y])
 		get_tree().quit()
+
+
+## `-- --pool-check`: walks into the pool (it floats), dives (crouch), surfaces (jump), then drops in from the tower (it must end up swimming, with no hard landing). Prints POOL_CHECK.
+func _pool_step() -> void:
+	var f := _frames
+	if f == 1:
+		player.global_position = Vector3(60.5, 0.05, 6.0)
+		player.velocity = Vector3.ZERO
+	if f < 150:
+		player.movement_input_override = Vector2(1.0, 0.0) # (east, into the pool)
+	elif f >= 150 and f < 230:
+		player.movement_input_override = Vector2.ZERO
+		if f == 160 and not _pool.swimming:
+			_pool_failures.append("not swimming 1.6 s after walking into the pool (y %.2f)" % player.global_position.y)
+		if f == 225:
+			_pool_float_y = player.global_position.y
+			if _pool_float_y < -2.0 or _pool_float_y > -0.9:
+				_pool_failures.append("floats at y %.2f (the surface is -0.3: the feet should hang about 1.2 m under it)" % _pool_float_y)
+	elif f >= 230 and f < 330:
+		Input.action_press(&"crouch") # (dive)
+		_pool_min_y = minf(_pool_min_y, player.global_position.y)
+	elif f == 330:
+		Input.action_release(&"crouch")
+		if _pool_min_y > -2.2:
+			_pool_failures.append("dived only to y %.2f (the pool is 3 m deep)" % _pool_min_y)
+	elif f >= 330 and f < 420:
+		Input.action_press(&"jump") # (rise)
+	elif f == 420:
+		Input.action_release(&"jump")
+		if player.global_position.y < _pool_min_y + 0.8:
+			_pool_failures.append("did not rise (y %.2f from %.2f)" % [player.global_position.y, _pool_min_y])
+	elif f == 421:
+		player.global_position = Vector3(60.0, 2.6, 0.0) # (on top of the tower, the pool 2 m to the east)
+		player.velocity = Vector3.ZERO
+		_pool_hard = player.hard_landings + player.landing_rolls
+	elif f > 421 and f < 580:
+		player.movement_input_override = Vector2(1.0, 0.0)
+	elif f == 580:
+		player.movement_input_override = Vector2.ZERO
+	elif f == 640:
+		if not _pool.swimming:
+			_pool_failures.append("not swimming after dropping in from the tower (y %.2f)" % player.global_position.y)
+	elif f == 680:
+		if player.hard_landings + player.landing_rolls != _pool_hard:
+			_pool_failures.append("a hard landing / roll in the water")
+		print("POOL_CHECK %s float_y=%.2f dived_to=%.2f swimming=%s %s" % ["PASS" if _pool_failures.is_empty() else "FAIL", _pool_float_y, _pool_min_y, _pool.swimming, "; ".join(_pool_failures)])
+		get_tree().quit(0 if _pool_failures.is_empty() else 1)
 
 
 func _stations() -> void:
@@ -89,9 +147,36 @@ func _stations() -> void:
 	_pole(Vector3(44.0, 0.0, 0.0), 0.1, 5.0)
 	_pole(Vector3(48.0, 0.0, 0.0), 0.03, 5.0)
 	_sign(Vector3(46.0, 3.0, 2.0), "8  POLE and ROPE\nJump at them, W / S climb, A / D go round\nJump kicks off")
+	# 10: a pool (x = 62 .. 78): a diving tower to jump from (grab its edge: 2.5 m), a 16 x 16 m basin 3 m deep. In the water: jump rises, crouch dives, the swim clips play.
+	_box(Vector3(59.5, 1.25, 0.0), Vector3(3.0, 2.5, 3.0))
+	_sign(Vector3(70.0, 3.2, 10.0), "10  POOL\nSwim: walk in (over 1 m deep you float), jump rises, crouch dives\nDive: catch the tower's edge (jump at it), walk off it into the water")
 	# 9: a tall wall with a ledge (x = 56): jump to grab the top edge, shimmy, hop up (jump + direction), pull up (W)
 	_box(Vector3(56.0, 2.5, -3.0), Vector3(8.0, 5.0, 2.0))
 	_sign(Vector3(56.0, 3.0, 1.0), "9  LEDGE\nJump at the edge to catch it, A / D shimmy,\nW pulls up, jump + direction hops")
+
+
+## The floor, 4 m thick, with a hole 16 x 16 m and 3 m deep at x 62..78 for the pool, and the pool's swimming (the water stands at y = -0.3).
+func _floor_and_pool() -> void:
+	_box(Vector3(-2.0, -2.0, 0.0), Vector3(128.0, 4.0, 60.0)) # x -66 .. 62
+	_box(Vector3(70.0, -2.0, -19.0), Vector3(16.0, 4.0, 22.0)) # north of the pool
+	_box(Vector3(70.0, -2.0, 19.0), Vector3(16.0, 4.0, 22.0)) # south of it
+	_box(Vector3(82.0, -2.0, 0.0), Vector3(8.0, 4.0, 60.0)) # east of it
+	_box(Vector3(70.0, -3.2, 0.0), Vector3(16.0, 0.4, 16.0), Color(0.55, 0.62, 0.7)) # the pool's floor, its top at y = -3
+	var water := MeshInstance3D.new()
+	var water_mesh := BoxMesh.new()
+	water_mesh.size = Vector3(16.0, 2.7, 16.0)
+	water.mesh = water_mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.15, 0.45, 0.75, 0.4)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	water.material_override = material
+	add_child(water)
+	water.position = Vector3(70.0, -1.65, 0.0)
+	_pool = ClimbPlaygroundPool.new()
+	_pool.surface = -0.3
+	_pool.area = Rect2(62.0, -8.0, 16.0, 16.0)
+	add_child(_pool)
 
 
 func _pole(at: Vector3, radius: float, height: float) -> void:
@@ -152,6 +237,6 @@ func _hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	var label := Label.new()
-	label.text = "CLIMB PLAYGROUND  -  stations west to east: 1 hold wall, 2 rope swing, 3 monkey bars, 4 beam, 5 ledge walk, 6 cover, 7 zipline, 8 pole / rope, 9 ledge.  Esc frees the mouse."
+	label.text = "CLIMB PLAYGROUND  -  stations west to east: 1 hold wall, 2 rope swing, 3 monkey bars, 4 beam, 5 ledge walk, 6 cover, 7 zipline, 8 pole / rope, 9 ledge, 10 pool (swim / dive).  Esc frees the mouse."
 	label.position = Vector2(12.0, 8.0)
 	layer.add_child(label)
