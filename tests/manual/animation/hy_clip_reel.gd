@@ -66,7 +66,7 @@ func _ready() -> void:
 	add_child(layer)
 	_player = AnimationPlayer.new()
 	root.add_child(_player)
-	_player.root_node = _player.get_path_to(root)
+	_player.root_node = _player.get_path_to(_skeleton.get_parent()) # (the clips' tracks are "Skeleton3D:bone": relative to the skeleton's parent)
 	var library := AnimationLibrary.new()
 	_library = library
 	_manifest = manifest
