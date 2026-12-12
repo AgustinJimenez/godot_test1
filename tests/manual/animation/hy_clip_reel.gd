@@ -1,7 +1,7 @@
 extends Node3D
 ## A reel of catalog clips on a character, for recording (`--write-movie`) and reviewing: every clip of the catalog with the rating `usable` and a name starting with `prefix` (default HY_), one after the other, each
 ## with its name on screen. `godot --path . --write-movie reel.avi res://tests/manual/animation/hy_clip_reel.tscn -- reel=1 [prefix=HY_] [only=A,B] [target=res://...character.json] [seconds=2.6]`
-## Without `reel=1` it is a viewer instead: a dropdown of every clip of the catalog (any rating, the rating beside the name) with `prefix` (default HY_), the chosen one looping, Prev / Next buttons (or Left / Right), a pause box.
+## Without `reel=1` it is a viewer instead: a dropdown of every clip of the catalog (any rating, the rating beside the name) with `prefix` (default HY_), the chosen one looping, Prev / Next buttons (or Left / Right), a pause box, an orbit camera (drag with the left or middle mouse button, wheel zooms).
 
 var _clips: Array[String] = []
 var _index := -1
@@ -13,6 +13,9 @@ var _label: Label
 var _camera: Camera3D
 var _focus := Vector3(0.0, 1.0, 0.0)
 var _viewer := false
+var _yaw := 0.6 ## the viewer's orbit camera: drag with the left or middle mouse button, wheel to zoom
+var _pitch := 0.15
+var _distance := 4.3
 var _entries: Dictionary = {} # name -> catalog entry (the viewer retargets a clip when it is picked)
 var _manifest: Dictionary
 var _library: AnimationLibrary
@@ -150,6 +153,19 @@ func _next() -> void:
 	_player.speed_scale = maxf(anim.length / _seconds, 0.5) if anim.length > _seconds else 1.0
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if not _viewer:
+		return
+	if event is InputEventMouseMotion and (event.button_mask & (MOUSE_BUTTON_MASK_LEFT | MOUSE_BUTTON_MASK_MIDDLE)) != 0:
+		_yaw -= event.relative.x * 0.008
+		_pitch = clampf(_pitch + event.relative.y * 0.008, -1.2, 1.4)
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_distance = maxf(_distance * 0.9, 0.8)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_distance = minf(_distance * 1.1, 14.0)
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if _viewer and event.is_pressed() and not event.is_echo() and not _clips.is_empty():
 		if event.is_action(&"ui_right"):
@@ -166,4 +182,7 @@ func _process(delta: float) -> void:
 	if _skeleton != null and _skeleton.get_bone_count() > 0:
 		var hips := _skeleton.global_transform * _skeleton.get_bone_global_pose(0).origin
 		_focus = _focus.lerp(Vector3(hips.x, clampf(hips.y, 0.8, 2.5), hips.z), clampf(delta * 5.0, 0.0, 1.0))
-	_camera.look_at_from_position(_focus + Vector3(2.6, 0.5, 3.4), _focus)
+	if _viewer:
+		_camera.look_at_from_position(_focus + Vector3(sin(_yaw) * cos(_pitch), sin(_pitch), cos(_yaw) * cos(_pitch)) * _distance, _focus)
+	else:
+		_camera.look_at_from_position(_focus + Vector3(2.6, 0.5, 3.4), _focus)
