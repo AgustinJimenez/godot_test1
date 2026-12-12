@@ -20,6 +20,9 @@ var _entries: Dictionary = {} # name -> catalog entry (the viewer retargets a cl
 var _manifest: Dictionary
 var _library: AnimationLibrary
 var _picker: OptionButton
+var _category_picker: OptionButton
+var _categories: Dictionary = {} # category -> [clip names]
+var _shown: Array[String] = [] # the clips in the chosen category (the dropdown's items)
 var _pause: CheckBox
 var _marks: Array = [] # [clip name, start second] for the sheet maker
 
@@ -58,7 +61,7 @@ func _ready() -> void:
 	var library := AnimationLibrary.new()
 	_library = library
 	_manifest = manifest
-	var prefix := String(options.get("prefix", "HY_"))
+	var prefix := String(options.get("prefix", "" if _viewer else "HY_"))
 	var only: PackedStringArray = String(options.get("only", "")).split(",", false)
 	for entry: Dictionary in GvhmrPack.catalog():
 		var name := String(entry["name"])
@@ -90,34 +93,79 @@ func _ready() -> void:
 	_player.add_animation_library(&"", library)
 	if _viewer:
 		_build_viewer(layer)
-		_pick(0)
+		_fill(String(_category_picker.get_item_metadata(0)), 0)
 		return
 	_next()
 
 
+const GROUPS: Array = [["Beam", "Beam"], ["Monkey bars", "Bar"], ["Rope", "Rope"], ["Zipline", "Zip"], ["Pole", "Pole"], ["Ladder", "Ladder"], ["Cover", "Cover"], ["Vault", "Vault"], ["Vault", "Mantle"], ["Slide", "Slide"], ["Wall run / jump", "WallRun"], ["Wall run / jump", "WallJump"], ["Wall run / jump", "WallKick"], ["Wall run / jump", "TicTac"],
+		["Wall climb", "Wall"], ["Wall climb", "Sidle"], ["Hang / shimmy", "Hang"], ["Hang / shimmy", "Shimmy"], ["Hang / shimmy", "Drop"], ["Hang / shimmy", "Pull"], ["Hang / shimmy", "Ledge"], ["Hang / shimmy", "Corner"], ["Hang / shimmy", "Grab"],
+		["Leap / land", "Leap"], ["Leap / land", "Jump"], ["Leap / land", "Land"], ["Leap / land", "Roll"], ["Slip / fall", "Slip"], ["Slip / fall", "Fall"], ["Slip / fall", "Stumble"], ["Crawl / sneak", "Crawl"], ["Crawl / sneak", "Sneak"]]
+
+
+## The dropdown's category of a clip: the catalog's own, but its big "Climb" is split by what the clip is for (from its name).
+func _category_of(name: String, entry: Dictionary) -> String:
+	var category := String(entry.get("category", "Other"))
+	if category != "Climb":
+		return category
+	var stem := name.trim_prefix("HY_")
+	for group: Array in GROUPS:
+		if stem.begins_with(String(group[1])) or stem.contains(String(group[1])):
+			return "Climb: " + String(group[0])
+	return "Climb: other"
+
+
 func _build_viewer(layer: CanvasLayer) -> void:
+	for name in _clips:
+		var category := _category_of(name, _entries[name])
+		if not _categories.has(category):
+			_categories[category] = []
+		(_categories[category] as Array).append(name)
 	_label.position = Vector2(20.0, 70.0)
 	var bar := HBoxContainer.new()
 	bar.position = Vector2(20.0, 16.0)
 	layer.add_child(bar)
 	var prev := Button.new()
 	prev.text = "<"
-	prev.pressed.connect(func() -> void: _pick(posmod(_index - 1, _clips.size())))
+	prev.pressed.connect(func() -> void: _step(-1))
 	bar.add_child(prev)
+	_category_picker = OptionButton.new()
+	_category_picker.custom_minimum_size = Vector2(230.0, 0.0)
+	var names: Array = _categories.keys()
+	names.sort()
+	for category: String in names:
+		_category_picker.add_item("%s (%d)" % [category, (_categories[category] as Array).size()])
+		_category_picker.set_item_metadata(_category_picker.item_count - 1, category)
+	_category_picker.item_selected.connect(func(i: int) -> void: _fill(String(_category_picker.get_item_metadata(i)), 0))
+	bar.add_child(_category_picker)
 	_picker = OptionButton.new()
-	_picker.custom_minimum_size = Vector2(460.0, 0.0)
-	for name in _clips:
-		_picker.add_item("%s   [%s]" % [name, String((_entries[name] as Dictionary).get("rating", "?"))])
-	_picker.item_selected.connect(_pick)
+	_picker.custom_minimum_size = Vector2(400.0, 0.0)
+	_picker.item_selected.connect(func(i: int) -> void: _pick(_clips.find(_shown[i])))
 	bar.add_child(_picker)
 	var next := Button.new()
 	next.text = ">"
-	next.pressed.connect(func() -> void: _pick((_index + 1) % _clips.size()))
+	next.pressed.connect(func() -> void: _step(1))
 	bar.add_child(next)
 	_pause = CheckBox.new()
 	_pause.text = "pause"
 	_pause.toggled.connect(func(on: bool) -> void: _player.speed_scale = 0.0 if on else 1.0)
 	bar.add_child(_pause)
+
+
+## The animation dropdown filled with a category's clips, the `at`-th one playing.
+func _fill(category: String, at: int) -> void:
+	_picker.clear()
+	_shown.clear()
+	for name: String in _categories[category]:
+		_shown.append(name)
+		_picker.add_item("%s   [%s]" % [name, String((_entries[name] as Dictionary).get("rating", "?"))])
+	_pick(_clips.find(_shown[at]))
+
+
+## Previous / next clip of the chosen category (round).
+func _step(by: int) -> void:
+	var at := _shown.find(_clips[_index])
+	_pick(_clips.find(_shown[posmod(at + by, _shown.size())]))
 
 
 ## The viewer plays clip `i` on a loop (it is retargeted the first time it is picked).
@@ -131,7 +179,7 @@ func _pick(i: int) -> void:
 				"hands": String(entry.get("hands", "relaxed")), "force_loop": false, "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false))})
 		clip.loop_mode = Animation.LOOP_LINEAR
 		_library.add_animation(StringName(name), clip)
-	_picker.select(i)
+	_picker.select(_shown.find(name))
 	_player.play(StringName(name))
 	_player.speed_scale = 0.0 if _pause.button_pressed else 1.0
 	var anim := _player.get_animation(StringName(name))
@@ -169,9 +217,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if _viewer and event.is_pressed() and not event.is_echo() and not _clips.is_empty():
 		if event.is_action(&"ui_right"):
-			_pick((_index + 1) % _clips.size())
+			_step(1)
 		elif event.is_action(&"ui_left"):
-			_pick(posmod(_index - 1, _clips.size()))
+			_step(-1)
 
 
 func _process(delta: float) -> void:
