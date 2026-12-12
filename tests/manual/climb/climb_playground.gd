@@ -12,6 +12,9 @@ var _pool: ClimbPlaygroundPool
 var climb: PlayerClimb
 var _frames := 0
 var _smoke := false
+var _stats: Label ## fps (average over the last second), frame ms, draw calls and primitives: what Play Scene shows
+var _fps_time := 0.0
+var _fps_frames := 0
 var _pool_check := false
 var _pool_failures: Array[String] = []
 var _pool_min_y := 0.0
@@ -56,6 +59,15 @@ func _ready() -> void:
 					n.queue_free()
 	_pool.target = player
 	_hud()
+
+
+func _process(delta: float) -> void:
+	_fps_time += delta
+	_fps_frames += 1
+	if _fps_time >= 1.0 and _stats != null:
+		_stats.text = "%d fps (avg of the last second), %.1f ms a frame, %d draw calls, %.2f M primitives, hair %s" % [roundi(_fps_frames / _fps_time), 1000.0 * _fps_time / _fps_frames, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1.0e6, "off" if HumanAvatar.build_without_head_hair else "on"]
+		_fps_time = 0.0
+		_fps_frames = 0
 
 
 func _physics_process(_delta: float) -> void:
@@ -289,6 +301,9 @@ func _hud() -> void:
 	label.text = "CLIMB PLAYGROUND  -  stations west to east: 1 hold wall, 2 rope swing, 3 monkey bars, 4 beam, 5 ledge walk, 6 cover, 7 zipline, 8 pole / rope, 9 ledge, 10 pool (swim / dive).  Esc frees the mouse."
 	label.position = Vector2(12.0, 8.0)
 	layer.add_child(label)
+	_stats = Label.new()
+	_stats.position = Vector2(12.0, 40.0)
+	layer.add_child(_stats)
 
 
 func _floor_only() -> void:
