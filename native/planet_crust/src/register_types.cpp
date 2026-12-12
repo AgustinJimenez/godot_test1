@@ -1,13 +1,16 @@
 #include "perf_probe_native.h"
 #include "flora_meshes_native.h"
+#include "climb_balance_native.h"
 #include "climb_feet_native.h"
 #include "climb_grip_native.h"
 #include "climb_hang_native.h"
 #include "climb_rope_sim_native.h"
 #include "climb_shuffle_native.h"
+#include "gvhmr_clip_ops_native.h"
 #include "climb_wall_native.h"
 #include "climb_motion_native.h"
 #include "climb_states_native.h"
+#include "climb_overhead_native.h"
 #include "climb_probe_native.h"
 #include "hair_sway_native.h"
 #include "hair_sim_native.h"
@@ -122,6 +125,9 @@ void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(ClimbShuffleNative);
 	GDREGISTER_CLASS(ClimbFeetNative);
 	GDREGISTER_CLASS(ClimbHangNative);
+	GDREGISTER_CLASS(GvhmrClipOpsNative);
+	GDREGISTER_CLASS(ClimbBalanceNative);
+	GDREGISTER_CLASS(ClimbOverheadNative);
 	GDREGISTER_CLASS(ClimbRopeSimNative);
 	GDREGISTER_CLASS(ClimbWallNative);
 	GDREGISTER_CLASS(ClimbStatesNative);

@@ -218,7 +218,7 @@ func setup(player: Player, hand_modifier: PlayerHandHoldIKModifier) -> PlayerCli
 	if ClassDB.class_exists(&"ClimbGripNative"):
 		grip = ClassDB.instantiate(&"ClimbGripNative")
 		grip.call(&"set_seed", 7)
-	if ClassDB.class_exists(&"ClimbHangNative"):
+	if ClassDB.class_exists(&"ClimbHangNative") and _overhead != null and ClassDB.class_exists(&"ClimbBalanceNative"):
 		core = ClassDB.instantiate(&"ClimbHangNative")
 		core.setup(shuffle.native, feet.native)
 	else:
@@ -837,38 +837,37 @@ var _zip_speed := 0.0
 
 
 ## The hands on a line overhead (a rope, a bar, a cable): each wrist goes a little under its grip point on the line (the fingers curl over it), the hand IK keeps it there. `upper` / `lower` are the two grip points.
-var _overhead_height := ZIP_HANDS_HEIGHT ## kept for the begin of a state (the first frames have no posed shoulders to read)
-var _overhead_offset := Vector3.ZERO ## where the posed shoulders' middle is from the body's place (smoothed): the generated hang clips curl and lean the body, so a fixed hang left the hands 0.4 m short of the line
-var _overhead_last := Vector3.ZERO
-var _overhead_known := false
-var _overhead_age := 0
+var _overhead := ClimbOverheadNative.new() if ClassDB.class_exists(&"ClimbOverheadNative") else null ## the line climbs' maths and the body fit's state (native)
 
 
 ## Fits the body's place so its posed shoulders are under the grip point `line_point`, an arm's reach (0.85 of it) below: the arms then reach the line in any pose the clip passes through.
+## The lines of a group in the level: [the nodes, their start points, their end points] (what `ClimbOverheadNative.nearest_line` takes).
+func _lines_in(group: StringName) -> Array:
+	var nodes: Array[ClimbZipline] = []
+	var starts := PackedVector3Array()
+	var ends := PackedVector3Array()
+	for node: Node in _player.get_tree().get_nodes_in_group(group):
+		var line := node as ClimbZipline
+		if line != null:
+			nodes.append(line)
+			starts.append(line.start_point())
+			ends.append(line.end_point())
+	return [nodes, starts, ends]
+
+
 func _fit_overhead(line_point: Vector3) -> void:
-	if hands != null and _overhead_known and hands.shoulders.has(&"left") and hands.shoulders.has(&"right"):
-		var middle := ((hands.shoulders[&"left"] as Vector3) + (hands.shoulders[&"right"] as Vector3)) * 0.5
-		_overhead_age += 1
-		_overhead_offset = _overhead_offset.lerp(middle - _overhead_last, 0.3 if _overhead_age < 45 else 0.08) # (fast while the pose changes at the grab, then only the clip's average pose: its own cyclic shoulder motion is the arm IK's to follow, not the body's to cancel)
-		_player.global_position = line_point - Vector3.UP * (0.85 * hands.arm_reach()) - _overhead_offset
-	else:
-		_player.global_position = Vector3(_player.global_position.x, line_point.y - _overhead_height, _player.global_position.z)
-		_overhead_offset = Vector3(0.0, _overhead_height - 0.85 * (hands.arm_reach() if hands != null else 0.5), 0.0)
-	_overhead_last = _player.global_position
-	_overhead_known = true
+	var has := hands != null and hands.shoulders.has(&"left") and hands.shoulders.has(&"right")
+	_player.global_position = _overhead.fit_line(line_point, _player.global_position, has, hands.shoulders[&"left"] if has else Vector3.ZERO, hands.shoulders[&"right"] if has else Vector3.ZERO, hands.arm_reach() if hands != null else 0.5)
 
 
 func _begin_overhead() -> void:
-	_overhead_known = false
-	_overhead_age = 0
-	_overhead_height = ZIP_HANDS_HEIGHT
+	_overhead.begin(ZIP_HANDS_HEIGHT)
 
 
 func _grip_overhead(upper: Vector3, lower: Vector3) -> void:
 	if hands == null:
 		return
-	var under := Vector3.UP * (hands.palm_length() * 0.55)
-	hands.targets = {&"left": upper - under, &"right": lower - under}
+	hands.targets = ClimbOverheadNative.line_wrists(upper, lower, hands.palm_length())
 	hands.weight = 1.0
 	hands.foot_weight = 0.0
 	hands.foot_targets.clear()
@@ -881,28 +880,14 @@ func _grip_overhead(upper: Vector3, lower: Vector3) -> void:
 func _try_zipline() -> bool:
 	if _states == null or not zipline_enabled or _cooldown > 0.0 or _player.body == null or not Input.is_action_just_pressed(&"jump"):
 		return false
-	var hands_at := _player.global_position + Vector3.UP * ZIP_HANDS_HEIGHT
-	var best_d := ZIP_GRAB_RADIUS
-	var best_t := -1.0
-	var best_line: ClimbZipline = null
-	for node: Node in _player.get_tree().get_nodes_in_group(&"zipline"):
-		var line := node as ClimbZipline
-		if line == null:
-			continue
-		var a := line.start_point()
-		var b := line.end_point()
-		var ab := b - a
-		var along := clampf((hands_at - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
-		var d := (a + ab * along).distance_to(hands_at)
-		if d < best_d and along < 0.95:
-			best_d = d
-			best_t = along * ab.length()
-			best_line = line
-	if best_line == null:
+	var lines := _lines_in(&"zipline")
+	var found := ClimbOverheadNative.nearest_line(lines[1], lines[2], _player.global_position + Vector3.UP * ZIP_HANDS_HEIGHT, ZIP_GRAB_RADIUS, 0.95) # (the far end of the line is cut off: not taken within 5 % of it)
+	if found.is_empty():
 		return false
+	var best_line: ClimbZipline = lines[0][int(found["index"])]
 	_zip_from = best_line.start_point()
 	_zip_to = best_line.end_point()
-	_zip_t = best_t
+	_zip_t = float(found["t"])
 	_zip_speed = maxf(_player.velocity.dot((_zip_to - _zip_from).normalized()), 1.0)
 	_begin_overhead()
 	_states.call(&"zip_begin", _zip_from, _zip_to, _zip_t, _zip_speed, ZIP_ACCEL, ZIP_MAX_SPEED, ZIP_HANDS_HEIGHT)
@@ -1045,26 +1030,13 @@ var _bar_clip := &""
 func _try_bar() -> bool:
 	if _states == null or not bars_enabled or _cooldown > 0.0 or _player.body == null or not Input.is_action_just_pressed(&"jump"):
 		return false
-	var hands_at := _player.global_position + Vector3.UP * ZIP_HANDS_HEIGHT
-	var best_d := ZIP_GRAB_RADIUS
-	var best_t := -1.0
-	var best_line: ClimbZipline = null
-	for node: Node in _player.get_tree().get_nodes_in_group(&"monkey_bars"):
-		var line := node as ClimbZipline
-		if line == null:
-			continue
-		var a := line.start_point()
-		var ab := line.end_point() - a
-		var along := clampf((hands_at - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
-		var d := (a + ab * along).distance_to(hands_at)
-		if d < best_d:
-			best_d = d
-			best_t = along * ab.length()
-			best_line = line
-	if best_line == null:
+	var lines := _lines_in(&"monkey_bars")
+	var found := ClimbOverheadNative.nearest_line(lines[1], lines[2], _player.global_position + Vector3.UP * ZIP_HANDS_HEIGHT, ZIP_GRAB_RADIUS, 1.0)
+	if found.is_empty():
 		return false
+	var best_line: ClimbZipline = lines[0][int(found["index"])]
 	_begin_overhead()
-	_states.call(&"bar_begin", best_line.start_point(), best_line.end_point(), best_t, BAR_SPEED, ZIP_HANDS_HEIGHT, -_player.global_basis.z)
+	_states.call(&"bar_begin", best_line.start_point(), best_line.end_point(), float(found["t"]), BAR_SPEED, ZIP_HANDS_HEIGHT, -_player.global_basis.z)
 	_bar_clip = &""
 	state = State.BAR
 	bars_grabbed += 1
@@ -1151,25 +1123,15 @@ func _try_pole() -> bool:
 
 ## Fits the body sideways to the pole: its posed shoulders at arm's reach (0.85 of it) from the pole's surface (the rope clip leans the body away from a thin rope; the height is the climb's own).
 func _fit_pole(axis: Vector3, radius: float) -> void:
-	if hands != null and _overhead_known and hands.shoulders.has(&"left") and hands.shoulders.has(&"right"):
-		var middle := ((hands.shoulders[&"left"] as Vector3) + (hands.shoulders[&"right"] as Vector3)) * 0.5
-		_overhead_age += 1
-		_overhead_offset = _overhead_offset.lerp(middle - _overhead_last, 0.3 if _overhead_age < 45 else 0.08) # (fast while the pose changes at the grab, then only the clip's average pose: its own cyclic shoulder motion is the arm IK's to follow, not the body's to cancel)
-		var want := Vector3(axis.x, 0.0, axis.z) + _pole_out * (radius + 0.85 * hands.arm_reach())
-		var body := want - Vector3(_overhead_offset.x, 0.0, _overhead_offset.z)
-		_player.global_position = Vector3(body.x, _player.global_position.y, body.z)
-	_overhead_last = _player.global_position
-	_overhead_known = true
+	var has := hands != null and hands.shoulders.has(&"left") and hands.shoulders.has(&"right")
+	_player.global_position = _overhead.fit_pole(axis, _pole_out, radius, _player.global_position, has, hands.shoulders[&"left"] if has else Vector3.ZERO, hands.shoulders[&"right"] if has else Vector3.ZERO, hands.arm_reach() if hands != null else 0.5)
 
 
 ## The hands on the pole: one a little above the other, each wrist on its side of the pole's surface facing the body (the fingers wrap round it); the hand IK holds them there while the body climbs.
 func _grip_pole(axis: Vector3, radius: float) -> void:
 	if hands == null:
 		return
-	var base := Vector3(axis.x, _player.global_position.y, axis.z)
-	var side := _pole_out.cross(Vector3.UP).normalized()
-	var reach := radius + 0.06
-	hands.targets = {&"left": base + Vector3.UP * 1.55 + _pole_out * reach - side * 0.08, &"right": base + Vector3.UP * 1.3 + _pole_out * reach + side * 0.08}
+	hands.targets = ClimbOverheadNative.pole_wrists(axis, _player.global_position.y, _pole_out, radius)
 	hands.weight = 1.0
 	hands.foot_weight = 0.0
 	hands.foot_targets.clear()

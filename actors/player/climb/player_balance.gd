@@ -39,6 +39,7 @@ var _hands: PlayerHandHoldIKModifier
 var _walk_speed := 0.0
 var _sprint_speed := 0.0
 var _narrow_time := 0.0
+var _native := ClassDB.class_exists(&"ClimbBalanceNative")
 var _wide_time := 0.0
 
 
@@ -109,48 +110,23 @@ func _turn(delta: float) -> float:
 	return result.y
 
 
-## The keys push toward a side of the body where there is no ground just beside the feet (the beam's edge), along the axis that reads as narrow.
+## The keys push toward a side of the body where there is no ground just beside the feet (the beam's edge), along the axis that reads as narrow (the probes are native: `ClimbBalanceNative`).
 func _pushing_off() -> bool:
 	var input := _player.debug_movement_input
-	if input.length() < 0.3:
+	if input.length() < 0.3 or not _native:
 		return false
 	var wish := _player.look_basis() * Vector3(input.x, 0.0, input.y)
-	var feet := _player.global_position
-	var space := _player.get_world_3d().direct_space_state
 	var exclude: Array[RID] = [_player.get_rid()]
-	for axis: Vector3 in [_player.global_basis.x, _player.global_basis.z]:
-		var flat := Vector3(axis.x, 0.0, axis.z).normalized()
-		if not _void_both_sides(axis):
-			continue
-		for side: float in [-1.0, 1.0]:
-			if wish.dot(flat * side) < 0.4:
-				continue
-			var from := feet + flat * side * EDGE_PROBE + Vector3.UP * 0.3
-			var query := PhysicsRayQueryParameters3D.create(from, from - Vector3.UP * (0.3 + VOID_DEPTH), _player.collision_mask, exclude)
-			if space.intersect_ray(query).is_empty():
-				return true
-	return false
+	return ClimbBalanceNative.pushing_off(_player.get_world_3d(), _player.global_position, _player.global_basis.x, _player.global_basis.z, wish, SIDE_PROBE, VOID_DEPTH, EDGE_PROBE, _player.collision_mask, exclude)
 
 
 ## Ground under the feet but none a little to either side (the void is deeper than VOID_DEPTH), across either of the body's two axes: a body pivoting on a beam has the beam along its right axis
-## for a moment, and it is still on a beam.
+## for a moment, and it is still on a beam. Without the native library nothing reads as a beam.
 func _is_narrow() -> bool:
-	return _void_both_sides(_player.global_basis.x) or _void_both_sides(_player.global_basis.z)
-
-
-func _void_both_sides(axis: Vector3) -> bool:
-	var feet := _player.global_position
-	var flat := Vector3(axis.x, 0.0, axis.z).normalized()
-	var mask := _player.collision_mask
+	if not _native:
+		return false
 	var exclude: Array[RID] = [_player.get_rid()]
-	var space := _player.get_world_3d().direct_space_state
-	for side: float in [-1.0, 1.0]:
-		var from := feet + flat * side * SIDE_PROBE + Vector3.UP * 0.3
-		var query := PhysicsRayQueryParameters3D.create(from, from - Vector3.UP * (0.3 + VOID_DEPTH),
-				mask, exclude)
-		if not space.intersect_ray(query).is_empty():
-			return false
-	return true
+	return ClimbBalanceNative.is_narrow(_player.get_world_3d(), _player.global_position, _player.global_basis.x, _player.global_basis.z, SIDE_PROBE, VOID_DEPTH, _player.collision_mask, exclude)
 
 
 func _place_arms() -> void:
@@ -161,13 +137,6 @@ func _place_arms() -> void:
 			_hands.weight = 0.0
 			_hands.targets.clear()
 		return
-	var feet := _player.global_position
-	var right := _player.global_basis.x
-	var ahead := -_player.global_basis.z * 0.1
-	var height := Vector3.UP * ARM_HEIGHT
-	var flail := wobble * sin(_wobble_time * WOBBLE_RATE) # (the arms wheel against each other: one up and back, the other down and forward)
-	var spread := right * ARM_SPREAD * (1.0 + 0.25 * wobble)
-	var forward := -_player.global_basis.z
-	_hands.targets = {&"left": feet - spread + height + ahead + Vector3.UP * 0.35 * flail + forward * 0.3 * flail,
-			&"right": feet + spread + height + ahead - Vector3.UP * 0.35 * flail - forward * 0.3 * flail, &"_balance": feet}
+	var wrists := ClimbBalanceNative.arms(_player.global_position, _player.global_basis.x, -_player.global_basis.z, ARM_SPREAD, ARM_HEIGHT, 0.1, wobble, _wobble_time * WOBBLE_RATE) # (the arms wheel against each other when it wobbles)
+	_hands.targets = {&"left": wrists["left"], &"right": wrists["right"], &"_balance": _player.global_position}
 	_hands.weight = arm_weight

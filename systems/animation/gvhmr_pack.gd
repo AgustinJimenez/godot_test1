@@ -58,6 +58,7 @@ static func add_named(library: AnimationLibrary, target_skeleton: Skeleton3D, hu
 
 ## One clip (a smplx_motion_to_json.py file) retargeted onto `target_skeleton`. options: speed (m/s, 0 keeps GVHMR's),
 ## inplace, hands ("relaxed" | "fist" | ""), contacts (foot_report.py's json path), force_loop.
+## The clip edits below are native (`GvhmrClipOpsNative`: loops over every key of a clip); without the library a clip keeps the retargeter's output.
 static func retarget(source_json: String, target_skeleton: Skeleton3D, humanoid_map: Dictionary, options: Dictionary) -> Animation:
 	var clip := SmplxJsonSource.load_clip(source_json)
 	var source_skeleton: Skeleton3D = clip["skeleton"]
@@ -89,128 +90,29 @@ static func retarget(source_json: String, target_skeleton: Skeleton3D, humanoid_
 	var force_loop: bool = options.get("force_loop", false)
 	var wanted_speed := float(options.get("speed", 0.0))
 	if wanted_speed > 0.0 and not options.get("inplace", false): # GVHMR static-camera travel under-reads: rescale the hips travel to a target m/s (a first retarget only to measure it: not done for a clip with no speed to ask)
-		var measured := _hips_speed(HumanoidRetargeter.retarget_clip(source_skeleton, animation, target_skeleton, config,
+		var measured := GvhmrClipOpsNative.hips_speed(HumanoidRetargeter.retarget_clip(source_skeleton, animation, target_skeleton, config,
 				force_loop, false, chains, hips_args, {}))
 		if measured >= 0.05:
-			_scale_source_travel(animation, wanted_speed / measured) # (the source track: the foot lock then sees the final motion)
+			GvhmrClipOpsNative.scale_source_travel(animation, wanted_speed / measured) # (the source track: the foot lock then sees the final motion)
 	var result := HumanoidRetargeter.retarget_clip(source_skeleton, animation, target_skeleton, config,
 			force_loop, false, chains, hips_args, foot_lock)
 	if options.get("inplace", false):
 		HumanoidRetargeter.make_clip_in_place(result)
 	if float(options.get("damp", 1.0)) < 1.0: # (a clip played over a held pose: its swing is cut to this share of the way from its first pose)
-		_damp_rotations(result, float(options["damp"]))
+		GvhmrClipOpsNative.damp_rotations(result, float(options["damp"]))
 	if options.get("lock_xz", false): # (a clip played while the game moves the body (a slide): the pelvis keeps its height and posture but never leaves the capsule, whatever curve the clip travels on)
 		var hips_rest := target_skeleton.find_bone(StringName(map["Hips"]))
-		_lock_hips_horizontal(result, String(map["Hips"]), target_skeleton.get_bone_rest(hips_rest).origin if hips_rest >= 0 else Vector3.ZERO)
+		GvhmrClipOpsNative.lock_hips_horizontal(result, String(map["Hips"]), target_skeleton.get_bone_rest(hips_rest).origin if hips_rest >= 0 else Vector3.ZERO)
 	if absf(float(options.get("yaw", 0.0))) > 0.01: # (a clip authored with the body turned to one side of the way it travels: the pelvis is turned about the vertical so the clip faces the way the game moves the body)
-		_yaw_hips(result, String(map["Hips"]), deg_to_rad(float(options["yaw"])))
+		GvhmrClipOpsNative.yaw_hips(result, String(map["Hips"]), deg_to_rad(float(options["yaw"])))
 	if options.get("lock_hips", false): # (the body's own motion is made elsewhere (the hang, held by the hands' IK): the clip moves the limbs and the torso, not the pelvis)
-		_lock_hips(result, String(map["Hips"]))
+		GvhmrClipOpsNative.lock_hips(result, String(map["Hips"]))
 	if options.get("flatten_y", false): # (a climb: the body's height is the game's, the clip only moves the limbs; its loop would pop by the height it gained)
-		_remove_vertical_trend(result, String(map["Hips"]))
+		GvhmrClipOpsNative.remove_vertical_trend(result, String(map["Hips"]))
 	if options.get("reverse", false): # (a climb down is the climb up played backwards)
-		_reverse_animation(result)
+		GvhmrClipOpsNative.reverse(result)
 	var hands := String(options.get("hands", ""))
 	if hands != "":
 		HandPresets.apply(result, target_skeleton, map, hands)
 	source_skeleton.free()
 	return result
-
-
-## Every joint's rotation moved `share` of the way from its first key's rotation (1 = the clip as it is, 0 = the first pose held).
-static func _damp_rotations(animation: Animation, share: float) -> void:
-	for track in animation.get_track_count():
-		if animation.track_get_type(track) != Animation.TYPE_ROTATION_3D or animation.track_get_key_count(track) < 2:
-			continue
-		var first := animation.track_get_key_value(track, 0) as Quaternion
-		for k in animation.track_get_key_count(track):
-			animation.track_set_key_value(track, k, first.slerp(animation.track_get_key_value(track, k) as Quaternion, share))
-
-
-## The hips' position held at its first key for the whole clip.
-static func _lock_hips(animation: Animation, hips: String) -> void:
-	for track in animation.get_track_count():
-		if animation.track_get_type(track) != Animation.TYPE_POSITION_3D or not String(animation.track_get_path(track)).ends_with(":" + hips):
-			continue
-		var first := animation.track_get_key_value(track, 0) as Vector3
-		for k in animation.track_get_key_count(track):
-			animation.track_set_key_value(track, k, first)
-		return
-
-
-## The pelvis keeps its height over the whole clip but its horizontal place is the skeleton's rest place (over the capsule): the clip's own travel is removed (`make_clip_in_place` only takes out the straight line from the first key to the last,
-## and a slide's travel is a curve, so the mesh ran 2-3 m off the capsule in the middle of it).
-static func _lock_hips_horizontal(animation: Animation, hips: String, rest: Vector3) -> void:
-	for track in animation.get_track_count():
-		if animation.track_get_type(track) != Animation.TYPE_POSITION_3D or not String(animation.track_get_path(track)).ends_with(":" + hips):
-			continue
-		for k in animation.track_get_key_count(track):
-			var value := animation.track_get_key_value(track, k) as Vector3
-			animation.track_set_key_value(track, k, Vector3(rest.x, value.y, rest.z)) # (over the capsule's centre: the skeleton's rest place)
-		return
-
-
-## The pelvis turned by `angle` about the vertical over the whole clip (the whole body turns with it).
-static func _yaw_hips(animation: Animation, hips: String, angle: float) -> void:
-	var turn := Quaternion(Vector3.UP, angle)
-	for track in animation.get_track_count():
-		if animation.track_get_type(track) != Animation.TYPE_ROTATION_3D or not String(animation.track_get_path(track)).ends_with(":" + hips):
-			continue
-		for k in animation.track_get_key_count(track):
-			animation.track_set_key_value(track, k, turn * (animation.track_get_key_value(track, k) as Quaternion))
-		return
-
-
-## The clip played backwards: every key at length - its time.
-static func _reverse_animation(animation: Animation) -> void:
-	var length := animation.length
-	for track in animation.get_track_count():
-		var times: Array[float] = []
-		var values: Array = []
-		for k in animation.track_get_key_count(track):
-			times.append(animation.track_get_key_time(track, k))
-			values.append(animation.track_get_key_value(track, k))
-		for k in range(animation.track_get_key_count(track) - 1, -1, -1):
-			animation.track_remove_key(track, k)
-		for k in range(times.size() - 1, -1, -1):
-			animation.track_insert_key(track, length - times[k], values[k])
-
-
-## Takes the straight-line rise from the first key to the last off the hips' height (the wobble stays), so a climbing clip ends at the height it began.
-static func _remove_vertical_trend(animation: Animation, hips: String) -> void:
-	for track in animation.get_track_count():
-		if animation.track_get_type(track) != Animation.TYPE_POSITION_3D or not String(animation.track_get_path(track)).ends_with(":" + hips):
-			continue
-		var keys := animation.track_get_key_count(track)
-		if keys < 2:
-			return
-		var first := animation.track_get_key_value(track, 0) as Vector3
-		var last := animation.track_get_key_value(track, keys - 1) as Vector3
-		var length := maxf(animation.track_get_key_time(track, keys - 1), 0.001)
-		for k in keys:
-			var value := animation.track_get_key_value(track, k) as Vector3
-			value.y -= (last.y - first.y) * animation.track_get_key_time(track, k) / length
-			animation.track_set_key_value(track, k, value)
-		return
-
-
-static func _hips_speed(animation: Animation) -> float:
-	for track in animation.get_track_count():
-		if animation.track_get_type(track) == Animation.TYPE_POSITION_3D and animation.track_get_key_count(track) >= 2:
-			var first: Vector3 = animation.track_get_key_value(track, 0)
-			var last: Vector3 = animation.track_get_key_value(track, animation.track_get_key_count(track) - 1)
-			return Vector2(last.x - first.x, last.z - first.z).length() / maxf(animation.length, 0.001)
-	return 0.0
-
-
-## Scales the horizontal travel of the first position track (the pelvis) about its first key.
-static func _scale_source_travel(animation: Animation, factor: float) -> void:
-	for track in animation.get_track_count():
-		if animation.track_get_type(track) != Animation.TYPE_POSITION_3D:
-			continue
-		var first: Vector3 = animation.track_get_key_value(track, 0)
-		for key in animation.track_get_key_count(track):
-			var v: Vector3 = animation.track_get_key_value(track, key)
-			animation.track_set_key_value(track, key, Vector3(first.x + (v.x - first.x) * factor, v.y,
-					first.z + (v.z - first.z) * factor))
-		return
