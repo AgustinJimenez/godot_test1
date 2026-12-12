@@ -24,6 +24,7 @@ class IdleVariationNative : public RefCounted {
 	String sway_side = "_sway_left";
 	int until_deep = 0;
 	int until_turn = 0;
+	int until_shift = 0; // breaths to the next weight shift (settings "shift_gap" 0: none, and no random draws for it)
 	int cycle = 1;
 
 protected:
@@ -39,6 +40,8 @@ public:
 	static Ref<Animation> bake_turn(const Ref<Animation> &p_source, const String &p_neck, const String &p_head, const Vector3 &p_neck_axis, const Vector3 &p_head_axis, double p_degrees, int p_side);
 	// each bone rolled about its axis by `p_degrees` * `p_side` * its weight (the spine toward a shoulder, the neck and arms against it)
 	static Ref<Animation> bake_sway(const Ref<Animation> &p_source, const PackedStringArray &p_bones, const PackedVector3Array &p_axes, const PackedFloat32Array &p_weights, double p_degrees, int p_side);
+	// a weight shift: the sway's bone rolls (the pelvis one way, the spine against it) and the pelvis moved by `p_offset` * `p_side` over the breath (its position track, in skeleton space)
+	static Ref<Animation> bake_shift(const Ref<Animation> &p_source, const String &p_hips, const Vector3 &p_offset, const PackedStringArray &p_bones, const PackedVector3Array &p_axes, const PackedFloat32Array &p_weights, double p_degrees, int p_side);
 	static double sway_amount(double p_t);
 	static double turn_amount(double p_t);
 
@@ -50,6 +53,7 @@ public:
 	int get_cycle() const { return cycle; }
 	int get_until_deep() const { return until_deep; }
 	int get_until_turn() const { return until_turn; }
+	int get_until_shift() const { return until_shift; }
 	String get_sway_side() const { return sway_side; }
 };
 

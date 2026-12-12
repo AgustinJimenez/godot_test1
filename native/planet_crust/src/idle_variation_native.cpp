@@ -30,6 +30,7 @@ void IdleVariationNative::_bind_methods() {
 	ClassDB::bind_static_method("IdleVariationNative", D_METHOD("bake_deep", "source", "bones", "depth"), &IdleVariationNative::bake_deep);
 	ClassDB::bind_static_method("IdleVariationNative", D_METHOD("bake_turn", "source", "neck", "head", "neck_axis", "head_axis", "degrees", "side"), &IdleVariationNative::bake_turn);
 	ClassDB::bind_static_method("IdleVariationNative", D_METHOD("bake_sway", "source", "bones", "axes", "weights", "degrees", "side"), &IdleVariationNative::bake_sway);
+	ClassDB::bind_static_method("IdleVariationNative", D_METHOD("bake_shift", "source", "hips", "offset", "bones", "axes", "weights", "degrees", "side"), &IdleVariationNative::bake_shift);
 	ClassDB::bind_static_method("IdleVariationNative", D_METHOD("sway_amount", "t"), &IdleVariationNative::sway_amount);
 	ClassDB::bind_static_method("IdleVariationNative", D_METHOD("turn_amount", "t"), &IdleVariationNative::turn_amount);
 	ClassDB::bind_method(D_METHOD("configure", "settings"), &IdleVariationNative::configure);
@@ -39,6 +40,7 @@ void IdleVariationNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_cycle"), &IdleVariationNative::get_cycle);
 	ClassDB::bind_method(D_METHOD("get_until_deep"), &IdleVariationNative::get_until_deep);
 	ClassDB::bind_method(D_METHOD("get_until_turn"), &IdleVariationNative::get_until_turn);
+	ClassDB::bind_method(D_METHOD("get_until_shift"), &IdleVariationNative::get_until_shift);
 	ClassDB::bind_method(D_METHOD("get_sway_side"), &IdleVariationNative::get_sway_side);
 }
 
@@ -115,6 +117,25 @@ Ref<Animation> IdleVariationNative::bake_sway(const Ref<Animation> &p_source, co
 	return sway;
 }
 
+Ref<Animation> IdleVariationNative::bake_shift(const Ref<Animation> &p_source, const String &p_hips, const Vector3 &p_offset, const PackedStringArray &p_bones, const PackedVector3Array &p_axes, const PackedFloat32Array &p_weights, double p_degrees, int p_side) {
+	Ref<Animation> shift = bake_sway(p_source, p_bones, p_axes, p_weights, p_degrees, p_side);
+	ERR_FAIL_COND_V(shift.is_null(), Ref<Animation>());
+	double length = p_source->get_length();
+	String suffix = String(":") + p_hips;
+	for (int t = 0; t < p_source->get_track_count(); t++) {
+		if (p_source->track_get_type(t) != Animation::TYPE_POSITION_3D || !String(p_source->track_get_path(t)).ends_with(suffix)) {
+			continue;
+		}
+		for (int k = 0; k < p_source->track_get_key_count(t); k++) {
+			double f = (double)p_source->track_get_key_time(t, k) / length;
+			Vector3 position = p_source->track_get_key_value(t, k);
+			shift->track_set_key_value(t, k, position + p_offset * (real_t)(p_side * sway_amount(f)));
+		}
+		break;
+	}
+	return shift;
+}
+
 void IdleVariationNative::configure(const Dictionary &p_settings) {
 	settings = p_settings;
 }
@@ -135,12 +156,20 @@ void IdleVariationNative::start() {
 	until_deep = std::max(1, deep_gap - 2) + a;
 	int b = rng->randi_range(0, 1);
 	until_turn = turn_gap + b;
+	int shift_gap = (int)(double)settings.get("shift_gap", 0);
+	if (shift_gap > 0) {
+		int c = rng->randi_range(0, 2);
+		until_shift = shift_gap + c;
+	} else {
+		until_shift = 0;
+	}
 }
 
 Dictionary IdleVariationNative::next_breath() {
 	cycle += 1;
 	until_deep -= 1;
 	until_turn -= 1;
+	until_shift -= 1;
 	double normal = settings.get("normal", 4.1);
 	double spread = settings.get("spread", 0.5);
 	double deep = settings.get("deep", 5.6);
@@ -161,6 +190,11 @@ Dictionary IdleVariationNative::next_breath() {
 		suffix = side ? "_left" : "_right";
 		int extra = rng->randi_range(0, 4);
 		until_turn = turn_gap + extra;
+	} else if ((int)(double)settings.get("shift_gap", 0) > 0 && until_shift <= 0) {
+		int side = rng->randi_range(0, 1);
+		suffix = side ? "_shift_left" : "_shift_right";
+		int extra = rng->randi_range(0, 2);
+		until_shift = (int)(double)settings.get("shift_gap", 0) + extra;
 	} else {
 		double roll = rng->randf();
 		if (roll < chance / 100.0) {

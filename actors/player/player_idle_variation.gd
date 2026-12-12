@@ -7,7 +7,10 @@ extends RefCounted
 const TAKES: Array[String] = ["HY_Idle_Default_v2", "HY_Idle_Default_v2_2"]
 const SWAY_WEIGHTS := {"Spine": 0.65, "Spine1": 0.35, "Neck": -0.8, "LeftArm": -0.43, "RightArm": -0.43}
 const CHEST_ROLES := ["Spine", "Spine1", "Spine2", "LeftShoulder", "RightShoulder", "LeftArm", "RightArm", "Neck"]
-const SETTINGS := {"normal": 4.1, "spread": 0.5, "deep": 5.6, "depth": 2.2, "deep_gap": 4, "turn": 5.0, "turn_gap": 4, "chance": 60, "sway": 1.1}
+const SETTINGS := {"normal": 4.1, "spread": 0.5, "deep": 5.6, "depth": 2.2, "deep_gap": 4, "turn": 5.0, "turn_gap": 4, "chance": 60, "sway": 1.1,
+		"shift_gap": 6, "shift_offset": 0.05, "shift_degrees": 4.0}
+## A weight shift: the pelvis rolls one way and the spine against it (the sum is zero: the shoulders and head stay level), and the pelvis moves over the loaded leg.
+const SHIFT_WEIGHTS := {"Hips": 1.0, "Spine": -0.5, "Spine1": -0.3, "Spine2": -0.2}
 
 var ready := false ## the clips and their variants are in the library
 var _scheduler: IdleVariationNative
@@ -47,6 +50,16 @@ func setup(library: AnimationLibrary, skeleton: Skeleton3D, roles: Dictionary, s
 			sway_bones.append(roles[role])
 			sway_axes.append((skeleton.get_bone_global_rest(bone).basis.inverse() * roll).normalized())
 			sway_weights.append(SWAY_WEIGHTS[role])
+	var shift_bones: PackedStringArray = []
+	var shift_axes := PackedVector3Array()
+	var shift_weights := PackedFloat32Array()
+	for role: String in SHIFT_WEIGHTS:
+		var bone := skeleton.find_bone(roles.get(role, ""))
+		if bone >= 0:
+			shift_bones.append(roles[role])
+			shift_axes.append((skeleton.get_bone_global_rest(bone).basis.inverse() * roll).normalized())
+			shift_weights.append(SHIFT_WEIGHTS[role])
+	var lateral := across.normalized() * float(SETTINGS.shift_offset) # (toward the left: a positive side)
 	for take: String in TAKES:
 		var base := StringName("gvhmr_" + take)
 		var source := library.get_animation(base)
@@ -56,6 +69,7 @@ func setup(library: AnimationLibrary, skeleton: Skeleton3D, roles: Dictionary, s
 			var suffix := "_left" if side > 0 else "_right"
 			_add(library, base, suffix, IdleVariationNative.bake_turn(source, neck, head, up_neck, up_head, SETTINGS.turn, side))
 			_add(library, base, "_sway" + suffix, IdleVariationNative.bake_sway(source, sway_bones, sway_axes, sway_weights, SETTINGS.sway, side))
+			_add(library, base, "_shift" + suffix, IdleVariationNative.bake_shift(source, roles["Hips"], lateral, shift_bones, shift_axes, shift_weights, SETTINGS.shift_degrees, side))
 	_library = library
 	_scheduler = IdleVariationNative.new()
 	_scheduler.configure(SETTINGS)
