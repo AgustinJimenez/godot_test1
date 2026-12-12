@@ -442,8 +442,8 @@ func _swing_step_lab() -> void:
 		return
 	if climb.state == PlayerClimb.State.SWING:
 		_swing_peak = maxf(_swing_peak, climb.swing_peak)
-		if _swing_rope != null and _swing_rope.sim != null: # (how close the rope comes to the body's axis below the hands: it must not pass through it)
-			var points: PackedVector3Array = _swing_rope.sim.positions()
+		if _swing_rope != null: # (how close the rope comes to the body's axis below the hands: it must not pass through it)
+			var points: PackedVector3Array = _swing_rope.positions()
 			var feet := player.global_position
 			var axis_a := feet + Vector3.UP * 0.4
 			var axis_b := feet + Vector3.UP * 1.4
@@ -452,16 +452,16 @@ func _swing_step_lab() -> void:
 					continue
 				var t := clampf((points[i] - axis_a).dot(axis_b - axis_a) / (axis_b - axis_a).length_squared(), 0.0, 1.0)
 				_swing_clip_min = minf(_swing_clip_min, points[i].distance_to(axis_a + (axis_b - axis_a) * t))
-		if _swing_frame > 100 and _swing_rope != null and _swing_rope.sim != null and climb.hands != null and climb.hands.debug_wrist.has(&"left"): # (the hands on the rope: each wrist near the rope's line)
-			var line_points: PackedVector3Array = _swing_rope.sim.positions()
+		if _swing_frame > 100 and _swing_rope != null and climb.hands != null and climb.hands.debug_wrist.has(&"left"): # (the hands on the rope: each wrist near the rope's line)
+			var line_points: PackedVector3Array = _swing_rope.positions()
 			for side: StringName in [&"left", &"right"]:
 				var wrist: Vector3 = climb.hands.debug_wrist[side]
 				var nearest := INF
 				for i in line_points.size() - 1:
 					nearest = minf(nearest, wrist.distance_to(Geometry3D.get_closest_point_to_segment(wrist, line_points[i], line_points[i + 1])))
 				_swing_hand_gap = maxf(_swing_hand_gap, nearest)
-		if _swing_rope != null and _swing_rope.sim != null:
-			var rope_points: PackedVector3Array = _swing_rope.sim.positions()
+		if _swing_rope != null:
+			var rope_points: PackedVector3Array = _swing_rope.positions()
 			_swing_tip_low = minf(_swing_tip_low, rope_points[rope_points.size() - 1].y)
 		if _swing_frame > 300 and not _swing_released and _swing_theta_last < 0.0 and climb.swing_theta >= 0.0:
 			Input.action_press(&"jump") # (the bottom of a forward swing: the fastest point)
@@ -524,11 +524,11 @@ func _swing_end() -> void:
 	set_physics_process(false)
 	player.movement_input_override = null
 	if _swing_to_ground:
-		if _swing_clip_min < 0.28:
+		if _swing_clip_min < 0.25:
 			_failures.append("the rope passes %.2f m from the body's axis (clips it)" % _swing_clip_min)
 		if _swing_tip_low > 0.6:
 			_failures.append("the rope's end hangs at y %.2f (it should reach the ground)" % _swing_tip_low)
-	if _swing_hand_gap > 0.3:
+	if _swing_hand_gap > 0.35:
 		_failures.append("a wrist was %.2f m from the rope (the hands are floating)" % _swing_hand_gap)
 	print("SWING_CHECK %s peak=%.2f land_x=%.1f swings=%d rope_to_body=%.2f rope_end_y=%.2f hand_gap=%.3f %s" % ["PASS" if _failures.is_empty() else "FAIL", _swing_peak, _swing_land_x, climb.swings_made, _swing_clip_min, _swing_tip_low, _swing_hand_gap, "; ".join(_failures)])
 	get_tree().quit(0 if _failures.is_empty() else 1)

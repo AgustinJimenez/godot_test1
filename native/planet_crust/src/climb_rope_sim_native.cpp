@@ -12,6 +12,7 @@ void ClimbRopeSimNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("setup", "anchor", "length", "nodes"), &ClimbRopeSimNative::setup);
 	ClassDB::bind_method(D_METHOD("step", "delta", "pin", "pin_pos", "body_on", "cap_a", "cap_b", "cap_radius", "floor_y", "gravity"), &ClimbRopeSimNative::step);
 	ClassDB::bind_method(D_METHOD("positions"), &ClimbRopeSimNative::positions);
+	ClassDB::bind_method(D_METHOD("set_positions", "positions"), &ClimbRopeSimNative::set_positions);
 	ClassDB::bind_method(D_METHOD("nearest", "point"), &ClimbRopeSimNative::nearest);
 	ClassDB::bind_method(D_METHOD("tube", "radius", "sides"), &ClimbRopeSimNative::tube);
 }
@@ -117,6 +118,15 @@ PackedVector3Array ClimbRopeSimNative::positions() const {
 		r[i] = p[i];
 	}
 	return r;
+}
+
+void ClimbRopeSimNative::set_positions(const PackedVector3Array &p_positions) {
+	p.resize(p_positions.size());
+	q.resize(p_positions.size());
+	for (int i = 0; i < p_positions.size(); i++) {
+		p[i] = p_positions[i];
+		q[i] = p_positions[i];
+	}
 }
 
 Dictionary ClimbRopeSimNative::nearest(const Vector3 &p_point) const {

@@ -28,6 +28,7 @@ public:
 	// `p_pin` the node held at `p_pin_pos` (-1: none); the body's capsule (`p_cap_a`..`p_cap_b`, radius) pushes the nodes out when `p_body_on`
 	void step(double p_delta, int p_pin, const Vector3 &p_pin_pos, bool p_body_on, const Vector3 &p_cap_a, const Vector3 &p_cap_b, double p_cap_radius, double p_floor_y, double p_gravity);
 	PackedVector3Array positions() const;
+	void set_positions(const PackedVector3Array &p_positions); // the nodes come from outside (a chain of physics bodies): `nearest` and `tube` then work on them
 	Dictionary nearest(const Vector3 &p_point) const; // {index, position, distance}
 	Dictionary tube(double p_radius, int p_sides) const; // {vertices, normals, indices}
 };
