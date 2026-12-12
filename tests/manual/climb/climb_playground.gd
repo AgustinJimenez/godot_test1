@@ -32,13 +32,28 @@ func _ready() -> void:
 	environment.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.environment.ambient_light_color = Color(0.7, 0.7, 0.75)
 	add_child(environment)
-	_floor_and_pool()
-	_stations()
+	if "--no-world" in OS.get_cmdline_user_args():
+		_floor_only()
+	else:
+		_floor_and_pool()
+		_stations()
+	HumanAvatar.build_without_head_hair = not "--hair" in OS.get_cmdline_user_args() # (the head hair is 2.6 million triangles of strand cards: 10 fps for a test level that never looks at it; `-- --hair` grows it)
 	player = PLAYER_SCENE.instantiate() as Player
 	add_child(player)
 	player.global_position = Vector3(0.0, 0.05, 6.0)
-	INSTALL_V2.install(player.body, player.skeleton)
-	climb = INSTALL_CLIMB.install(player)
+	var args := OS.get_cmdline_user_args()
+	if not "--no-v2" in args:
+		INSTALL_V2.install(player.body, player.skeleton)
+	if not "--no-climb" in args:
+		climb = INSTALL_CLIMB.install(player)
+		if "--off-handik" in args:
+			player.skeleton.get_node("HandHoldIK").active = false
+		if "--off-ledge" in args:
+			player.skeleton.get_node("LedgeHands").active = false
+		if "--off-lines" in args:
+			for g in [&"rope_swing", &"zipline", &"monkey_bars"]:
+				for n in get_tree().get_nodes_in_group(g):
+					n.queue_free()
 	_pool.target = player
 	_hud()
 
@@ -48,6 +63,24 @@ func _physics_process(_delta: float) -> void:
 	if _pool_check:
 		_pool_step()
 		return
+	if "--perf" in OS.get_cmdline_user_args() and _frames in [240, 540]:
+		print("PERF frame %d: process %.2f ms physics %.2f ms objects %d nodes %d bodies %d fps %d draws %d prims %d" % [_frames, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, Performance.get_monitor(Performance.OBJECT_COUNT), Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS), Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)])
+		if false:
+			var rows := []
+			for n in player.find_children("*", "MeshInstance3D", true, false):
+				var mi := n as MeshInstance3D
+				if mi.mesh != null and mi.visible:
+					var tris := 0
+					for sidx in mi.mesh.get_surface_count():
+						var arrays := mi.mesh.surface_get_arrays(sidx)
+						var idx = arrays[Mesh.ARRAY_INDEX]
+						tris += (idx.size() if idx != null else arrays[Mesh.ARRAY_VERTEX].size()) / 3
+					rows.append([tris, String(mi.get_path()).trim_prefix(String(player.get_path())), mi.mesh.get_class(), mi.cast_shadow])
+			rows.sort_custom(func(a, b): return a[0] > b[0])
+			for r in rows.slice(0, 8):
+				print("PERFMESH ", r)
+		if _frames == 540:
+			get_tree().quit()
 	if _smoke and _frames == 90:
 		var ok := climb != null and player.is_on_floor() and absf(player.global_position.y) < 0.3
 		print("PLAYGROUND_%s state=%d y=%.2f floor=%s" % ["OK" if ok else "FAIL", climb.state, player.global_position.y, player.is_on_floor()])
@@ -256,3 +289,13 @@ func _hud() -> void:
 	label.text = "CLIMB PLAYGROUND  -  stations west to east: 1 hold wall, 2 rope swing, 3 monkey bars, 4 beam, 5 ledge walk, 6 cover, 7 zipline, 8 pole / rope, 9 ledge, 10 pool (swim / dive).  Esc frees the mouse."
 	label.position = Vector2(12.0, 8.0)
 	layer.add_child(label)
+
+
+func _floor_only() -> void:
+	var body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	(shape.shape as BoxShape3D).size = Vector3(200.0, 1.0, 200.0)
+	shape.position = Vector3(0.0, -0.5, 0.0)
+	body.add_child(shape)
+	add_child(body)
