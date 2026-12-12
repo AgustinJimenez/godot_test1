@@ -43,6 +43,8 @@ const POLE_BODY_TOP := 1.8 ## m the pole must go above the feet (the hands reach
 const POLE_JUMP_OUT := 3.0
 const POLE_JUMP_UP := 4.0
 const SLIDE_MIN_SPEED := 4.3 ## m/s to start a slide
+const SLIDE_BLEND_IN := 0.35 ## s the run takes to go into the slide clip
+const SLIDE_BLEND_OUT := 0.7 ## s the slide takes to go back to the locomotion
 const SLIDE_TIME := 0.9 ## s
 const WALLRUN_MIN_SPEED := 4.2 ## m/s along the wall to start
 const WALLRUN_TIME := 1.3 ## s at most
@@ -1235,7 +1237,7 @@ func _try_slide() -> bool:
 	if _generated_ok and not _player.body.anim_player.has_animation("moves/" + clip):
 		clip = &"gvhmr_HY_SlideFeet_s0"
 	if _generated_ok and _player.body.anim_player.has_animation("moves/" + clip):
-		_player.body.anim_player.play("moves/" + clip, 0.1, 1.4)
+		_player.body.anim_player.play("moves/" + clip, SLIDE_BLEND_IN, 1.0)
 	state = State.SLIDE
 	slides_made += 1
 	return true
@@ -1260,7 +1262,8 @@ func _slide_step(delta: float) -> void:
 			_player.velocity.y = _player.jump_velocity
 		if clips_ok:
 			_clip = &""
-			_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 300
+			_player.body.climb_exit_blend_time = SLIDE_BLEND_OUT # (from lying to running: slowly, over most of a second)
+			_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 400
 			_player.body._airborne = false
 
 

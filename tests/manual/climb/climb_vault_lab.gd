@@ -53,6 +53,10 @@ var _pole_hand_gap := 0.0
 var _slide := false
 var _slide_mesh_gap := 0.0
 var _slide_feet_angle := 0.0
+var _slide_prev_hips := Quaternion.IDENTITY
+var _slide_hips_into := 0.0
+var _slide_hips_out := 0.0
+var _slide_ended_frame := 0
 var _slide_start := Vector3.ZERO
 var _slide_frame := 0
 var _slide_min_capsule := 9.0
@@ -229,6 +233,17 @@ func _slide_step_lab() -> void:
 		Input.action_press(&"crouch")
 	elif _slide_frame == 52:
 		Input.action_release(&"crouch")
+	var hips_i := player.skeleton.find_bone(player.body.resolve_bone_name(&"Hips"))
+	if hips_i >= 0 and _slide_frame > 40: # (the pelvis turning in one frame: the blend from the run into the slide, and from the slide out of it)
+		var hips_now := player.skeleton.get_bone_pose_rotation(hips_i)
+		var hips_turn := rad_to_deg(_slide_prev_hips.angle_to(hips_now))
+		if climb.state == PlayerClimb.State.SLIDE or _slide_frame < 60:
+			_slide_hips_into = maxf(_slide_hips_into, hips_turn if climb.state == PlayerClimb.State.SLIDE and _slide_ended_frame == 0 else 0.0)
+		if _slide_ended_frame > 0 and _slide_frame <= _slide_ended_frame + 40:
+			_slide_hips_out = maxf(_slide_hips_out, hips_turn)
+		_slide_prev_hips = hips_now
+	if climb.state != PlayerClimb.State.SLIDE and climb.slides_made > 0 and _slide_ended_frame == 0:
+		_slide_ended_frame = _slide_frame
 	if climb.state == PlayerClimb.State.SLIDE:
 		_slide_min_capsule = minf(_slide_min_capsule, player.capsule.height)
 		var hips_bone := player.skeleton.find_bone(player.body.resolve_bone_name(&"Hips")) # (the mesh must stay with the capsule: a clip that travels on its own runs the body ahead of it, then snaps back)
@@ -237,7 +252,7 @@ func _slide_step_lab() -> void:
 			_slide_mesh_gap = maxf(_slide_mesh_gap, Vector2(hips_world.x - player.global_position.x, hips_world.z - player.global_position.z).length())
 			var left_foot := player.skeleton.find_bone(player.body.resolve_bone_name(&"LeftFoot"))
 			var right_foot := player.skeleton.find_bone(player.body.resolve_bone_name(&"RightFoot"))
-			if left_foot >= 0 and right_foot >= 0 and _slide_frame > 62: # (lying: the feet lead in the way it slides, not to one side of it)
+			if left_foot >= 0 and right_foot >= 0 and _slide_frame > 80: # (lying, once the blend into the slide is over: the feet lead in the way it slides, not to one side of it)
 				var feet_mid: Vector3 = player.skeleton.global_transform * ((player.skeleton.get_bone_global_pose(left_foot).origin + player.skeleton.get_bone_global_pose(right_foot).origin) * 0.5)
 				var feet_way := Vector3(feet_mid.x - hips_world.x, 0.0, feet_mid.z - hips_world.z)
 				if feet_way.length() > 0.2:
@@ -257,7 +272,7 @@ func _slide_step_lab() -> void:
 		if climb.state != PlayerClimb.State.FREE or player.capsule.height < 1.5:
 			_failures.append("did not stand up after the slide (state %d, capsule %.2f)" % [climb.state, player.capsule.height])
 		set_physics_process(false)
-		print("SLIDE_CHECK %s slides=%d along=%.1f capsule_min=%.2f mesh_gap=%.2f feet_off=%.0f %s" % ["PASS" if _failures.is_empty() else "FAIL", climb.slides_made, along, _slide_min_capsule, _slide_mesh_gap, _slide_feet_angle, "; ".join(_failures)])
+		print("SLIDE_CHECK %s slides=%d along=%.1f capsule_min=%.2f mesh_gap=%.2f feet_off=%.0f hips_into=%.1f hips_out=%.1f %s" % ["PASS" if _failures.is_empty() else "FAIL", climb.slides_made, along, _slide_min_capsule, _slide_mesh_gap, _slide_feet_angle, _slide_hips_into, _slide_hips_out, "; ".join(_failures)])
 		get_tree().quit(0 if _failures.is_empty() else 1)
 
 
