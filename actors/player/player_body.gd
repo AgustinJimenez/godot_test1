@@ -239,6 +239,13 @@ var locomotion_torso_yaw := 0.0
 var stair_balance_offset := 0.0
 ## The "moves" library for gameplay animations and debug clip retargeting.
 var _lib: AnimationLibrary
+## The standing idle made of the generated one-breath clips with variation (deep breaths, head turns, sways: PlayerIdleVariation). Off by default: the game's idle is still the imported one.
+var generated_idle_enabled := false:
+	set(value):
+		generated_idle_enabled = value
+		if value:
+			_setup_generated_idle()
+var _idle_variation: PlayerIdleVariation
 var _held_pose: Animation
 var _look_pose_modifier: PlayerLookPoseModifier
 var _hand_grip_modifier: PlayerHandGripModifier
@@ -483,6 +490,8 @@ func _build_character_visuals() -> void:
 	PlayerSlopeClips.add_to(lib, self)
 	_lib = lib
 	anim_player.add_animation_library(&"moves", lib)
+	if generated_idle_enabled:
+		_setup_generated_idle()
 	anim_player.animation_finished.connect(_on_animation_finished)
 	if autoplay_default_animation:
 		anim_player.play("moves/unarmed_idle")
@@ -903,6 +912,10 @@ func update_motion(crouched: bool, armed: bool, ground_speed: float,
 		target = &"unarmed_crouch_idle"
 	else:
 		target = &"unarmed_torch_idle" if torch_enabled else &"unarmed_idle"
+		if target == &"unarmed_idle" and _idle_variation != null and _idle_variation.ready:
+			var breath: Dictionary = _idle_variation.step(StringName(String(anim_player.current_animation).trim_prefix("moves/")), anim_player.current_animation_position)
+			target = breath["clip"]
+			rate = breath["rate"]
 	if _hand_grip_modifier != null:
 		_hand_grip_modifier.active = torch_enabled
 	if _torch_arm_modifier != null:
@@ -991,6 +1004,20 @@ var climb_exit_blend_until_msec := 0: ## arming the window gives the clips start
 		climb_exit_blend_until_msec = value
 		climb_exit_blend_time = CLIMB_EXIT_BLEND
 var climb_exit_blend_time := CLIMB_EXIT_BLEND ## the blend the clips started in that window take: a slide asks for a longer one (the body goes from lying to running); back to the default once the window is over
+
+
+## Adds the generated idle takes and their baked variants to the library (the animation player is stopped meanwhile: a library changed under a playing clip crashed before). Idempotent.
+func _setup_generated_idle() -> void:
+	if _lib == null or (_idle_variation != null and _idle_variation.ready):
+		return
+	var was_playing := anim_player.current_animation
+	anim_player.stop()
+	_idle_variation = PlayerIdleVariation.new()
+	if not _idle_variation.setup(_lib, skeleton, _target_humanoid_map):
+		push_warning("PlayerBody: the generated idle needs IdleVariationNative and the HY_Idle_Default_v2 clips")
+		_idle_variation = null
+	if was_playing != &"":
+		anim_player.play(was_playing)
 
 
 func _play_motion(target: StringName, blend_time: float, speed: float = 1.0) -> void:

@@ -57,6 +57,7 @@ func _ready() -> void:
 			for g in [&"rope_swing", &"zipline", &"monkey_bars"]:
 				for n in get_tree().get_nodes_in_group(g):
 					n.queue_free()
+	player.body.generated_idle_enabled = not "--old-idle" in OS.get_cmdline_user_args() # (the generated idle with its breaths, head turns and sways)
 	_pool.target = player
 	_hud()
 
@@ -72,6 +73,9 @@ func _process(delta: float) -> void:
 
 func _physics_process(_delta: float) -> void:
 	_frames += 1
+	if "--idle-check" in OS.get_cmdline_user_args():
+		_idle_check()
+		return
 	if _pool_check:
 		_pool_step()
 		return
@@ -314,3 +318,41 @@ func _floor_only() -> void:
 	shape.position = Vector3(0.0, -0.5, 0.0)
 	body.add_child(shape)
 	add_child(body)
+
+
+var _idle_names: Array[String] = []
+var _idle_steps: Array[float] = []
+var _idle_pose := {}
+var _idle_switch_steps: Array[float] = []
+
+
+## `-- --idle-check`: stands 90 s and logs the clips the generated idle plays; the largest bone turn between two frames at a switch of clip must stay close to the ordinary frame-to-frame motion.
+func _idle_check() -> void:
+	if _frames < 60:
+		return
+	var name := String(player.body.anim_player.current_animation)
+	var switched := _idle_names.is_empty() or _idle_names[-1] != name
+	if switched:
+		_idle_names.append(name)
+	var worst := 0.0
+	for bone in player.skeleton.get_bone_count():
+		var q := player.skeleton.get_bone_pose_rotation(bone)
+		if _idle_pose.has(bone):
+			worst = maxf(worst, (_idle_pose[bone] as Quaternion).angle_to(q))
+		_idle_pose[bone] = q
+	if _frames > 90:
+		(_idle_switch_steps if switched else _idle_steps).append(worst)
+	if _frames == 60 + 90 * 60:
+		var variants := {}
+		for n in _idle_names:
+			var key := n.trim_prefix("moves/gvhmr_HY_Idle_Default_v2").trim_prefix("_2")
+			variants[key] = int(variants.get(key, 0)) + 1
+		_idle_steps.sort()
+		var typical := _idle_steps[_idle_steps.size() / 2]
+		var p99 := _idle_steps[int(_idle_steps.size() * 0.99)]
+		var worst_switch := 0.0
+		for v in _idle_switch_steps:
+			worst_switch = maxf(worst_switch, v)
+		var ok := _idle_names.size() >= 8 and variants.size() >= 3 and worst_switch < maxf(p99 * 3.0, 0.02)
+		print("IDLE_GAME_CHECK %s clips=%d variants=%s step median=%.4f p99=%.4f worst_switch=%.4f" % ["PASS" if ok else "FAIL", _idle_names.size(), variants, typical, p99, worst_switch])
+		get_tree().quit(0 if ok else 1)
