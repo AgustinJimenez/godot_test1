@@ -19,8 +19,8 @@ void ClimbStatesNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("pole_step", "delta", "input", "jump", "crouch"), &ClimbStatesNative::pole_step);
 	ClassDB::bind_method(D_METHOD("bar_begin", "line_from", "line_to", "start_t", "speed", "hands_height", "player_facing"), &ClimbStatesNative::bar_begin);
 	ClassDB::bind_method(D_METHOD("bar_step", "delta", "along", "jump", "crouch"), &ClimbStatesNative::bar_step);
-	ClassDB::bind_method(D_METHOD("swing_begin", "anchor", "length", "hands_at", "velocity", "axis", "gravity", "hands_height"), &ClimbStatesNative::swing_begin);
-	ClassDB::bind_method(D_METHOD("swing_step", "delta", "pump", "jump", "crouch"), &ClimbStatesNative::swing_step);
+	ClassDB::bind_method(D_METHOD("swing_begin", "anchor", "length", "hands_at", "velocity", "axis", "gravity", "hands_height", "min_length", "max_length"), &ClimbStatesNative::swing_begin);
+	ClassDB::bind_method(D_METHOD("swing_step", "delta", "pump", "climb", "jump", "crouch"), &ClimbStatesNative::swing_step);
 	ClassDB::bind_method(D_METHOD("slide_begin", "dir", "speed", "time"), &ClimbStatesNative::slide_begin);
 	ClassDB::bind_method(D_METHOD("slide_step", "delta"), &ClimbStatesNative::slide_step);
 	ClassDB::bind_method(D_METHOD("slide_done", "flat_speed_after_move", "on_floor", "jump"), &ClimbStatesNative::slide_done);
@@ -93,8 +93,10 @@ Dictionary ClimbStatesNative::zip_step(double p_delta, bool p_jump) {
 
 // ---- rope swing
 
-void ClimbStatesNative::swing_begin(const Vector3 &p_anchor, double p_length, const Vector3 &p_hands_at, const Vector3 &p_velocity, const Vector3 &p_axis, double p_gravity, double p_hands_height) {
+void ClimbStatesNative::swing_begin(const Vector3 &p_anchor, double p_length, const Vector3 &p_hands_at, const Vector3 &p_velocity, const Vector3 &p_axis, double p_gravity, double p_hands_height, double p_min_length, double p_max_length) {
 	r_anchor = p_anchor;
+	r_min = p_min_length;
+	r_max = std::max(p_max_length, p_min_length);
 	r_length = p_length;
 	r_axis = Vector3(p_axis.x, 0.0, p_axis.z).normalized();
 	r_gravity = p_gravity;
@@ -106,7 +108,14 @@ void ClimbStatesNative::swing_begin(const Vector3 &p_anchor, double p_length, co
 	r_omega = tangent / r_length;
 }
 
-Dictionary ClimbStatesNative::swing_step(double p_delta, double p_pump, bool p_jump, bool p_crouch) {
+Dictionary ClimbStatesNative::swing_step(double p_delta, double p_pump, double p_climb, bool p_jump, bool p_crouch) {
+	if (std::fabs(p_climb) > 0.01) { // (climbing the rope: the pendulum gets shorter / longer, and what swing there is keeps its angular momentum)
+		double speed = p_climb > 0.0 ? r_climb_up : r_climb_down;
+		double new_length = std::min(std::max(r_length - std::min(std::max(p_climb, -1.0), 1.0) * speed * p_delta, r_min), r_max);
+		double ratio = r_length / new_length;
+		r_omega = std::min(std::max(r_omega * ratio * ratio, -2.5), 2.5);
+		r_length = new_length;
+	}
 	// the pendulum: gravity pulls it back, the keys push with the swing (the push is strongest when it moves the way the keys ask), a little air drag
 	double push = std::min(std::max(p_pump, -1.0), 1.0) * r_pump;
 	double alpha = -(r_gravity / r_length) * std::sin(r_theta) + push * (r_omega * p_pump >= 0.0 || std::fabs(r_omega) < 0.2 ? 1.0 : 0.3) - r_damp * r_omega;
@@ -120,6 +129,7 @@ Dictionary ClimbStatesNative::swing_step(double p_delta, double p_pump, bool p_j
 	Dictionary r;
 	r["position"] = tip - Vector3(0, 1, 0) * (real_t)r_hands;
 	r["theta"] = r_theta;
+	r["length"] = r_length;
 	r["facing"] = r_omega >= 0.0 ? r_axis : -r_axis;
 	bool done = false;
 	Vector3 velocity;

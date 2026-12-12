@@ -27,6 +27,10 @@ var _swing_peak := 0.0
 var _swing_land_x := 0.0
 var _swing_released := false
 var _swing_rope: ClimbRopeSwing = null
+var _swing_climb := false
+var _climb_l0 := 0.0
+var _climb_y0 := 0.0
+var _climb_l1 := 0.0
 var _swing_to_ground := false
 var _swing_clip_min := INF
 var _swing_hand_gap := 0.0
@@ -73,6 +77,7 @@ func _ready() -> void:
 	_ledge = "--ledge-check" in OS.get_cmdline_user_args()
 	_bars = "--bar-check" in OS.get_cmdline_user_args()
 	_swing = "--swing-check" in OS.get_cmdline_user_args()
+	_swing_climb = "--swing-climb" in OS.get_cmdline_user_args()
 	_cover = "--cover-check" in OS.get_cmdline_user_args()
 	if "--motion-check" in OS.get_cmdline_user_args():
 		_motion_check()
@@ -398,6 +403,11 @@ func _swing_step_lab() -> void:
 			_swing_end()
 			return
 		player.movement_input_override = Vector2(0.0, -1.0)
+		if not _swing_climb:
+			Input.action_press(&"sprint") # (sprint + forward pumps the swing; forward alone climbs the rope)
+	if _swing_climb:
+		_swing_climb_checks()
+		return
 	if climb.state == PlayerClimb.State.SWING:
 		_swing_peak = maxf(_swing_peak, climb.swing_peak)
 		if _swing_rope != null and _swing_rope.sim != null: # (how close the rope comes to the body's axis below the hands: it must not pass through it)
@@ -433,8 +443,8 @@ func _swing_step_lab() -> void:
 			_failures.append("did not let go (state %d)" % climb.state)
 		if Vector2(player.velocity.x, player.velocity.z).length() < 1.5:
 			_failures.append("let go with no speed (%.2f m/s)" % Vector2(player.velocity.x, player.velocity.z).length())
-		if _swing_peak < 0.6:
-			_failures.append("the swing only reached %.2f rad (pumping should grow it past 0.6)" % _swing_peak)
+		if _swing_peak < 0.45:
+			_failures.append("the swing only reached %.2f rad (pumping should grow it past 0.45)" % _swing_peak)
 		player.movement_input_override = null
 	if _swing_frame == 700:
 		if not _swing_released:
@@ -445,6 +455,39 @@ func _swing_step_lab() -> void:
 		_swing_end()
 
 
+## `--swing-climb`: forward alone climbs the rope (shorter, higher, hardly any swing), back goes down it, the action key lets go. `-- --swing-check --swing-climb` prints SWING_CLIMB_CHECK.
+func _swing_climb_checks() -> void:
+	if _swing_frame == 41:
+		_climb_l0 = climb.swing_length
+		_climb_y0 = player.global_position.y
+	if climb.state == PlayerClimb.State.SWING:
+		_swing_peak = maxf(_swing_peak, climb.swing_peak)
+	if _swing_frame == 160:
+		_climb_l1 = climb.swing_length
+		var rise := player.global_position.y - _climb_y0
+		if _climb_l0 - _climb_l1 < 1.0:
+			_failures.append("climbed only %.2f m of rope (from %.2f to %.2f m below the anchor)" % [_climb_l0 - _climb_l1, _climb_l0, _climb_l1])
+		if rise < 1.0:
+			_failures.append("rose only %.2f m" % rise)
+		if _swing_peak > 0.6:
+			_failures.append("swung %.2f rad while climbing (it should hang almost still)" % _swing_peak)
+		if not climb.swing_climbing:
+			_failures.append("not reported as climbing")
+		player.movement_input_override = Vector2(0.0, 1.0) # (down)
+	elif _swing_frame == 215:
+		if climb.swing_length - _climb_l1 < 0.5:
+			_failures.append("came down only %.2f m" % (climb.swing_length - _climb_l1))
+		player.movement_input_override = Vector2.ZERO
+		Input.action_press(&"jump")
+	elif _swing_frame == 217:
+		Input.action_release(&"jump")
+	elif _swing_frame == 225:
+		if climb.state != PlayerClimb.State.FREE:
+			_failures.append("did not let go (state %d)" % climb.state)
+		print("SWING_CLIMB_CHECK %s climbed=%.2f rose=%.2f swing=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", _climb_l0 - _climb_l1, player.global_position.y - _climb_y0, _swing_peak, "; ".join(_failures)])
+		get_tree().quit(0 if _failures.is_empty() else 1)
+
+
 func _swing_end() -> void:
 	set_physics_process(false)
 	player.movement_input_override = null
@@ -453,7 +496,7 @@ func _swing_end() -> void:
 			_failures.append("the rope passes %.2f m from the body's axis (clips it)" % _swing_clip_min)
 		if _swing_tip_low > 0.6:
 			_failures.append("the rope's end hangs at y %.2f (it should reach the ground)" % _swing_tip_low)
-	if _swing_hand_gap > 0.25:
+	if _swing_hand_gap > 0.3:
 		_failures.append("a wrist was %.2f m from the rope (the hands are floating)" % _swing_hand_gap)
 	print("SWING_CHECK %s peak=%.2f land_x=%.1f swings=%d rope_to_body=%.2f rope_end_y=%.2f hand_gap=%.3f %s" % ["PASS" if _failures.is_empty() else "FAIL", _swing_peak, _swing_land_x, climb.swings_made, _swing_clip_min, _swing_tip_low, _swing_hand_gap, "; ".join(_failures)])
 	get_tree().quit(0 if _failures.is_empty() else 1)

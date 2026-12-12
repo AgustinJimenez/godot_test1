@@ -51,6 +51,12 @@ func pin(index: int, position: Vector3) -> void:
 	_pin_position = position
 
 
+## The rope's node `distance` m from the anchor (the hands' place when the body has climbed there).
+func index_for(distance: float) -> int:
+	var count := maxi(int(length / 0.25), 6)
+	return clampi(roundi(distance / (length / float(count - 1))), 1, count - 2)
+
+
 func unpin() -> void:
 	_pin = -1
 

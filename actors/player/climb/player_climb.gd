@@ -833,13 +833,15 @@ var _overhead_height := ZIP_HANDS_HEIGHT ## kept for the begin of a state (the f
 var _overhead_offset := Vector3.ZERO ## where the posed shoulders' middle is from the body's place (smoothed): the generated hang clips curl and lean the body, so a fixed hang left the hands 0.4 m short of the line
 var _overhead_last := Vector3.ZERO
 var _overhead_known := false
+var _overhead_age := 0
 
 
 ## Fits the body's place so its posed shoulders are under the grip point `line_point`, an arm's reach (0.85 of it) below: the arms then reach the line in any pose the clip passes through.
 func _fit_overhead(line_point: Vector3) -> void:
 	if hands != null and _overhead_known and hands.shoulders.has(&"left") and hands.shoulders.has(&"right"):
 		var middle := ((hands.shoulders[&"left"] as Vector3) + (hands.shoulders[&"right"] as Vector3)) * 0.5
-		_overhead_offset = _overhead_offset.lerp(middle - _overhead_last, 0.3)
+		_overhead_age += 1
+		_overhead_offset = _overhead_offset.lerp(middle - _overhead_last, 0.3 if _overhead_age < 45 else 0.08) # (fast while the pose changes at the grab, then only the clip's average pose: its own cyclic shoulder motion is the arm IK's to follow, not the body's to cancel)
 		_player.global_position = line_point - Vector3.UP * (0.85 * hands.arm_reach()) - _overhead_offset
 	else:
 		_player.global_position = Vector3(_player.global_position.x, line_point.y - _overhead_height, _player.global_position.z)
@@ -850,6 +852,7 @@ func _fit_overhead(line_point: Vector3) -> void:
 
 func _begin_overhead() -> void:
 	_overhead_known = false
+	_overhead_age = 0
 	_overhead_height = ZIP_HANDS_HEIGHT
 
 
@@ -933,8 +936,13 @@ var swing_enabled := true
 var swings_made := 0
 var swing_peak := 0.0 ## the biggest angle the swing has reached (rad, for the lab)
 var swing_theta := 0.0 ## the angle now (rad, + along the swing's axis)
+var swing_length := 0.0 ## how far down the rope the hands are (m from the anchor)
+var swing_climbing := false
 var _swing_rope: ClimbRopeSwing = null
 var _swing_pin := 0
+var _swing_phase := 0.0
+var _swing_climb_amount := 0.0
+var _swing_length_before := 0.0
 var _swing_axis := Vector3.RIGHT
 
 
@@ -960,7 +968,7 @@ func _try_swing() -> bool:
 	var pendulum := maxf(grab.distance_to(best.global_position), 1.5)
 	var flat_velocity := Vector3(_player.velocity.x, 0.0, _player.velocity.z)
 	_swing_axis = flat_velocity.normalized() if flat_velocity.length() > 0.5 else -_player.global_basis.z
-	_states.call(&"swing_begin", best.global_position, pendulum, grab, _player.velocity, _swing_axis, _player.get_gravity().length(), ZIP_HANDS_HEIGHT)
+	_states.call(&"swing_begin", best.global_position, pendulum, grab, _player.velocity, _swing_axis, _player.get_gravity().length(), ZIP_HANDS_HEIGHT, 1.2, maxf(best.length - 0.6, pendulum))
 	_swing_rope = best
 	_swing_pin = int(best_near["index"])
 	_begin_overhead()
@@ -976,19 +984,30 @@ func _swing_step(delta: float) -> void:
 	var input := Input.get_vector(&"move_left", &"move_right", &"move_forward", &"move_back")
 	if _player.movement_input_override is Vector2:
 		input = _player.movement_input_override
-	var r: Dictionary = _states.call(&"swing_step", delta, -input.y, Input.is_action_just_pressed(&"jump"), Input.is_action_just_pressed(&"crouch"))
+	var pumping := Input.is_action_pressed(&"sprint") # (sprint + forward / back pushes the swing; forward / back alone climb up / down the rope)
+	var r: Dictionary = _states.call(&"swing_step", delta, -input.y if pumping else 0.0, 0.0 if pumping else -input.y, Input.is_action_just_pressed(&"jump"), Input.is_action_just_pressed(&"crouch"))
+	swing_climbing = not pumping and absf(input.y) > 0.1
+	if is_instance_valid(_swing_rope):
+		_swing_pin = _swing_rope.index_for(float(r["length"]))
 	_player.global_position = r["position"]
 	face(r["facing"], delta)
 	swing_theta = float(r["theta"])
+	_swing_length_before = swing_length if swing_length > 0.0 else float(r["length"])
+	swing_length = float(r["length"])
 	swing_peak = maxf(swing_peak, absf(swing_theta))
 	if is_instance_valid(_swing_rope):
 		var swing_hands := _player.global_position + Vector3.UP * ZIP_HANDS_HEIGHT
 		_fit_overhead(swing_hands)
 		_swing_rope.pin(_swing_pin, swing_hands) # (the rope's node at the hands goes with them; the part below hangs free, the body pushes it aside)
 		var up_the_rope := (_swing_rope.global_position - swing_hands).normalized()
-		_grip_overhead(swing_hands + up_the_rope * 0.22, swing_hands) # (one hand over the other on the rope)
+		_swing_phase += (_swing_length_before - swing_length) / 0.35 # (one hand-over-hand cycle every 0.35 m of rope)
+		_swing_climb_amount = move_toward(_swing_climb_amount, 1.0 if swing_climbing else 0.0, delta * 6.0)
+		var wave := sin(TAU * _swing_phase) * 0.13 * _swing_climb_amount
+		_grip_overhead(swing_hands + up_the_rope * (0.22 + wave), swing_hands - up_the_rope * wave) # (one hand over the other on the rope; climbing, they take turns reaching up)
 	if _generated_ok:
-		var clip := &"gvhmr_HY_RopeSwing_s2" if _player.body.anim_player.has_animation("moves/gvhmr_HY_RopeSwing_s2") else &"gvhmr_HY_ZipHang_s3"
+		var clip := &"gvhmr_HY_RopeSwing_s2" # (the swing pose for hanging, swinging and climbing: the generated rope climb clip collapses the hips, the hands do the climbing by IK)
+		if not _player.body.anim_player.has_animation("moves/" + clip):
+			clip = &"gvhmr_HY_ZipHang_s3"
 		if clip != _bar_clip and _player.body.anim_player.has_animation("moves/" + clip):
 			_bar_clip = clip
 			_player.body.anim_player.play("moves/" + clip, 0.2, 1.0)
@@ -1096,7 +1115,7 @@ func _try_pole() -> bool:
 	_pole_y = clampf(_player.global_position.y, (found["bottom"] as float) - 1.0, (found["top"] as float) - POLE_BODY_TOP)
 	_pole_moving = 0.0
 	_states.call(&"pole_begin", found["axis"], found["radius"], found["top"], found["bottom"], _pole_angle, _pole_y, POLE_UP_SPEED, POLE_DOWN_SPEED, POLE_TURN_SPEED, POLE_OFFSET, POLE_BODY_TOP, POLE_JUMP_OUT, POLE_JUMP_UP)
-	_pole_clip = &"gvhmr_HY_RopeC_s0" if (found["radius"] as float) < POLE_ROPE_RADIUS else &"gvhmr_HY_PoleUp_s0" # (a rope: the thin one, the picked rope variant)
+	_pole_clip = &"gvhmr_HY_PoleUp_s0" # (a rope too: the generated rope clip collapses the hips, so the wrists could not stay on a thin rope; the hands are on it by IK either way)
 	if not (_generated_ok and _player.body.anim_player.has_animation("moves/" + _pole_clip)):
 		_pole_clip = &"gvhmr_HY_PoleUp_s0" # (no rope clip loaded: the pole one)
 	if not (_generated_ok and _player.body.anim_player.has_animation("moves/" + _pole_clip)):
@@ -1112,7 +1131,8 @@ func _try_pole() -> bool:
 func _fit_pole(axis: Vector3, radius: float) -> void:
 	if hands != null and _overhead_known and hands.shoulders.has(&"left") and hands.shoulders.has(&"right"):
 		var middle := ((hands.shoulders[&"left"] as Vector3) + (hands.shoulders[&"right"] as Vector3)) * 0.5
-		_overhead_offset = _overhead_offset.lerp(middle - _overhead_last, 0.3)
+		_overhead_age += 1
+		_overhead_offset = _overhead_offset.lerp(middle - _overhead_last, 0.3 if _overhead_age < 45 else 0.08) # (fast while the pose changes at the grab, then only the clip's average pose: its own cyclic shoulder motion is the arm IK's to follow, not the body's to cancel)
 		var want := Vector3(axis.x, 0.0, axis.z) + _pole_out * (radius + 0.85 * hands.arm_reach())
 		var body := want - Vector3(_overhead_offset.x, 0.0, _overhead_offset.z)
 		_player.global_position = Vector3(body.x, _player.global_position.y, body.z)

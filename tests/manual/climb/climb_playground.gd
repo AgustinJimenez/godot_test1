@@ -55,7 +55,7 @@ func _stations() -> void:
 	add_child(swing)
 	swing.position = Vector3(-16.0, 10.2, 0.0)
 	_box(Vector3(-16.0, 10.5, 0.0), Vector3(0.9, 0.6, 0.9), Color(0.62, 0.27, 0.2)) # (the brick block the rope hangs from)
-	_sign(Vector3(-16.0, 3.4, 2.0), "2  ROPE SWING\nJump at the rope anywhere along it to grab\nW / S pump, jump lets go, crouch drops")
+	_sign(Vector3(-16.0, 3.4, 2.0), "2  ROPE SWING\nJump at the rope anywhere along it to grab\nW / S climb up / down the rope\nsprint + W / S pump the swing, jump lets go, crouch drops")
 	# 3: monkey bars (x = -8): stand under the bar and press jump, W / S along it, jump lets go forward, crouch drops
 	var bars := ClimbMonkeyBars.new()
 	bars.end = Vector3(8.0, 0.0, 0.0)

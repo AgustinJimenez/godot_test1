@@ -28,7 +28,7 @@ class ClimbStatesNative : public RefCounted {
 	double b_t = 0.0, b_speed = 1.3, b_hands = 2.0, b_sign = 1.0, b_moved = 0.0;
 	// rope swing
 	Vector3 r_anchor, r_axis;
-	double r_length = 3.0, r_theta = 0.0, r_omega = 0.0, r_gravity = 9.8, r_pump = 1.4, r_damp = 0.12, r_hands = 2.0, r_limit = 1.35;
+	double r_length = 3.0, r_theta = 0.0, r_omega = 0.0, r_gravity = 9.8, r_pump = 0.9, r_damp = 0.3, r_hands = 2.0, r_limit = 1.0, r_min = 1.2, r_max = 3.0, r_climb_up = 1.1, r_climb_down = 2.0;
 	// slide
 	Vector3 s_dir;
 	double s_speed = 0.0, s_t = 0.0, s_time = 0.9;
@@ -58,9 +58,10 @@ public:
 	// {position, facing, moving, done, velocity}: `p_along` -1..1 the way along the body's facing the keys ask (forward is up the facing direction)
 	Dictionary bar_step(double p_delta, double p_along, bool p_jump, bool p_crouch);
 	// the hands are at `p_hands_at` on the rope that hangs `p_length` from `p_anchor`; the body swings along `p_axis` (horizontal), carrying `p_velocity` (the speed it came with)
-	void swing_begin(const Vector3 &p_anchor, double p_length, const Vector3 &p_hands_at, const Vector3 &p_velocity, const Vector3 &p_axis, double p_gravity, double p_hands_height);
+	void swing_begin(const Vector3 &p_anchor, double p_length, const Vector3 &p_hands_at, const Vector3 &p_velocity, const Vector3 &p_axis, double p_gravity, double p_hands_height, double p_min_length, double p_max_length);
 	// {position, facing, theta, done, velocity}: `p_pump` -1..1 the way along the axis the keys push (forward pumps with the swing)
-	Dictionary swing_step(double p_delta, double p_pump, bool p_jump, bool p_crouch);
+	// `p_climb` -1..1: up the rope (shortens the pendulum) / down it; the result's `length` is where the hands are on the rope now (m from the anchor)
+	Dictionary swing_step(double p_delta, double p_pump, double p_climb, bool p_jump, bool p_crouch);
 	void slide_begin(const Vector3 &p_dir, double p_speed, double p_time);
 	Dictionary slide_step(double p_delta); // {velocity (horizontal), t} for this frame; the script moves the body, then asks slide_done
 	bool slide_done(double p_flat_speed_after_move, bool p_on_floor, bool p_jump) const;
