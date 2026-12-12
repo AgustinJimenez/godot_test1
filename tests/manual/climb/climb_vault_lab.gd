@@ -52,6 +52,7 @@ var _pole_low_y := 0.0
 var _pole_hand_gap := 0.0
 var _slide := false
 var _slide_mesh_gap := 0.0
+var _slide_feet_angle := 0.0
 var _slide_start := Vector3.ZERO
 var _slide_frame := 0
 var _slide_min_capsule := 9.0
@@ -234,6 +235,13 @@ func _slide_step_lab() -> void:
 		if hips_bone >= 0:
 			var hips_world := player.skeleton.global_transform * player.skeleton.get_bone_global_pose(hips_bone).origin
 			_slide_mesh_gap = maxf(_slide_mesh_gap, Vector2(hips_world.x - player.global_position.x, hips_world.z - player.global_position.z).length())
+			var left_foot := player.skeleton.find_bone(player.body.resolve_bone_name(&"LeftFoot"))
+			var right_foot := player.skeleton.find_bone(player.body.resolve_bone_name(&"RightFoot"))
+			if left_foot >= 0 and right_foot >= 0 and _slide_frame > 62: # (lying: the feet lead in the way it slides, not to one side of it)
+				var feet_mid: Vector3 = player.skeleton.global_transform * ((player.skeleton.get_bone_global_pose(left_foot).origin + player.skeleton.get_bone_global_pose(right_foot).origin) * 0.5)
+				var feet_way := Vector3(feet_mid.x - hips_world.x, 0.0, feet_mid.z - hips_world.z)
+				if feet_way.length() > 0.2:
+					_slide_feet_angle = maxf(_slide_feet_angle, absf(rad_to_deg(climb._slide_dir.signed_angle_to(feet_way, Vector3.UP))))
 	if _slide_frame == 200:
 		var along := _slide_start.z - player.global_position.z
 		if climb.slides_made != 1:
@@ -242,12 +250,14 @@ func _slide_step_lab() -> void:
 			_failures.append("the run and slide covered only %.1f m after the key (wanted 3+)" % along)
 		if _slide_mesh_gap > 0.7:
 			_failures.append("the mesh's hips were %.2f m from the capsule in the slide (the clip travels on its own: they must stay together)" % _slide_mesh_gap)
+		if _slide_feet_angle > 30.0:
+			_failures.append("the body lies %.0f deg off the way it slides (the feet should lead)" % _slide_feet_angle)
 		if _slide_min_capsule > 1.4:
 			_failures.append("the capsule stayed %.2f m high in the slide" % _slide_min_capsule)
 		if climb.state != PlayerClimb.State.FREE or player.capsule.height < 1.5:
 			_failures.append("did not stand up after the slide (state %d, capsule %.2f)" % [climb.state, player.capsule.height])
 		set_physics_process(false)
-		print("SLIDE_CHECK %s slides=%d along=%.1f capsule_min=%.2f mesh_gap=%.2f %s" % ["PASS" if _failures.is_empty() else "FAIL", climb.slides_made, along, _slide_min_capsule, _slide_mesh_gap, "; ".join(_failures)])
+		print("SLIDE_CHECK %s slides=%d along=%.1f capsule_min=%.2f mesh_gap=%.2f feet_off=%.0f %s" % ["PASS" if _failures.is_empty() else "FAIL", climb.slides_made, along, _slide_min_capsule, _slide_mesh_gap, _slide_feet_angle, "; ".join(_failures)])
 		get_tree().quit(0 if _failures.is_empty() else 1)
 
 

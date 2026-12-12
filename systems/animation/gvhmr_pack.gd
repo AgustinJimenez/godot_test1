@@ -25,7 +25,7 @@ static func add_to(library: AnimationLibrary, target_skeleton: Skeleton3D, human
 		var clip := retarget(DIR + "json/%s.json" % String(entry.get("source", entry["name"])), target_skeleton, humanoid_map, { # (a derived entry names its source clip)
 			"contacts": DIR + "json/%s_contacts.json" % entry["name"],
 			"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
-			"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)), "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false)), "lock_hips": bool(entry.get("lock_hips", false)), "lock_xz": bool(entry.get("lock_xz", false)), "damp": float(entry.get("damp", 1.0)),
+			"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)), "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false)), "lock_hips": bool(entry.get("lock_hips", false)), "lock_xz": bool(entry.get("lock_xz", false)), "yaw": float(entry.get("yaw", 0.0)), "damp": float(entry.get("damp", 1.0)),
 		})
 		library.add_animation(StringName("gvhmr_" + String(entry["name"])), clip)
 		added += 1
@@ -41,7 +41,7 @@ static func add_named(library: AnimationLibrary, target_skeleton: Skeleton3D, hu
 		var clip := retarget(DIR + "json/%s.json" % String(entry.get("source", entry["name"])), target_skeleton, humanoid_map, { # (a derived entry names its source clip)
 			"contacts": DIR + "json/%s_contacts.json" % entry["name"],
 			"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
-			"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)), "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false)), "lock_hips": bool(entry.get("lock_hips", false)), "lock_xz": bool(entry.get("lock_xz", false)), "damp": float(entry.get("damp", 1.0)),
+			"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)), "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false)), "lock_hips": bool(entry.get("lock_hips", false)), "lock_xz": bool(entry.get("lock_xz", false)), "yaw": float(entry.get("yaw", 0.0)), "damp": float(entry.get("damp", 1.0)),
 		})
 		library.add_animation(StringName("gvhmr_" + String(entry["name"])), clip)
 		added += 1
@@ -95,6 +95,8 @@ static func retarget(source_json: String, target_skeleton: Skeleton3D, humanoid_
 	if options.get("lock_xz", false): # (a clip played while the game moves the body (a slide): the pelvis keeps its height and posture but never leaves the capsule, whatever curve the clip travels on)
 		var hips_rest := target_skeleton.find_bone(StringName(map["Hips"]))
 		_lock_hips_horizontal(result, String(map["Hips"]), target_skeleton.get_bone_rest(hips_rest).origin if hips_rest >= 0 else Vector3.ZERO)
+	if absf(float(options.get("yaw", 0.0))) > 0.01: # (a clip authored with the body turned to one side of the way it travels: the pelvis is turned about the vertical so the clip faces the way the game moves the body)
+		_yaw_hips(result, String(map["Hips"]), deg_to_rad(float(options["yaw"])))
 	if options.get("lock_hips", false): # (the body's own motion is made elsewhere (the hang, held by the hands' IK): the clip moves the limbs and the torso, not the pelvis)
 		_lock_hips(result, String(map["Hips"]))
 	if options.get("flatten_y", false): # (a climb: the body's height is the game's, the clip only moves the limbs; its loop would pop by the height it gained)
@@ -138,6 +140,17 @@ static func _lock_hips_horizontal(animation: Animation, hips: String, rest: Vect
 		for k in animation.track_get_key_count(track):
 			var value := animation.track_get_key_value(track, k) as Vector3
 			animation.track_set_key_value(track, k, Vector3(rest.x, value.y, rest.z)) # (over the capsule's centre: the skeleton's rest place)
+		return
+
+
+## The pelvis turned by `angle` about the vertical over the whole clip (the whole body turns with it).
+static func _yaw_hips(animation: Animation, hips: String, angle: float) -> void:
+	var turn := Quaternion(Vector3.UP, angle)
+	for track in animation.get_track_count():
+		if animation.track_get_type(track) != Animation.TYPE_ROTATION_3D or not String(animation.track_get_path(track)).ends_with(":" + hips):
+			continue
+		for k in animation.track_get_key_count(track):
+			animation.track_set_key_value(track, k, turn * (animation.track_get_key_value(track, k) as Quaternion))
 		return
 
 

@@ -2340,7 +2340,8 @@
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person slides along the ground on their back, feet first, with the legs out in front.",
-  "lock_xz": true
+  "lock_xz": true,
+  "yaw": 70.0
  },
  {
   "name": "HY_SlideLow_s1",
@@ -2354,7 +2355,8 @@
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person slides along the ground on their back, feet first, with the legs out in front.",
-  "lock_xz": true
+  "lock_xz": true,
+  "yaw": 70.0
  },
  {
   "name": "HY_SlideLow_s2",
@@ -2368,7 +2370,8 @@
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person slides along the ground on their back, feet first, with the legs out in front.",
-  "lock_xz": true
+  "lock_xz": true,
+  "yaw": 70.0
  },
  {
   "name": "HY_SlideLow_s3",
@@ -2382,7 +2385,8 @@
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "A person slides along the ground on their back, feet first, with the legs out in front.",
-  "lock_xz": true
+  "lock_xz": true,
+  "yaw": 70.0
  },
  {
   "name": "HY_PullupLedge_s0",
