@@ -1,6 +1,6 @@
 extends Node3D
 ## A reel of catalog clips on a character, for recording (`--write-movie`) and reviewing: every clip of the catalog with the rating `usable` and a name starting with `prefix` (default HY_), one after the other, each
-## with its name on screen. `godot --path . --write-movie reel.avi res://tests/manual/animation/hy_clip_reel.tscn -- reel=1 [prefix=HY_] [only=A,B] [target=res://...character.json] [seconds=2.6]`
+## with its name on screen. `godot --path . --write-movie reel.avi res://tests/manual/animation/hy_clip_reel.tscn -- reel=1 [prefix=HY_] [only=A,B] [target=res://...character.json (default: the IK v2 lab's human avatar)] [seconds=2.6]`
 ## Without `reel=1` it is a viewer instead: a dropdown of every clip of the catalog (any rating, the rating beside the name) with `prefix` (default HY_), the chosen one looping, Prev / Next buttons (or Left / Right), a pause box, an orbit camera (drag with the left or middle mouse button, wheel zooms).
 
 var _clips: Array[String] = []
@@ -34,10 +34,19 @@ func _ready() -> void:
 			options[arg.get_slice("=", 0)] = arg.get_slice("=", 1)
 	_seconds = float(options.get("seconds", "2.6"))
 	_viewer = not options.has("reel") and not options.has("report")
-	var manifest: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(String(options.get("target", "res://assets/models/mixamo_characters/Y Bot.character.json"))))
-	var root: Node = (load(manifest["model_path"]) as PackedScene).instantiate()
-	add_child(root)
-	_skeleton = root.find_child("Skeleton3D", true, false) as Skeleton3D
+	var manifest: Dictionary
+	var root: Node
+	if options.has("target"): # a character json (the reel's old Y Bot)
+		manifest = JSON.parse_string(FileAccess.get_file_as_string(String(options["target"])))
+		root = (load(manifest["model_path"]) as PackedScene).instantiate()
+		add_child(root)
+		_skeleton = root.find_child("Skeleton3D", true, false) as Skeleton3D
+	else: # the foot IK v2 lab's character: the male human avatar with the villager clothes
+		root = HumanAvatar.build({"gender": "male", "clothes": "villager"}, 1, false)
+		add_child(root)
+		_skeleton = root.find_child("Skeleton3D", true, false) as Skeleton3D
+		var prefix_found = HumanoidRetargeter.detect_bone_prefix(_skeleton)
+		manifest = {"humanoid_map": CharacterEditorRigHandler.auto_map(_skeleton) if prefix_found == null or prefix_found == "B-" else CharacterEditorRigHandler.full_map_from_prefix(_skeleton, prefix_found)}
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-45.0, 30.0, 0.0)
 	add_child(light)
