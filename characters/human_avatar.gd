@@ -31,7 +31,7 @@ static func build_saved(character_name: String, dir: String = "user://characters
 	var state: Dictionary = CharacterStore.load_character(dir, character_name)
 	if state.is_empty():
 		return null
-	return build(state, 1, simulate_cloth, hair_async)
+	return build(state, 2, simulate_cloth, hair_async) # (hair level 2: level 1 was 2.9 M primitives in a frame, 17 fps; level 2 is 1.0 M, 40 fps)
 
 
 # The glutes dented when a thigh swung back (the weights changed from the pelvis to the thigh over a few millimetres): HumanRig.smooth_skin averages the weights of the
