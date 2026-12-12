@@ -167,6 +167,20 @@ void ClimbWallNative::start_move(const Vector2 &p_input, const Vector3 &p_player
 }
 
 Dictionary ClimbWallNative::update(double p_delta, const Vector2 &p_input, const Vector3 &p_player, double p_hang_drop) {
+	for (int side = 0; side < 2; side++) { // (a hold that was freed under a hand: the hand takes the other hand's hold; with both gone the wall lets go)
+		if (node(hand_hold[side]) == nullptr) {
+			hand_hold[side] = hand_hold[1 - side];
+		}
+	}
+	if (node(hand_hold[0]) == nullptr || node(hand_hold[1]) == nullptr) {
+		Dictionary gone;
+		gone["done"] = true;
+		gone["position"] = p_player;
+		return gone;
+	}
+	if (moving >= 0 && node(to_hold) == nullptr) {
+		moving = -1; // (the hold the hand was going to is gone)
+	}
 	if (moving >= 0) {
 		t += p_delta;
 		if (t >= MOVE_TIME) {
@@ -179,6 +193,7 @@ Dictionary ClimbWallNative::update(double p_delta, const Vector2 &p_input, const
 	Vector3 goal = body_anchor(p_hang_drop);
 	Vector3 body = p_player.lerp(goal, (real_t)(1.0 - std::exp(-BODY_RATE * p_delta)));
 	Dictionary r;
+	r["done"] = false;
 	r["position"] = body;
 	Dictionary hands;
 	hands["left"] = hand_position(0);

@@ -49,8 +49,9 @@ func _physics_process(_delta: float) -> void:
 		_pool_step()
 		return
 	if _smoke and _frames == 90:
-		print("PLAYGROUND_OK state=%d y=%.2f" % [climb.state, player.global_position.y])
-		get_tree().quit()
+		var ok := climb != null and player.is_on_floor() and absf(player.global_position.y) < 0.3
+		print("PLAYGROUND_%s state=%d y=%.2f floor=%s" % ["OK" if ok else "FAIL", climb.state, player.global_position.y, player.is_on_floor()])
+		get_tree().quit(0 if ok else 1)
 
 
 ## `-- --pool-check`: walks into the pool (it floats), dives (crouch), surfaces (jump), then drops in from the tower (it must end up swimming, with no hard landing). Prints POOL_CHECK.
@@ -93,7 +94,19 @@ func _pool_step() -> void:
 	elif f == 640:
 		if not _pool.swimming:
 			_pool_failures.append("not swimming after dropping in from the tower (y %.2f)" % player.global_position.y)
-	elif f == 680:
+		player.movement_input_override = Vector2(-1.0, 0.0) # (west, toward the steps by the deck)
+	elif f > 640 and f < 900:
+		player.movement_input_override = Vector2(-1.0, 0.0)
+		if _pool.swimming:
+			Input.action_press(&"jump") # (rise onto the steps while floating: held, as a player does)
+		else:
+			Input.action_release(&"jump")
+	elif f == 900:
+		Input.action_release(&"jump")
+		player.movement_input_override = Vector2.ZERO
+		if player.global_position.x > 62.5 or player.global_position.y < -0.6:
+			_pool_failures.append("could not leave the pool by the steps (x %.2f, y %.2f)" % [player.global_position.x, player.global_position.y])
+	elif f == 960:
 		if player.hard_landings + player.landing_rolls != _pool_hard:
 			_pool_failures.append("a hard landing / roll in the water")
 		print("POOL_CHECK %s float_y=%.2f dived_to=%.2f swimming=%s %s" % ["PASS" if _pool_failures.is_empty() else "FAIL", _pool_float_y, _pool_min_y, _pool.swimming, "; ".join(_pool_failures)])
@@ -118,12 +131,12 @@ func _stations() -> void:
 	var bars := ClimbMonkeyBars.new()
 	bars.end = Vector3(8.0, 0.0, 0.0)
 	add_child(bars)
-	bars.position = Vector3(-12.0, 2.75, 0.0)
-	_box(Vector3(-12.0, 1.4, 0.0), Vector3(0.2, 2.8, 0.2))
-	_box(Vector3(-4.0, 1.4, 0.0), Vector3(0.2, 2.8, 0.2))
-	_sign(Vector3(-8.0, 3.4, 2.0), "3  MONKEY BARS\nStand under the bar, jump to grab\nW / S along it, jump lets go, crouch drops")
+	bars.position = Vector3(-10.0, 2.75, 0.0)
+	_box(Vector3(-10.0, 1.4, 0.0), Vector3(0.2, 2.8, 0.2))
+	_box(Vector3(-2.0, 1.4, 0.0), Vector3(0.2, 2.8, 0.2))
+	_sign(Vector3(-6.0, 3.4, 2.0), "3  MONKEY BARS\nStand under the bar, jump to grab\nW / S along it, jump lets go, crouch drops")
 	# 4: a beam (x = 0): steps up (jump), a 1 m platform, an 8 m beam 0.3 m wide, a far platform. Push sideways: a short push is caught, a held one falls. Walk back (S) on the beam: it pivots.
-	_box(Vector3(0.0, 0.25, 1.2), Vector3(3.0, 0.5, 1.2))
+	_box(Vector3(0.0, 0.25, 1.1), Vector3(3.0, 0.5, 1.4))
 	_box(Vector3(0.0, 0.5, -1.0), Vector3(3.0, 1.0, 3.0))
 	_box(Vector3(0.0, 0.5, -6.5), Vector3(0.3, 1.0, 8.0))
 	_box(Vector3(0.0, 0.5, -12.5), Vector3(3.0, 1.0, 4.0))
@@ -134,8 +147,8 @@ func _stations() -> void:
 	_box(Vector3(2.8, 0.25, -2.45), Vector3(2.0, 0.5, 0.7))
 	_sign(Vector3(8.0, 3.0, 1.0), "5  LEDGE WALK\nOnto the ledge by the wall (jump up the steps),\nface the wall, crouch: A / D shuffle, crouch lets go")
 	# 6: cover (x = 16): crouch beside the low wall, A / D slide, hold aim to stand up over it
-	_box(Vector3(16.0, 0.6, -3.0), Vector3(6.0, 1.2, 0.4))
-	_sign(Vector3(16.0, 2.4, 1.0), "6  COVER\nStand at the low wall facing it, press crouch\nA / D slide, hold aim to stand up, crouch leaves")
+	_box(Vector3(17.0, 0.6, -3.0), Vector3(4.0, 1.2, 0.4))
+	_sign(Vector3(17.0, 2.4, 1.0), "6  COVER\nStand at the low wall facing it, press crouch\nA / D slide, hold aim to stand up, crouch leaves")
 	# 7: a zipline (x = 24): stand under the line near its start and press jump; jump lets go
 	var line := ClimbZipline.new()
 	line.end = Vector3(16.0, -0.4, 0.0)
@@ -148,10 +161,13 @@ func _stations() -> void:
 	_pole(Vector3(48.0, 0.0, 0.0), 0.03, 5.0)
 	_sign(Vector3(46.0, 3.0, 2.0), "8  POLE and ROPE\nJump at them, W / S climb, A / D go round\nJump kicks off")
 	# 10: a pool (x = 62 .. 78): a diving tower to jump from (grab its edge: 2.5 m), a 16 x 16 m basin 3 m deep. In the water: jump rises, crouch dives, the swim clips play.
-	_box(Vector3(59.5, 1.25, 0.0), Vector3(3.0, 2.5, 3.0))
+	_box(Vector3(60.5, 1.25, 0.0), Vector3(3.0, 2.5, 3.0)) # (x 59 .. 62: its edge is the pool's edge)
+	for step in 7: # (steps out of the pool, 0.375 m a step (the player steps up 0.4 at most), the top one 0.375 m under the deck, 3 m wide)
+		var top := -0.375 * float(step + 1)
+		_box(Vector3(62.25 + 0.5 * float(step), (-3.0 + top) * 0.5, 0.0), Vector3(0.5, top + 3.0, 3.0), Color(0.6, 0.66, 0.72))
 	_sign(Vector3(70.0, 3.2, 10.0), "10  POOL\nSwim: walk in (over 1 m deep you float), jump rises, crouch dives\nDive: catch the tower's edge (jump at it), walk off it into the water")
 	# 9: a tall wall with a ledge (x = 56): jump to grab the top edge, shimmy, hop up (jump + direction), pull up (W)
-	_box(Vector3(56.0, 2.5, -3.0), Vector3(8.0, 5.0, 2.0))
+	_box(Vector3(56.0, 1.5, -3.0), Vector3(8.0, 3.0, 2.0)) # (3 m: the climb catches an edge up to 3.2 m above the feet)
 	_sign(Vector3(56.0, 3.0, 1.0), "9  LEDGE\nJump at the edge to catch it, A / D shimmy,\nW pulls up, jump + direction hops")
 
 

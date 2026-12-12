@@ -91,6 +91,7 @@ void ClimbFeetNative::glide(double p_e) {
 }
 
 void ClimbFeetNative::reset(double p_body_u, bool p_rephase) {
+	ERR_FAIL_COND_MSG(rng.is_null(), "ClimbFeetNative: no RandomNumberGenerator (set_rng).");
 	u[0] = p_body_u - LATERAL;
 	u[1] = p_body_u + LATERAL;
 	for (int s = 0; s < 2; s++) {
@@ -124,6 +125,7 @@ void ClimbFeetNative::kick(double p_amount) {
 
 // `p_shifting`: the body is moving now (a foot waits for it to stop, the hands' cycle is the pace).
 void ClimbFeetNative::update(double p_body_u, double p_want, bool p_shifting, double p_delta) {
+	ERR_FAIL_COND_MSG(rng.is_null(), "ClimbFeetNative: no RandomNumberGenerator (set_rng).");
 	kick_time += p_delta;
 	for (int s = 0; s < 2; s++) {
 		Hop &p = hop[s];
@@ -223,6 +225,7 @@ void ClimbFeetNative::update(double p_body_u, double p_want, bool p_shifting, do
 
 // One slow step of a foot, in place or a little aside: the body feeling for a better footing while it settles into the hang.
 void ClimbFeetNative::slow_step(const StringName &p_side, double p_by, double p_by_h, double p_duration) {
+	ERR_FAIL_COND_MSG(rng.is_null(), "ClimbFeetNative: no RandomNumberGenerator (set_rng).");
 	int s = side_of(p_side);
 	if (hop[s].on) {
 		return;

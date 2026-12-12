@@ -13,6 +13,11 @@ void ClimbRopeSimNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("step", "delta", "pin", "pin_pos", "body_on", "cap_a", "cap_b", "cap_radius", "floor_y", "gravity"), &ClimbRopeSimNative::step);
 	ClassDB::bind_method(D_METHOD("positions"), &ClimbRopeSimNative::positions);
 	ClassDB::bind_method(D_METHOD("set_positions", "positions"), &ClimbRopeSimNative::set_positions);
+	ClassDB::bind_method(D_METHOD("set_bodies", "ids", "segment_length"), &ClimbRopeSimNative::set_bodies);
+	ClassDB::bind_method(D_METHOD("sync_from_bodies"), &ClimbRopeSimNative::sync_from_bodies);
+	ClassDB::bind_method(D_METHOD("push_by", "feet", "radius", "accel", "held", "skip"), &ClimbRopeSimNative::push_by);
+	ClassDB::bind_method(D_METHOD("wake_all"), &ClimbRopeSimNative::wake_all);
+	ClassDB::bind_method(D_METHOD("any_awake"), &ClimbRopeSimNative::any_awake);
 	ClassDB::bind_method(D_METHOD("nearest", "point"), &ClimbRopeSimNative::nearest);
 	ClassDB::bind_method(D_METHOD("tube", "radius", "sides"), &ClimbRopeSimNative::tube);
 }
@@ -127,6 +132,85 @@ void ClimbRopeSimNative::set_positions(const PackedVector3Array &p_positions) {
 		p[i] = p_positions[i];
 		q[i] = p_positions[i];
 	}
+}
+
+void ClimbRopeSimNative::set_bodies(const PackedInt64Array &p_ids, double p_segment_length) {
+	bodies.clear();
+	for (int i = 0; i < p_ids.size(); i++) {
+		bodies.push_back((uint64_t)p_ids[i]);
+	}
+	body_half = p_segment_length * 0.5;
+}
+
+static RigidBody3D *body_of(uint64_t p_id) {
+	return Object::cast_to<RigidBody3D>(ObjectDB::get_instance(p_id));
+}
+
+void ClimbRopeSimNative::sync_from_bodies() {
+	int count = (int)bodies.size();
+	if (count == 0) {
+		return;
+	}
+	p.resize(count + 1);
+	q.resize(count + 1);
+	for (int i = 0; i < count; i++) {
+		RigidBody3D *body = body_of(bodies[i]);
+		if (body == nullptr) {
+			continue;
+		}
+		Transform3D t = body->get_global_transform();
+		Vector3 up_axis = t.basis.get_column(1);
+		p[i] = t.origin + up_axis * (real_t)body_half;
+		if (i == count - 1) {
+			p[count] = t.origin - up_axis * (real_t)body_half;
+		}
+	}
+	q = p;
+}
+
+void ClimbRopeSimNative::push_by(const Vector3 &p_feet, double p_radius, double p_accel, int p_held, int p_skip) {
+	Vector3 a = p_feet + Vector3(0, 1, 0) * (real_t)0.4;
+	Vector3 b = p_feet + Vector3(0, 1, 0) * (real_t)1.4;
+	Vector3 ab = b - a;
+	double ab2 = std::max((double)ab.length_squared(), 1e-9);
+	for (int i = 0; i < (int)bodies.size(); i++) {
+		if (p_held >= 0 && std::abs(i - p_held) <= p_skip) {
+			continue; // (the segments the hands hold are not pushed)
+		}
+		RigidBody3D *body = body_of(bodies[i]);
+		if (body == nullptr) {
+			continue;
+		}
+		Vector3 at = body->get_global_position();
+		double t = std::min(std::max((double)(at - a).dot(ab) / ab2, 0.0), 1.0);
+		Vector3 away = at - (a + ab * (real_t)t);
+		double distance = away.length();
+		double depth = p_radius - distance;
+		if (depth > 0.0) {
+			// a gentle force out of the capsule, the stronger the deeper (an impulse threw the rope 25 m when the player stood on its line)
+			Vector3 dir = distance > 0.05 ? away / (real_t)distance : Vector3((real_t)std::cos(i * 0.7), 0, (real_t)std::sin(i * 0.7));
+			body->apply_central_force(dir * (real_t)(body->get_mass() * p_accel * std::min(depth / p_radius, 1.0)));
+		}
+	}
+}
+
+void ClimbRopeSimNative::wake_all() {
+	for (uint64_t id : bodies) {
+		RigidBody3D *body = body_of(id);
+		if (body != nullptr) {
+			body->set_sleeping(false);
+		}
+	}
+}
+
+bool ClimbRopeSimNative::any_awake() const {
+	for (uint64_t id : bodies) {
+		RigidBody3D *body = body_of(id);
+		if (body != nullptr && !body->is_sleeping()) {
+			return true;
+		}
+	}
+	return false;
 }
 
 Dictionary ClimbRopeSimNative::nearest(const Vector3 &p_point) const {

@@ -31,6 +31,7 @@ var _push_mode := false
 var _push_lowest := INF
 var _push_short := false
 var _push_start := -1
+var _push_on_beam := false
 var _push_arm_motion := 0.0
 var _push_last_left := Vector3.ZERO
 var _turn_phase := 0 # 0 walking out, 1 pivoting / walking back, 2 done
@@ -124,6 +125,8 @@ func _physics_process(_delta: float) -> void:
 func _pushed_until() -> int:
 	if _push_start < 0:
 		_push_start = _frame
+		climb.balance.wobble_peak = 0.0 # (the peak that counts is the push's own, not one from walking onto the beam)
+		_push_on_beam = climb.balance.balancing and player.global_position.y > HEIGHT - 0.1
 	return _push_start + (18 if _push_short else 90)
 
 
@@ -144,6 +147,8 @@ func _push_step() -> void:
 		player.movement_input_override = Vector2.ZERO
 	else:
 		var failures: Array[String] = []
+		if not _push_on_beam:
+			failures.append("the push did not start on the beam")
 		var stayed := _push_lowest > HEIGHT - 0.2
 		if _push_short and not stayed:
 			failures.append("a short push fell")
@@ -154,7 +159,7 @@ func _push_step() -> void:
 		if _push_arm_motion < 0.02:
 			failures.append("the arms did not flail (biggest step %.3f m a frame)" % _push_arm_motion)
 		print("BEAM_PUSH_CHECK %s %s lowest_y=%.2f wobble=%.2f arm_step=%.3f wobbles=%d %s" % ["PASS" if failures.is_empty() else "FAIL", "short" if _push_short else "held", _push_lowest, climb.balance.wobble_peak, _push_arm_motion, climb.balance.wobbles_made, "; ".join(failures)])
-		get_tree().quit()
+		get_tree().quit(0 if failures.is_empty() else 1)
 
 
 func _turn_step() -> void:
@@ -208,7 +213,7 @@ func _finish_turn() -> void:
 		failures.append("it did not walk back (z %.2f)" % _turn_arrived_z)
 	print("BEAM_TURN_CHECK %s pivots=%d turn=%.0fdeg rate=%.0fdeg/s pivot=%.2fs drift=%.2fm speed_after=%.2f %s" % ["PASS" if failures.is_empty() else "FAIL", climb.balance.turns_made,
 			rad_to_deg(_turn_yaw_total), rad_to_deg(_turn_yaw_rate), seconds, _turn_drift, _turn_speed_end, "; ".join(failures)])
-	get_tree().quit()
+	get_tree().quit(0 if failures.is_empty() else 1)
 
 
 func _finish() -> void:
@@ -224,4 +229,4 @@ func _finish() -> void:
 	print("BALANCE_CHECK %s beam_speed=%.2f arm_weight=%.2f arm_spread=%.2f end_speed=%.2f %s" % [
 			"PASS" if failures.is_empty() else "FAIL", _beam_speed, _arm_weight, _arm_spread,
 			_end_speed, "; ".join(failures)])
-	get_tree().quit()
+	get_tree().quit(0 if failures.is_empty() else 1)

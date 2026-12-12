@@ -34,6 +34,8 @@ func begin() -> bool:
 ## lets go of the player (the caller then decides: ledge, drop).
 func update(delta: float, input: Vector2) -> bool:
 	var step: Dictionary = native.update(delta, input, _player.global_position, _climb.hang_drop())
+	if bool(step.get("done", false)):
+		return false # (the holds the hands were on are gone)
 	_player.global_position = step["position"]
 	_climb.face(-normal, delta)
 	var hands := _climb.hands

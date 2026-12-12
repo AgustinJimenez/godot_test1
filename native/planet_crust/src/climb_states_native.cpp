@@ -117,8 +117,9 @@ Dictionary ClimbStatesNative::swing_step(double p_delta, double p_pump, double p
 		r_length = new_length;
 	}
 	// the pendulum: gravity pulls it back, the keys push with the swing (the push is strongest when it moves the way the keys ask), a little air drag
-	double push = std::min(std::max(p_pump, -1.0), 1.0) * r_pump;
-	double alpha = -(r_gravity / r_length) * std::sin(r_theta) + push * (r_omega * p_pump >= 0.0 || std::fabs(r_omega) < 0.2 ? 1.0 : 0.3) - r_damp * r_omega;
+	double facing_sign = r_omega >= 0.0 ? 1.0 : -1.0; // (the body faces the way it swings: "forward" pushes along that, so it always pumps)
+	double push = std::min(std::max(p_pump, -1.0), 1.0) * r_pump * facing_sign;
+	double alpha = -(r_gravity / r_length) * std::sin(r_theta) + push - r_damp * r_omega;
 	r_omega += alpha * p_delta;
 	r_theta += r_omega * p_delta;
 	if (r_theta > r_limit || r_theta < -r_limit) { // (the rope goes slack: it turns back)

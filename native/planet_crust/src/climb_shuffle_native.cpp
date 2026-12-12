@@ -89,6 +89,7 @@ double ClimbShuffleNative::body_speed(double p_want, double p_body_u) const {
 }
 
 void ClimbShuffleNative::update(double p_body_u, double p_want, double p_delta) {
+	ERR_FAIL_COND_MSG(rng.is_null(), "ClimbShuffleNative: no RandomNumberGenerator (set_rng).");
 	for (int i = 0; i < 2; i++) {
 		if (!hop[i].on) {
 			continue;
@@ -152,6 +153,7 @@ void ClimbShuffleNative::update(double p_body_u, double p_want, double p_delta) 
 
 // This cycle's own step, hop time, effort, and now and then a hesitation before it starts. (Each draw its own statement: the order is the chance's order.)
 void ClimbShuffleNative::roll_cycle() {
+	ERR_FAIL_COND_MSG(rng.is_null(), "ClimbShuffleNative: no RandomNumberGenerator (set_rng).");
 	step_now = STEP * rng->randf_range(STEP_VARY_LO, STEP_VARY_HI);
 	hop_time = HOP_TIME * rng->randf_range(HOP_VARY_LO, HOP_VARY_HI);
 	effort = rng->randf_range(EFFORT_LO, EFFORT_HI);

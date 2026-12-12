@@ -218,6 +218,7 @@ Dictionary ClimbHangNative::predict_grab(const Ref<World3D> &p_world, const Vect
 
 // The catch has landed: how long the body needs to be ready (drawn, and more for a hard catch), how far the hips dip, how the legs swing, whether a hand takes a better hold.
 void ClimbHangNative::begin_adapt(double p_impact, double p_scale, double p_hang_blend) {
+	ERR_FAIL_COND_MSG(shuffle.is_null() || feet.is_null(), "ClimbHangNative: setup() was not given the shuffle and the feet.");
 	Ref<RandomNumberGenerator> rng = shuffle->get_rng();
 	double hard = Math::clamp(p_impact / 8.0, 0.0, 1.0);
 	bool calm = p_impact <= 0.01;
@@ -272,6 +273,7 @@ Vector3 ClimbHangNative::settle_offset(double p_time, double p_hang_blend, bool 
 
 // A hand lifts and takes its hold a little aside (the shift is given to the hand for good when it lands), a foot takes one slow step.
 void ClimbHangNative::advance_settling(double p_time) {
+	ERR_FAIL_COND_MSG(shuffle.is_null() || feet.is_null(), "ClimbHangNative: setup() was not given the shuffle and the feet.");
 	for (int side = 0; side < 2; side++) {
 		Regrip &g = regrip[side];
 		if (g.on && !g.done && p_time >= g.t0 + g.dur) {
@@ -308,6 +310,7 @@ double ClimbHangNative::regrip_shift_of(int p_side, double p_time) const {
 
 // A hand slips: it lifts off its hold and shakes back onto it, the body drops and swings back, the legs kick.
 void ClimbHangNative::start_slip(double p_time) {
+	ERR_FAIL_COND_MSG(shuffle.is_null() || feet.is_null(), "ClimbHangNative: setup() was not given the shuffle and the feet.");
 	Ref<RandomNumberGenerator> rng = shuffle->get_rng();
 	int side = rng->randf() < 0.5 ? 0 : 1;
 	double shift = rng->randf_range(-0.04, 0.04);
@@ -347,6 +350,7 @@ Dictionary ClimbHangNative::get_regrip() const {
 
 // The hand first: the body waits for the reaching hand, then shifts over it (along the ledge the probe follows).
 Dictionary ClimbHangNative::shimmy(const Ref<World3D> &p_world, const Dictionary &p_ledge, const Vector2 &p_input, bool p_ready, double p_delta, int64_t p_mask, const TypedArray<RID> &p_exclude) {
+	ERR_FAIL_COND_V_MSG(shuffle.is_null() || feet.is_null(), Dictionary(), "ClimbHangNative: setup() was not given the shuffle and the feet.");
 	Vector3 right = right_of(p_ledge["normal"]);
 	Dictionary ledge = p_ledge;
 	// (a direction with an edge there is a hint of the reach, not a shimmy)
@@ -379,6 +383,7 @@ void ClimbHangNative::settle_shimmy_lift(double p_delta) {
 // With each reach the torso twists and tilts toward the reaching hand and the shoulders lead, the hips dip as the weight goes onto the planted hand and rise as the body shifts; hanging still the
 // body sways, breathes and shifts its weight. Smoothed, so nothing steps. `p_active` false lets the values ease out (the pull-up).
 Dictionary ClimbHangNative::hang_motion(double p_delta, double p_want, const Vector3 &p_right, const Vector3 &p_ledge_point, bool p_active, double p_time, double p_hang_blend, bool p_hanging) {
+	ERR_FAIL_COND_V_MSG(shuffle.is_null() || feet.is_null(), Dictionary(), "ClimbHangNative: setup() was not given the shuffle and the feet.");
 	if (!motion_phased) {
 		Ref<RandomNumberGenerator> rng = shuffle->get_rng();
 		for (int i = 0; i < 6; i++) {
@@ -474,6 +479,15 @@ void ClimbHangNative::clear_motion() {
 	}
 	look_amount = 0.0;
 	look_held = 0.0;
+	look_aim_on = false;
+	hint_amount = 0.0; // (what the climb carried: the hint, the slip, the lifts: nothing of it survives into the next catch)
+	hint_geom = Dictionary();
+	hint_wanted = false;
+	hint_timer = 0.0;
+	hop_hint_k = 0.0;
+	slip_age = 99.0;
+	lift_at_start[0] = 0.0;
+	lift_at_start[1] = 0.0;
 }
 
 // ---- the hint and the look
@@ -488,6 +502,7 @@ Vector2 ClimbHangNative::aim_at(const Vector3 &p_point, const Vector3 &p_normal,
 
 // The look for an edge in the direction held (up, down, diagonal: not along the wall, that is the shimmy), a few times a second; the arm nearer it stretches while there is one.
 void ClimbHangNative::update_hint(const Ref<World3D> &p_world, const Dictionary &p_ledge, const Vector2 &p_input, bool p_ready, bool p_allowed, bool p_jump_held, const Vector3 &p_body, int64_t p_mask, const TypedArray<RID> &p_exclude, double p_delta) {
+	ERR_FAIL_COND_MSG(shuffle.is_null() || feet.is_null(), "ClimbHangNative: setup() was not given the shuffle and the feet.");
 	Ref<RandomNumberGenerator> rng = shuffle->get_rng();
 	bool holding = p_ready && std::fabs(p_input.y) >= 0.35;
 	if (holding) {
@@ -549,6 +564,7 @@ Dictionary ClimbHangNative::hint_hand_ledges(const Dictionary &p_ledge) const {
 // ---- the hop
 
 void ClimbHangNative::hop_begin(const Dictionary &p_ledge, const Dictionary &p_to, const Vector2 &p_direction, const Vector3 &p_body) {
+	ERR_FAIL_COND_MSG(shuffle.is_null() || feet.is_null(), "ClimbHangNative: setup() was not given the shuffle and the feet.");
 	Ref<RandomNumberGenerator> rng = shuffle->get_rng();
 	Dictionary from;
 	from["point"] = p_ledge["point"];
@@ -590,6 +606,7 @@ double ClimbHangNative::hop_hand_lift(int p_side) const {
 }
 
 Dictionary ClimbHangNative::hop_step(double p_delta, double p_hang_drop, double p_hang_back, double p_stance_rate) {
+	ERR_FAIL_COND_V_MSG(shuffle.is_null() || feet.is_null(), Dictionary(), "ClimbHangNative: setup() was not given the shuffle and the feet.");
 	hop_t = std::min(hop_t + p_delta / hop_len, 1.0);
 	double p = hop_t;
 	double e = Math::smoothstep(0.0, 1.0, p);
@@ -634,6 +651,7 @@ Dictionary ClimbHangNative::hop_hand_ledges() const {
 
 // How far the hand is lifted off the ledge: a hop's arc; the pull-up starts from the lift the hand had and eases it out over 0.2 s.
 double ClimbHangNative::hand_lift(const StringName &p_side, bool p_hopping, bool p_hanging, double p_time) const {
+	ERR_FAIL_COND_V_MSG(shuffle.is_null() || feet.is_null(), 0.0, "ClimbHangNative: setup() was not given the shuffle and the feet.");
 	int side = ClimbShuffleNative::side_index(p_side);
 	if (p_hopping) {
 		return hop_hand_lift(side);
@@ -647,6 +665,7 @@ double ClimbHangNative::hand_lift(const StringName &p_side, bool p_hopping, bool
 // ---- the pull-up
 
 void ClimbHangNative::pull_begin(bool p_reverse) {
+	ERR_FAIL_COND_MSG(shuffle.is_null() || feet.is_null(), "ClimbHangNative: setup() was not given the shuffle and the feet.");
 	lift_at_start[0] = p_reverse ? 0.0 : shuffle->lift(side_name(0));
 	lift_at_start[1] = p_reverse ? 0.0 : shuffle->lift(side_name(1));
 	mantle_pull = 0.0;
@@ -740,6 +759,7 @@ double ClimbHangNative::pull_lean(bool p_reverse, double p_at, double p_length, 
 // Where the hands hold and where the feet stand this frame. `p_state` carries what the script knows: hanging, hopping, mantling (the pull-up, not the standing reach), stand_grab, time, body (the
 // capsule's place), hang_mix, foot_head, palm_length, arm_reach, palm_skin, wants_feet.
 Dictionary ClimbHangNative::place(const Dictionary &p_state, const Dictionary &p_ledge, const Dictionary &p_hand_ledges, const Dictionary &p_shoulders, double p_hook, double p_drop, double p_slide) const {
+	ERR_FAIL_COND_V_MSG(shuffle.is_null() || feet.is_null(), Dictionary(), "ClimbHangNative: setup() was not given the shuffle and the feet.");
 	bool hanging = p_state["hanging"];
 	bool hopping = p_state["hopping"];
 	bool mantling = p_state["mantling"];

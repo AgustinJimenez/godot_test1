@@ -234,7 +234,11 @@ func setup(player: Player, hand_modifier: PlayerHandHoldIKModifier) -> PlayerCli
 ## True while climbing owns the player this physics frame.
 func update(delta: float) -> bool:
 	if not enabled or _player == null:
+		if balance != null and _player != null and (balance.balancing or balance.turning or balance.wobble > 0.0):
+			balance.reset() # (the climb is off: the walk speed it slowed on a beam comes back)
 		return false
+	if state != State.FREE and balance != null and (balance.balancing or balance.turning or balance.wobble > 0.0 or balance.arm_weight > 0.0):
+		balance.reset() # (another state has the body: the beam's slow walk, pivot and flailing arms end with it)
 	_cooldown = maxf(_cooldown - delta, 0.0)
 	_foot_ik_hold(state != State.FREE or _fade_out or anticipating)
 	match state:
@@ -796,7 +800,7 @@ func _cover_step(delta: float) -> void:
 	_cover["normal"] = Vector3((hit["normal"] as Vector3).x, 0.0, (hit["normal"] as Vector3).z).normalized()
 	_player.velocity = r["velocity"]
 	_player.move_and_slide()
-	var peek := not _cover_ledge and Input.is_action_pressed(&"aim") # (pop up over the wall to look and aim, duck back down when the key is let go)
+	var peek := not _cover_ledge and _player.firearm_out() == null and Input.is_action_pressed(&"aim") # (pop up over the wall to look and aim, duck back down when the key is let go)
 	if peek and not _cover_peeking:
 		cover_peeks += 1
 	_cover_peeking = peek
@@ -809,6 +813,8 @@ func _cover_step(delta: float) -> void:
 
 
 func _end_cover(push: Vector3) -> void:
+	_cover_ledge = false
+	_cover_peeking = false
 	state = State.FREE
 	_cooldown = 0.2
 	_cover = {}
@@ -944,6 +950,7 @@ var _swing_rope: ClimbRopeSwing = null
 var _swing_pin := 0
 var _swing_phase := 0.0
 var _swing_amplitude := 0.0
+var _swing_pose := false
 var _swing_climb_amount := 0.0
 var _swing_length_before := 0.0
 var _swing_axis := Vector3.RIGHT
@@ -968,17 +975,22 @@ func _try_swing() -> bool:
 	if best == null:
 		return false
 	var grab: Vector3 = best_near["position"] # (it takes hold where its hands are on the rope: the pendulum is as long as the rope above that point)
-	var pendulum := maxf(grab.distance_to(best.global_position), 1.5)
+	var pendulum := maxf(grab.distance_to(best.global_position), 1.2) # (as short as the native state's minimum: the body is put exactly where the hands took hold)
 	var flat_velocity := Vector3(_player.velocity.x, 0.0, _player.velocity.z)
 	_swing_axis = flat_velocity.normalized() if flat_velocity.length() > 0.5 else -_player.global_basis.z
 	_states.call(&"swing_begin", best.global_position, pendulum, grab, _player.velocity, _swing_axis, _player.get_gravity().length(), ZIP_HANDS_HEIGHT, 1.2, maxf(best.length - 0.6, pendulum))
 	_swing_rope = best
 	_swing_pin = int(best_near["index"])
+	swing_length = 0.0 # (a swing starts from nothing: not the last one's length, phase or climbing)
+	_swing_phase = 0.0
+	_swing_climb_amount = 0.0
+	swing_climbing = false
 	_begin_overhead()
 	state = State.SWING
 	swings_made += 1
 	swing_peak = 0.0
 	_swing_amplitude = 0.0
+	_swing_pose = false
 	_bar_clip = &""
 	_player.velocity = Vector3.ZERO
 	return true
@@ -1010,15 +1022,17 @@ func _swing_step(delta: float) -> void:
 		_grip_overhead(swing_hands + up_the_rope * (0.22 + wave), swing_hands - up_the_rope * wave) # (one hand over the other on the rope; climbing, they take turns reaching up)
 	if _generated_ok:
 		_swing_amplitude = maxf(absf(swing_theta), _swing_amplitude - delta * 0.5) # (how much of a swing there is, falling away when it dies down)
-		var clip := &"gvhmr_HY_RopeSwing_s2" if _swing_amplitude > 0.35 else &"gvhmr_HY_ZipHang_s3" # (a swing: the generated swing pose, legs thrown forward; hanging or climbing: the calm hang, the hands do the climbing by IK; the generated rope climb clip collapses the hips)
+		if _swing_amplitude > 0.35: # (a swing: the swing pose; back to the calm hang only when it has all but stopped: one threshold made the pose switch, and the shoulders pop, as the swing died down)
+			_swing_pose = true
+		elif _swing_amplitude < 0.2:
+			_swing_pose = false
+		var clip := &"gvhmr_HY_RopeSwing_s2" if _swing_pose else &"gvhmr_HY_ZipHang_s3" # (a swing: the generated swing pose, legs thrown forward; hanging or climbing: the calm hang, the hands do the climbing by IK; the generated rope climb clip collapses the hips)
 		if not _player.body.anim_player.has_animation("moves/" + clip):
 			clip = &"gvhmr_HY_ZipHang_s3"
 		if clip != _bar_clip and _player.body.anim_player.has_animation("moves/" + clip):
 			_bar_clip = clip
 			_player.body.anim_player.play("moves/" + clip, 0.2, 1.0)
 	if bool(r["done"]):
-		if is_instance_valid(_swing_rope):
-			_swing_rope.unpin()
 		_end_bar(r["velocity"])
 
 
@@ -1079,6 +1093,7 @@ func _bar_step(delta: float) -> void:
 
 
 func _end_bar(velocity: Vector3) -> void:
+	_release_swing()
 	state = State.FREE
 	_fade_out = hands != null and _ik_blend > 0.0 # (the hands let go of the line over the IK fade)
 	_cooldown = 0.5
@@ -1098,6 +1113,7 @@ var _pole_angle := 0.0
 var _pole_y := 0.0
 var _pole_moving := 0.0
 var _pole_probe := 0.0
+var _pole_misses := 0
 var _pole_phase := 0.0
 var _pole_out := Vector3.BACK
 var _pole_clip := &""
@@ -1125,6 +1141,7 @@ func _try_pole() -> bool:
 		_pole_clip = &"gvhmr_HY_PoleUp_s0" # (no rope clip loaded: the pole one)
 	if not (_generated_ok and _player.body.anim_player.has_animation("moves/" + _pole_clip)):
 		_pole_clip = &""
+	_pole_misses = 0
 	_begin_overhead()
 	state = State.POLE
 	poles_made += 1
@@ -1174,12 +1191,15 @@ func _pole_step(delta: float) -> void:
 		_pole_probe = 0.2
 		var again := ClimbProbe.find_pole(_player.get_world_3d(), Vector3(axis.x, _pole_y, axis.z) + _pole_out * (radius + 0.5), -_pole_out, _player.collision_mask, [_player.get_rid()])
 		if not again.is_empty():
+			_pole_misses = 0
 			_pole["top"] = maxf(float(_pole["top"]), float(again["top"]))
 			_pole["bottom"] = minf(float(_pole["bottom"]), float(again["bottom"]))
 			_states.call(&"pole_set_ends", _pole["top"], _pole["bottom"])
 		elif _pole_y > float(_pole["bottom"]) + 1.0:
-			_pole["top"] = _pole_y + POLE_BODY_TOP - 0.3 # (nothing there: the top of the pole is at the hands)
-			_states.call(&"pole_set_ends", _pole["top"], _pole["bottom"])
+			_pole_misses += 1
+			if _pole_misses >= 3: # (nothing there three looks running: the top of the pole is at the hands; one missed look (a collar, a bracket) is not the end of it)
+				_pole["top"] = _pole_y + POLE_BODY_TOP - 0.3
+				_states.call(&"pole_set_ends", _pole["top"], _pole["bottom"])
 	var r: Dictionary = _states.call(&"pole_step", delta, input, Input.is_action_just_pressed(&"jump"), Input.is_action_just_pressed(&"crouch"))
 	_pole_y = r["y"]
 	_pole_out = -(r["facing"] as Vector3)
@@ -1262,8 +1282,8 @@ func _slide_step(delta: float) -> void:
 			_player.velocity.y = _player.jump_velocity
 		if clips_ok:
 			_clip = &""
-			_player.body.climb_exit_blend_time = SLIDE_BLEND_OUT # (from lying to running: slowly, over most of a second)
 			_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 400
+			_player.body.climb_exit_blend_time = SLIDE_BLEND_OUT # (from lying to running: slowly, over most of a second; set after the window, which resets it to the default)
 			_player.body._airborne = false
 
 
@@ -1449,6 +1469,13 @@ func _leap(normal: Vector3, input: Vector2) -> void:
 
 
 ## Lets go of everything (the climbing is switched off).
+## The rope the body swung on lets go of the hands (whatever way the swing ended).
+func _release_swing() -> void:
+	if is_instance_valid(_swing_rope):
+		_swing_rope.unpin()
+		_swing_rope = null
+
+
 func release() -> void:
 	if state != State.FREE:
 		_finish(Vector3.ZERO)
@@ -1510,9 +1537,13 @@ func _try_drop_to_hang() -> bool:
 
 
 func _finish(velocity: Vector3) -> void:
+	if state == State.COVER or state == State.SLIDE:
+		_player._crouched = false # (let go of while crouched in cover or in a slide: it stands)
+	_release_swing()
 	state = State.FREE
 	_clear_lean()
-	core.clear_motion() # (the body's movement and the look start from nothing next time)
+	if core != null:
+		core.clear_motion() # (the body's movement and the look start from nothing next time)
 	if ledge_hands != null:
 		ledge_hands.head_yaw = 0.0
 		ledge_hands.head_pitch = 0.0
@@ -1625,7 +1656,9 @@ func _on_wall(delta: float) -> void:
 			_hands_ready = false
 			state = State.HANG
 			return
-	_wall.update(delta, input)
+	if not _wall.update(delta, input): # (the holds the hands were on are gone)
+		_finish(_wall.normal)
+		return
 	_down_time = _down_time + delta if input.y > 0.5 and _wall.pick_blocked(input) else 0.0
 	if _down_time > 0.6: # nothing lower to hold: let go
 		_finish(_wall.normal * 1.0)
@@ -1671,8 +1704,9 @@ func balance_animate() -> void:
 	elif _beam_clip_on:
 		_beam_clip_on = false
 		_player.body.climb_exit_blend_until_msec = Time.get_ticks_msec() + 300
-		_player.body._airborne = false
-		anim.play("moves/unarmed_idle", 0.25, 1.0)
+		if _player.is_on_floor(): # (in the air the locomotion's own jump / fall clip is already the one playing: forcing the idle there showed a standing body mid-jump)
+			_player.body._airborne = false
+			anim.play("moves/unarmed_idle", 0.25, 1.0)
 
 
 func use_clips(wrist_hang := WRIST_HANG, wrist_up := WRIST_UP, hang_back := HANG_BACK,

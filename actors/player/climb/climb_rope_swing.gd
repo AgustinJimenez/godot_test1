@@ -12,7 +12,7 @@ const ROPE_LAYER := 1 << 19 ## the physics layer the rope's bodies are on (layer
 @export var thickness := 0.03
 @export var color := Color(0.9, 0.76, 0.3) ## the rope's colour (a yellowish hemp)
 @export var floor_y := 0.0 ## the floor the verlet rope lies on (the bodies meet the real floor)
-@export var body_radius := 0.48 ## m the player's body pushes the rope out to
+@export var body_radius := 0.52 ## m the player's body pushes the rope out to (the capsule's own radius is about 0.3)
 @export var use_bodies := true ## Jolt bodies and joints (false: the C++ verlet chain)
 @export var segment_length := 0.4 ## m of one body of the chain
 @export var segment_mass := 0.15
@@ -28,6 +28,8 @@ var _anchor_body: StaticBody3D
 var _hand_body: AnimatableBody3D = null
 var _hand_joint: PinJoint3D = null
 var _hand_segment := -1
+var _player: Node3D
+var _asleep_drawn := false
 var _pin_offset := Vector3.ZERO ## from the hands to the rope's own axis at the segment held: the hand body starts on the rope and slides onto the hands
 var _pin_age := 0.0
 
@@ -51,7 +53,7 @@ func _ensure() -> void:
 	_instance.global_transform = Transform3D.IDENTITY
 	if use_bodies:
 		_build_chain()
-		sim.set_positions(_node_positions())
+		sim.sync_from_bodies()
 	else:
 		sim.setup(global_position, length, maxi(int(length / 0.25), 6))
 	_rebuild()
@@ -76,7 +78,7 @@ func _build_chain() -> void:
 		body.angular_damp = 4.0
 		body.collision_layer = ROPE_LAYER
 		body.collision_mask = 1
-		body.can_sleep = false
+		body.can_sleep = true # (a rope nobody touches sleeps: no cost; the climb and the push wake it)
 		var shape := CollisionShape3D.new()
 		var capsule := CapsuleShape3D.new()
 		capsule.radius = thickness + 0.01
@@ -92,21 +94,10 @@ func _build_chain() -> void:
 		joint.node_b = joint.get_path_to(body)
 		_segments.append(body)
 		above = body
-
-
-## The nodes of the rope: the top of each segment, then the bottom of the last.
-func _node_positions() -> PackedVector3Array:
-	var points := PackedVector3Array()
-	var half := segment_half()
+	var ids := PackedInt64Array()
 	for body in _segments:
-		points.append(body.global_position + body.global_basis.y * half)
-	var last := _segments[_segments.size() - 1]
-	points.append(last.global_position - last.global_basis.y * half)
-	return points
-
-
-func segment_half() -> float:
-	return length / float(maxi(_segments.size(), 1)) * 0.5
+		ids.append(body.get_instance_id())
+	sim.set_bodies(ids, seg) # (the loops over the bodies (the push, the node positions) are native)
 
 
 ## The nodes of the rope now (world space), whichever way it is simulated.
@@ -142,42 +133,32 @@ func _physics_process(delta: float) -> void:
 	if sim == null:
 		return
 	_ensure()
-	var player := get_tree().get_first_node_in_group(&"player") as Node3D
+	if not is_instance_valid(_player):
+		_player = get_tree().get_first_node_in_group(&"player") as Node3D # (looked up once, not per frame)
+	var player := _player
 	if use_bodies:
-		_push_by(player)
+		if player != null:
+			sim.push_by(player.global_position, body_radius, 250.0, _hand_segment, 1) # (a gentle force out of the body's capsule: the rope does not collide with it)
 		_follow_pin()
-		sim.set_positions(_node_positions())
+		if _pin >= 0:
+			sim.wake_all() # (the hands drag the chain: it must not sleep)
+		if _pin < 0 and not sim.any_awake() and _asleep_drawn:
+			return # (asleep and drawn: nothing to rebuild)
+		_asleep_drawn = not sim.any_awake()
+		sim.sync_from_bodies()
 	else:
 		var feet := player.global_position if player != null else Vector3.ZERO
 		sim.step(delta, _pin, _pin_position, player != null, feet + Vector3.UP * 0.4, feet + Vector3.UP * 1.4, body_radius, floor_y, 9.8)
 	_rebuild()
 
 
-## The player's body is not a collider of the rope (it would block and jam the body): segments inside its capsule get an impulse out of it.
-func _push_by(player: Node3D) -> void:
-	if player == null:
-		return
-	var a := player.global_position + Vector3.UP * 0.4
-	var b := player.global_position + Vector3.UP * 1.4
-	var ab := b - a
-	for i in _segments.size():
-		if _hand_segment >= 0 and absi(i - _hand_segment) <= 1:
-			continue # (the segments the hands hold are not pushed)
-		var body := _segments[i]
-		var t := clampf((body.global_position - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
-		var away := body.global_position - (a + ab * t)
-		var depth := body_radius - away.length()
-		if depth > 0.0:
-			# a gentle force out of the capsule, the stronger the deeper (at most 90 m/s^2): an impulse here threw the rope 25 m when the player stood on its line
-			var dir := away.normalized() if away.length() > 0.05 else Vector3(1.0, 0.0, 0.0).rotated(Vector3.UP, float(i) * 0.7)
-			body.apply_central_force(dir * body.mass * 90.0 * clampf(depth / body_radius, 0.0, 1.0))
-
-
 ## While the climb holds the rope: a kinematic body at the hands, joined to the segment there; it goes with the hands, the joint drags the chain.
 func _follow_pin() -> void:
 	if _pin < 0:
 		if _hand_joint != null:
+			remove_child(_hand_joint)
 			_hand_joint.queue_free()
+			remove_child(_hand_body)
 			_hand_body.queue_free()
 			_hand_joint = null
 			_hand_body = null
@@ -186,9 +167,10 @@ func _follow_pin() -> void:
 	var segment := clampi(_pin, 0, _segments.size() - 1)
 	if _hand_joint == null or segment != _hand_segment:
 		if _hand_joint != null:
+			remove_child(_hand_joint) # (out of the world at once: queue_free alone leaves the old joint pulling for a tick beside the new one)
 			_hand_joint.queue_free()
 		var body := _segments[segment]
-		var half := segment_half()
+		var half := length / float(maxi(_segments.size(), 1)) * 0.5
 		var on_axis := Geometry3D.get_closest_point_to_segment(_pin_position, body.global_position - body.global_basis.y * half, body.global_position + body.global_basis.y * half)
 		_pin_offset = on_axis - _pin_position # (the hands first touched the rope up to a metre from where its segment is now: the joint holds the rope's own axis there, the hand body slides onto the hands)
 		_pin_age = 0.0

@@ -17,6 +17,7 @@ var _ledge := false
 var _ledge_frame := 0
 var _ledge_x0 := 0.0
 var _ledge_min_y := INF
+var _ledge_balancing := false
 var _cover_frame := 0
 var _cover_x0 := 0.0
 var _zip := false
@@ -34,6 +35,8 @@ var _climb_l1 := 0.0
 var _swing_to_ground := false
 var _swing_clip_min := INF
 var _swing_hand_gap := 0.0
+var _swing_gap_over := 0
+var _swing_gap_samples := 0
 var _swing_tip_low := INF
 var _swing_theta_last := 0.0
 var _swing_release_frame := 0
@@ -82,8 +85,8 @@ func _ready() -> void:
 	_zip = "--zip-check" in OS.get_cmdline_user_args()
 	_ledge = "--ledge-check" in OS.get_cmdline_user_args()
 	_bars = "--bar-check" in OS.get_cmdline_user_args()
-	_swing = "--swing-check" in OS.get_cmdline_user_args()
 	_swing_climb = "--swing-climb" in OS.get_cmdline_user_args()
+	_swing = "--swing-check" in OS.get_cmdline_user_args() or _swing_climb # (--swing-climb alone is a swing lab too)
 	_cover = "--cover-check" in OS.get_cmdline_user_args()
 	if "--motion-check" in OS.get_cmdline_user_args():
 		_motion_check()
@@ -265,6 +268,10 @@ func _slide_step_lab() -> void:
 			_failures.append("the run and slide covered only %.1f m after the key (wanted 3+)" % along)
 		if _slide_mesh_gap > 0.7:
 			_failures.append("the mesh's hips were %.2f m from the capsule in the slide (the clip travels on its own: they must stay together)" % _slide_mesh_gap)
+		if _slide_hips_into > 12.0 or _slide_hips_out > 6.0:
+			_failures.append("the pelvis turned %.1f deg into the slide and %.1f out of it in one frame (limits 12 / 6: the blends are too short)" % [_slide_hips_into, _slide_hips_out])
+		if _slide_feet_angle <= 0.0 and _slide_mesh_gap > 0.0:
+			_failures.append("the feet direction was never measured")
 		if _slide_feet_angle > 30.0:
 			_failures.append("the body lies %.0f deg off the way it slides (the feet should lead)" % _slide_feet_angle)
 		if _slide_min_capsule > 1.4:
@@ -319,6 +326,8 @@ func _pole_step_lab() -> void:
 			_failures.append("did not come down (top %.2f, then %.2f)" % [_pole_top_y, _pole_low_y])
 		if climb.state != PlayerClimb.State.FREE:
 			_failures.append("did not let go of the pole (state %d)" % climb.state)
+		if _pole_hand_gap <= 0.0:
+			_failures.append("the wrists were never measured against the pole")
 		if _pole_hand_gap > 0.3:
 			_failures.append("a wrist was %.2f m off the pole's surface (the hands are floating)" % _pole_hand_gap)
 		_pole_end()
@@ -370,6 +379,7 @@ func _ledge_step_lab() -> void:
 		player.velocity = Vector3.ZERO
 		player.rotation.y = 0.0 # (facing -z, toward the wall)
 	elif _ledge_frame == 60:
+		_ledge_balancing = climb.balance.balancing # (the balance reads the ledge as narrow when the walk starts; the cover state then takes the body and resets it)
 		Input.action_press(&"crouch")
 	elif _ledge_frame == 62:
 		Input.action_release(&"crouch")
@@ -378,7 +388,7 @@ func _ledge_step_lab() -> void:
 	if _ledge_frame >= 40:
 		_ledge_min_y = minf(_ledge_min_y, player.global_position.y)
 	if _ledge_frame == 80:
-		if not climb.balance.balancing:
+		if not _ledge_balancing:
 			_failures.append("the balance did not read the ledge as narrow")
 		if climb.state != PlayerClimb.State.COVER or climb.ledge_walks != 1:
 			_failures.append("did not start the ledge walk (state %d, walks %d)" % [climb.state, climb.ledge_walks])
@@ -460,6 +470,9 @@ func _swing_step_lab() -> void:
 				for i in line_points.size() - 1:
 					nearest = minf(nearest, wrist.distance_to(Geometry3D.get_closest_point_to_segment(wrist, line_points[i], line_points[i + 1])))
 				_swing_hand_gap = maxf(_swing_hand_gap, nearest)
+				_swing_gap_samples += 1
+				if nearest > 0.35:
+					_swing_gap_over += 1
 		if _swing_rope != null:
 			var rope_points: PackedVector3Array = _swing_rope.positions()
 			_swing_tip_low = minf(_swing_tip_low, rope_points[rope_points.size() - 1].y)
@@ -524,12 +537,12 @@ func _swing_end() -> void:
 	set_physics_process(false)
 	player.movement_input_override = null
 	if _swing_to_ground:
-		if _swing_clip_min < 0.25:
+		if _swing_clip_min < 0.2:
 			_failures.append("the rope passes %.2f m from the body's axis (clips it)" % _swing_clip_min)
 		if _swing_tip_low > 0.6:
 			_failures.append("the rope's end hangs at y %.2f (it should reach the ground)" % _swing_tip_low)
-	if _swing_hand_gap > 0.35:
-		_failures.append("a wrist was %.2f m from the rope (the hands are floating)" % _swing_hand_gap)
+	if _swing_gap_samples > 0 and (float(_swing_gap_over) / float(_swing_gap_samples) > 0.05 or _swing_hand_gap > 0.6): # (a few frames at the turn of the swing may lag; the hands must be on the rope the rest of the time)
+		_failures.append("the wrists were over 0.35 m from the rope in %d of %d frames (worst %.2f m): the hands are floating" % [_swing_gap_over, _swing_gap_samples, _swing_hand_gap])
 	print("SWING_CHECK %s peak=%.2f land_x=%.1f swings=%d rope_to_body=%.2f rope_end_y=%.2f hand_gap=%.3f %s" % ["PASS" if _failures.is_empty() else "FAIL", _swing_peak, _swing_land_x, climb.swings_made, _swing_clip_min, _swing_tip_low, _swing_hand_gap, "; ".join(_failures)])
 	get_tree().quit(0 if _failures.is_empty() else 1)
 

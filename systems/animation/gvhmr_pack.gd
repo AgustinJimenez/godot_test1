@@ -14,6 +14,22 @@ static func catalog() -> Array:
 	return JSON.parse_string(FileAccess.get_file_as_string(path))
 
 
+## The json a catalog entry is made from (a derived entry, a reversed climb, names its source clip).
+static func source_path(entry: Dictionary) -> String:
+	return DIR + "json/%s.json" % String(entry.get("source", entry["name"]))
+
+
+## The retarget options of a catalog entry: every flag it carries (the game and the character editor build them the same way).
+static func options_of(entry: Dictionary) -> Dictionary:
+	return {
+		"contacts": DIR + "json/%s_contacts.json" % entry["name"],
+		"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
+		"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)), "flatten_y": bool(entry.get("flatten_y", false)),
+		"reverse": bool(entry.get("reverse", false)), "lock_hips": bool(entry.get("lock_hips", false)), "lock_xz": bool(entry.get("lock_xz", false)),
+		"yaw": float(entry.get("yaw", 0.0)), "damp": float(entry.get("damp", 1.0)),
+	}
+
+
 ## Adds the catalog clips with one of `ratings` to `library` as "gvhmr_<Name>", retargeted onto `target_skeleton`
 ## (`humanoid_map` is a catalog character's role -> bone name map). Returns how many were added.
 static func add_to(library: AnimationLibrary, target_skeleton: Skeleton3D, humanoid_map: Dictionary,
@@ -22,11 +38,7 @@ static func add_to(library: AnimationLibrary, target_skeleton: Skeleton3D, human
 	for entry: Dictionary in catalog():
 		if not ratings.has(String(entry.get("rating", ""))):
 			continue
-		var clip := retarget(DIR + "json/%s.json" % String(entry.get("source", entry["name"])), target_skeleton, humanoid_map, { # (a derived entry names its source clip)
-			"contacts": DIR + "json/%s_contacts.json" % entry["name"],
-			"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
-			"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)), "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false)), "lock_hips": bool(entry.get("lock_hips", false)), "lock_xz": bool(entry.get("lock_xz", false)), "yaw": float(entry.get("yaw", 0.0)), "damp": float(entry.get("damp", 1.0)),
-		})
+		var clip := retarget(source_path(entry), target_skeleton, humanoid_map, options_of(entry))
 		library.add_animation(StringName("gvhmr_" + String(entry["name"])), clip)
 		added += 1
 	return added
@@ -38,11 +50,7 @@ static func add_named(library: AnimationLibrary, target_skeleton: Skeleton3D, hu
 	for entry: Dictionary in catalog():
 		if not names.has(String(entry["name"])) or library.has_animation(StringName("gvhmr_" + String(entry["name"]))):
 			continue
-		var clip := retarget(DIR + "json/%s.json" % String(entry.get("source", entry["name"])), target_skeleton, humanoid_map, { # (a derived entry names its source clip)
-			"contacts": DIR + "json/%s_contacts.json" % entry["name"],
-			"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
-			"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)), "flatten_y": bool(entry.get("flatten_y", false)), "reverse": bool(entry.get("reverse", false)), "lock_hips": bool(entry.get("lock_hips", false)), "lock_xz": bool(entry.get("lock_xz", false)), "yaw": float(entry.get("yaw", 0.0)), "damp": float(entry.get("damp", 1.0)),
-		})
+		var clip := retarget(source_path(entry), target_skeleton, humanoid_map, options_of(entry))
 		library.add_animation(StringName("gvhmr_" + String(entry["name"])), clip)
 		added += 1
 	return added
@@ -79,14 +87,13 @@ static func retarget(source_json: String, target_skeleton: Skeleton3D, humanoid_
 			[map["LeftUpLeg"], map["LeftLeg"], map["LeftFoot"]], [map["RightUpLeg"], map["RightLeg"], map["RightFoot"]]]}
 	var hips_args := ["left_hip", "right_hip", map["LeftUpLeg"], map["RightUpLeg"]]
 	var force_loop: bool = options.get("force_loop", false)
-	var result := HumanoidRetargeter.retarget_clip(source_skeleton, animation, target_skeleton, config,
-			force_loop, false, chains, hips_args, {})
 	var wanted_speed := float(options.get("speed", 0.0))
-	if wanted_speed > 0.0 and not options.get("inplace", false): # GVHMR static-camera travel under-reads: rescale the hips travel to a target m/s
-		var measured := _hips_speed(result)
+	if wanted_speed > 0.0 and not options.get("inplace", false): # GVHMR static-camera travel under-reads: rescale the hips travel to a target m/s (a first retarget only to measure it: not done for a clip with no speed to ask)
+		var measured := _hips_speed(HumanoidRetargeter.retarget_clip(source_skeleton, animation, target_skeleton, config,
+				force_loop, false, chains, hips_args, {}))
 		if measured >= 0.05:
 			_scale_source_travel(animation, wanted_speed / measured) # (the source track: the foot lock then sees the final motion)
-	result = HumanoidRetargeter.retarget_clip(source_skeleton, animation, target_skeleton, config,
+	var result := HumanoidRetargeter.retarget_clip(source_skeleton, animation, target_skeleton, config,
 			force_loop, false, chains, hips_args, foot_lock)
 	if options.get("inplace", false):
 		HumanoidRetargeter.make_clip_in_place(result)

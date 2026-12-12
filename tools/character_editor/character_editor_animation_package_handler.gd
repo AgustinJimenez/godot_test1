@@ -113,12 +113,7 @@ func _ensure_gvhmr_loaded() -> void:
 		var clip_name := StringName("gvhmr__" + String(entry["name"]).to_snake_case())
 		if not entry["rating"] in ["ok", "usable"] or editor._custom_clips.has(clip_name):
 			continue
-		editor._custom_clips[clip_name] = GvhmrPack.retarget(
-				GvhmrPack.DIR + "json/%s.json" % entry["name"], editor.body.skeleton, _gvhmr_humanoid_map(), {
-					"contacts": GvhmrPack.DIR + "json/%s_contacts.json" % entry["name"],
-					"speed": float(entry.get("speed", 0.0)), "inplace": bool(entry.get("in_place", false)),
-					"hands": String(entry.get("hands", "relaxed")), "force_loop": bool(entry.get("loop", false)),
-				})
+		editor._custom_clips[clip_name] = GvhmrPack.retarget(GvhmrPack.source_path(entry), editor.body.skeleton, _gvhmr_humanoid_map(), GvhmrPack.options_of(entry)) # (the same options as the game: every flag, a derived entry's source clip)
 		changed = true
 	if changed:
 		editor._import_handler.rebuild_custom_clip_library()

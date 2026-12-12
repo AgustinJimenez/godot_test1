@@ -50,6 +50,21 @@ func setup(player: Player, hands: PlayerHandHoldIKModifier) -> PlayerBalance:
 	return self
 
 
+## Everything it did to the body undone: the walk speeds back, no pivot, no flail, the arms down (another state has the body, or the climb is switched off).
+func reset() -> void:
+	balancing = false
+	turning = false
+	wobble = 0.0
+	arm_weight = 0.0
+	_push_held = 0.0
+	_committed = false
+	_narrow_time = 0.0
+	_wide_time = 0.0
+	if _player != null:
+		_player.walk_speed = _walk_speed
+		_player.sprint_speed = _sprint_speed
+
+
 func update(delta: float) -> void:
 	var narrow := _player.is_on_floor() and _is_narrow()
 	_narrow_time = _narrow_time + delta if narrow else 0.0
