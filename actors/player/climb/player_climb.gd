@@ -941,6 +941,7 @@ var swing_climbing := false
 var _swing_rope: ClimbRopeSwing = null
 var _swing_pin := 0
 var _swing_phase := 0.0
+var _swing_amplitude := 0.0
 var _swing_climb_amount := 0.0
 var _swing_length_before := 0.0
 var _swing_axis := Vector3.RIGHT
@@ -975,6 +976,7 @@ func _try_swing() -> bool:
 	state = State.SWING
 	swings_made += 1
 	swing_peak = 0.0
+	_swing_amplitude = 0.0
 	_bar_clip = &""
 	_player.velocity = Vector3.ZERO
 	return true
@@ -1005,7 +1007,8 @@ func _swing_step(delta: float) -> void:
 		var wave := sin(TAU * _swing_phase) * 0.13 * _swing_climb_amount
 		_grip_overhead(swing_hands + up_the_rope * (0.22 + wave), swing_hands - up_the_rope * wave) # (one hand over the other on the rope; climbing, they take turns reaching up)
 	if _generated_ok:
-		var clip := &"gvhmr_HY_RopeSwing_s2" # (the swing pose for hanging, swinging and climbing: the generated rope climb clip collapses the hips, the hands do the climbing by IK)
+		_swing_amplitude = maxf(absf(swing_theta), _swing_amplitude - delta * 0.5) # (how much of a swing there is, falling away when it dies down)
+		var clip := &"gvhmr_HY_RopeSwing_s2" if _swing_amplitude > 0.35 else &"gvhmr_HY_ZipHang_s3" # (a swing: the generated swing pose, legs thrown forward; hanging or climbing: the calm hang, the hands do the climbing by IK; the generated rope climb clip collapses the hips)
 		if not _player.body.anim_player.has_animation("moves/" + clip):
 			clip = &"gvhmr_HY_ZipHang_s3"
 		if clip != _bar_clip and _player.body.anim_player.has_animation("moves/" + clip):
