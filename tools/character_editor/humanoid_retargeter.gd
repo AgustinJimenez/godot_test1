@@ -290,8 +290,11 @@ static func retarget_clip(src_skeleton: Skeleton3D, src_animation: Animation,
 			var child_idx := -1 # (an optional fourth entry names the child the direction runs to: Hips has legs too)
 			if chain.size() > 3:
 				child_idx = target_skeleton.find_bone(StringName(chain[3]))
+			var aimed := frame_turn * direction
+			if chain.size() > 4: # (a fifth entry: the most the bone may swing from its rest direction, in degrees: a collar the video model raised with the arms folds the neck into the shoulders; the arms are aimed afterwards in the world, so they keep their direction)
+				aimed = _limit_from_rest(target_skeleton, target_global, bone_idx, child_idx, aimed, deg_to_rad(float(chain[4])))
 			_aim_bone_at_direction(anim, target_skeleton, target_global, out_rot_track,
-					bone_idx, frame_turn * direction, child_idx)
+					bone_idx, aimed, child_idx)
 		if not foot_lock.is_empty():
 			_lock_planted_feet(anim, target_skeleton, target_global, out_rot_track, foot_lock, time,
 					foot_pins, foot_pinned, foot_floor_y)
@@ -863,6 +866,21 @@ static func _twist_bone_to_axis(anim: Animation, src_skel: Skeleton3D, target_sk
 	if out_rot_track.has(bone_name):
 		var track: int = out_rot_track[bone_name]
 		anim.track_set_key_value(track, anim.track_get_key_count(track) - 1, local_rotation)
+
+
+## `direction` held within `max_angle` of the bone's rest direction (rest pose carried by the parent's current pose).
+static func _limit_from_rest(target_skel: Skeleton3D, target_global: Dictionary, bone_idx: int, explicit_child: int, direction: Vector3, max_angle: float) -> Vector3:
+	var children := target_skel.get_bone_children(bone_idx)
+	var child_idx: int = explicit_child if explicit_child >= 0 else (children[0] if not children.is_empty() else -1)
+	var parent_idx := target_skel.get_bone_parent(bone_idx)
+	if child_idx < 0 or parent_idx < 0:
+		return direction
+	var rest_local := target_skel.get_bone_rest(bone_idx).basis * target_skel.get_bone_rest(child_idx).origin.normalized()
+	var rest_world := (_manual_global_pose(target_skel, parent_idx).basis * rest_local).normalized()
+	var angle := rest_world.angle_to(direction)
+	if angle <= max_angle or angle < 0.0001:
+		return direction
+	return rest_world.slerp(direction, max_angle / angle).normalized()
 
 
 static func _aim_bone_at_direction(anim: Animation, target_skel: Skeleton3D,

@@ -39,6 +39,9 @@ func _ready() -> void:
 	_seconds = float(options.get("seconds", "2.6"))
 	_viewer = not options.has("reel") and not options.has("report")
 	_shot_dir = String(options.get("shotdir", ""))
+	for key: String in ["collar_limit"]:
+		if options.has(key):
+			_experiment[key] = float(options[key])
 	_yaw = float(options.get("yaw", "0.6")) * PI / 180.0 if options.has("yaw") else _yaw
 	_distance = float(options.get("dist", str(_distance)))
 	_pitch = float(options.get("pitch", "8.6")) * PI / 180.0 if options.has("pitch") else _pitch
@@ -195,7 +198,7 @@ func _pick(i: int) -> void:
 	var name := _clips[i]
 	var entry: Dictionary = _entries[name]
 	if not _library.has_animation(StringName(name)):
-		var clip := GvhmrPack.retarget(GvhmrPack.source_path(entry), _skeleton, _manifest["humanoid_map"], GvhmrPack.options_of(entry))
+		var clip := GvhmrPack.retarget(GvhmrPack.source_path(entry), _skeleton, _manifest["humanoid_map"], _with_experiment(GvhmrPack.options_of(entry)))
 		clip.loop_mode = Animation.LOOP_LINEAR
 		_library.add_animation(StringName(name), clip)
 	_picker.select(_shown.find(name))
@@ -272,3 +275,11 @@ func _process(delta: float) -> void:
 		_camera.look_at_from_position(_focus + Vector3(sin(_yaw) * cos(_pitch), sin(_pitch), cos(_yaw) * cos(_pitch)) * _distance, _focus)
 	else:
 		_camera.look_at_from_position(_focus + Vector3(2.6, 0.5, 3.4), _focus)
+
+
+var _experiment := {} # `collar_limit=15` on the command line: a retarget option to try
+
+func _with_experiment(options: Dictionary) -> Dictionary:
+	for key: String in _experiment:
+		options[key] = _experiment[key]
+	return options

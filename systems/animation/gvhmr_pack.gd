@@ -77,7 +77,7 @@ static func retarget(source_json: String, target_skeleton: Skeleton3D, humanoid_
 		var hi: String = side[1]
 		chains.append([lo + "_hip", lo + "_knee", map[hi + "UpLeg"], map[hi + "Leg"]])
 		chains.append([lo + "_knee", lo + "_ankle", map[hi + "Leg"], map[hi + "Foot"]])
-		chains.append([lo + "_collar", lo + "_shoulder", map[hi + "Shoulder"], map[hi + "Arm"]])
+		chains.append([lo + "_collar", lo + "_shoulder", map[hi + "Shoulder"], map[hi + "Arm"], float(options.get("collar_limit", 25.0))]) # (a collar swings at most this many degrees from rest: the generated clips raise it with the arms and the neck folds into the shoulders)
 		chains.append([lo + "_shoulder", lo + "_elbow", map[hi + "Arm"], map[hi + "ForeArm"]])
 		chains.append([lo + "_elbow", lo + "_wrist", map[hi + "ForeArm"], map[hi + "Hand"]])
 	var foot_lock := {}
