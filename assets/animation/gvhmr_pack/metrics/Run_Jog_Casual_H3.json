@@ -1,0 +1,18 @@
+{
+ "frames": 47,
+ "seconds": 1.57,
+ "root_travel_m": 0.0,
+ "head_height_min_m": 1.56,
+ "head_height_max_m": 1.64,
+ "limb_accel_median": 14.0,
+ "limb_accel_spikes": 0.0,
+ "floor_shift_m": 0.2,
+ "turn_crop": "None",
+ "loop": "{'window': (10, 57), 'seconds': 1.57, 'score': 0.062, 'blend': 8}",
+ "ground_low_mean_shift_m": null,
+ "feet": [
+  "floor (lowest foot) 0.001 m",
+  "left foot: planted 4% of frames in 2 stretches, drifts 0.0 cm per stretch while planted",
+  "right foot: planted 4% of frames in 2 stretches, drifts 0.0 cm per stretch while planted"
+ ]
+}

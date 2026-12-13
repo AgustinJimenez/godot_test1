@@ -189,6 +189,39 @@
   "hands": "relaxed"
  },
  {
+  "name": "HY_Idle_Default_v2",
+  "category": "Idle",
+  "rating": "unrated",
+  "loop": true,
+  "in_place": true,
+  "speed": 0.0,
+  "hands": "idle",
+  "prompt": "A person stands still upright in a relaxed neutral idle pose, facing straight ahead with a steady level gaze. Both feet stay planted shoulder width apart, weight evenly distributed. The arms hang loosely at the sides. The person breathes calmly and naturally, with only a very subtle rise and fall of the chest and shoulders. The head stays still throughout.",
+  "seed": 23
+ },
+ {
+  "name": "HY_Idle_Default_v2_2",
+  "category": "Idle",
+  "rating": "unrated",
+  "loop": true,
+  "in_place": true,
+  "speed": 0.0,
+  "hands": "idle",
+  "prompt": "A person stands still upright in a relaxed neutral idle pose, facing straight ahead with a steady level gaze. Both feet stay planted shoulder width apart, weight evenly distributed. The arms hang loosely at the sides. The person breathes calmly and naturally, with only a very subtle rise and fall of the chest and shoulders.",
+  "seed": 23
+ },
+ {
+  "name": "HY_Look_Over_Shoulder_v2",
+  "category": "Gesture",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": false,
+  "speed": 0.0,
+  "hands": "idle",
+  "prompt": "A person stands comfortably facing forward, arms hanging relaxed at the sides. They turn their head to look back over their left shoulder, twisting the upper torso slightly to follow. They pause briefly, then smoothly turn back to face forward and relax. Both feet remain planted in place the entire time.",
+  "seed": 23
+ },
+ {
   "name": "Idle_LookAround",
   "category": "Idle",
   "rating": "usable",
@@ -520,6 +553,30 @@
   "in_place": true,
   "speed": 1.4,
   "hands": "relaxed"
+ },
+ {
+  "name": "HY_Walk_Default_v2",
+  "knee_alignment": 0.85,
+  "category": "Walk",
+  "rating": "unrated",
+  "loop": true,
+  "in_place": true,
+  "speed": 1.09,
+  "hands": "idle",
+  "prompt": "A person walks straight forward at a steady, comfortable everyday pace for several consecutive steps. They are already walking at the start and continue walking through the end. The torso stays upright, gaze forward, shoulders relaxed. The arms swing naturally opposite the stepping legs, hands relaxed. The feet alternate in even heel-to-toe steps along a straight line.",
+  "seed": 23
+ },
+ {
+  "name": "HY_Walk_Masculine_v2",
+  "knee_alignment": 0.85,
+  "category": "Walk",
+  "rating": "unrated",
+  "loop": true,
+  "in_place": true,
+  "speed": 1.25,
+  "hands": "idle",
+  "prompt": "An adult man walks straight ahead with a confident, masculine stride at a brisk everyday pace. He takes long, deliberate heel-to-toe steps, each foot tracking straight ahead on its own side. His hips stay level with little sideways sway. His chest is upright, shoulders broad and relaxed, eyes forward. His elbows are slightly bent and his arms swing naturally opposite the legs. He walks continuously from start to finish.",
+  "seed": 23
  },
  {
   "name": "Walk_Forward",
@@ -4506,5 +4563,40 @@
   "speed": 0.0,
   "hands": "relaxed",
   "prompt": "the climb up clip HY_LadderUp_s0 played backwards"
+ },
+ {
+  "name": "HY_Jog_Masculine_v2",
+  "knee_alignment": 0.0,
+  "category": "Run",
+  "rating": "unrated",
+  "loop": true,
+  "in_place": true,
+  "speed": 2.13,
+  "yaw": 180.0,
+  "hands": "relaxed",
+  "prompt": "An adult man jogs straight ahead at a steady, easy pace with a confident, masculine stride. He lands heel to forefoot with each foot tracking straight ahead on its own side. His hips stay level with little sideways sway. His chest is upright, shoulders broad and relaxed, eyes forward. His elbows are bent about ninety degrees and his arms swing naturally opposite the legs. He jogs continuously from start to finish.",
+  "seed_index": 0
+ },
+ {
+  "name": "Run_Jog_Casual_H3",
+  "knee_alignment": 0.0,
+  "category": "Run",
+  "rating": "unrated",
+  "loop": true,
+  "in_place": true,
+  "speed": 2.6,
+  "hands": "jog",
+  "prompt": "A man in casual everyday clothes (loose cream knit sweater, dark brown trousers, brown leather shoes) jogs at a steady, easy pace, side-on, filmed by MiniMax H3 (H3 Studio, seed 7) and turned into motion by GVHMR (tools/gvhmr/run_clip.py)."
+ },
+ {
+  "name": "Run_Sprint_Casual_H3",
+  "knee_alignment": 0.0,
+  "category": "Run",
+  "rating": "unrated",
+  "loop": true,
+  "in_place": true,
+  "speed": 5.0,
+  "hands": "jog",
+  "prompt": "A man in casual everyday clothes (loose cream knit sweater, dark brown trousers, brown leather shoes) sprints at full speed, side-on, filmed by MiniMax H3 (H3 Studio, seed 7) and turned into motion by GVHMR (tools/gvhmr/run_clip.py)."
  }
 ]

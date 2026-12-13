@@ -90,6 +90,9 @@ static func build(state: Dictionary, hair_lod: int = 1, simulate_cloth: bool = f
 	body.mesh = _with_face_shapes(body.mesh as ArrayMesh, base + "body.glb")
 	_lap("load glb + face shapes")
 	body.mesh = _smooth_hip_skin(body.mesh as ArrayMesh, skeleton)
+	var welded: ArrayMesh = HumanRig.weld_skin_seams(body.mesh as ArrayMesh) # (after the smoothing, which treats the two copies of a UV-seam vertex apart: they follow the same bones, so no crack down the back when the spine twists)
+	if welded != null:
+		body.mesh = welded
 	_lap("hip skin smoothing")
 
 	var skin: ShaderMaterial = _skin_material(state)

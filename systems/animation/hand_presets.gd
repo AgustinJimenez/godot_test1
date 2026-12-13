@@ -1,11 +1,13 @@
 class_name HandPresets
 ## GVHMR leaves all finger joints still. This writes a constant hand pose into a retargeted clip's finger tracks:
-## "relaxed" (a loose half curl) or "fist". Rig-agnostic: for each finger bone it tries a turn about each local axis and keeps
+## "idle" (slight curl beside the thighs), "relaxed" (a loose half curl) or "fist". Rig-agnostic: for each finger bone it tries a turn about each local axis and keeps
 ## the direction that brings the fingertip nearest to the wrist (a curl), so it needs no knowledge of the rig's bone axes.
 
 ## degrees per joint: [first, middle, last] of the four fingers, and of the thumb
 const PRESETS := {
+	"idle": {"fingers": [6.0, 12.0, 8.0], "thumb": [3.0, 5.0, 3.0]},
 	"relaxed": {"fingers": [18.0, 28.0, 20.0], "thumb": [8.0, 12.0, 8.0]},
+	"jog": {"fingers": [45.0, 60.0, 45.0], "thumb": [15.0, 22.0, 15.0]}, ## (a runner's loosely closed hand)
 	"fist": {"fingers": [75.0, 95.0, 65.0], "thumb": [25.0, 35.0, 25.0]},
 }
 const FINGERS := ["Index", "Middle", "Ring", "Pinky"]

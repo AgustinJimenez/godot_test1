@@ -1,5 +1,7 @@
 #include "human_rig_native.h"
 
+#include <tuple>
+
 #include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/variant/aabb.hpp>
 #include <godot_cpp/classes/file_access.hpp>
@@ -35,7 +37,7 @@ int find_bone_named(const Skeleton3D *p_skeleton, const String &p_name) {
 }
 
 // The mesh again with these bones and weights (blend shapes, material and everything else kept).
-Ref<ArrayMesh> with_skin(const Ref<ArrayMesh> &p_mesh, const PackedInt32Array &p_bones, const PackedFloat32Array &p_weights) {
+Ref<ArrayMesh> with_skin(const Ref<ArrayMesh> &p_mesh, const PackedInt32Array &p_bones, const PackedFloat32Array &p_weights, const PackedVector3Array *p_normals = nullptr) {
 	Ref<ArrayMesh> result;
 	if (p_mesh.is_null() || p_mesh->get_surface_count() < 1) {
 		return result;
@@ -43,6 +45,9 @@ Ref<ArrayMesh> with_skin(const Ref<ArrayMesh> &p_mesh, const PackedInt32Array &p
 	Array arrays = p_mesh->surface_get_arrays(0);
 	arrays[Mesh::ARRAY_BONES] = p_bones;
 	arrays[Mesh::ARRAY_WEIGHTS] = p_weights;
+	if (p_normals != nullptr) {
+		arrays[Mesh::ARRAY_NORMAL] = *p_normals;
+	}
 	Array shapes = p_mesh->surface_get_blend_shape_arrays(0);
 	result.instantiate();
 	for (int i = 0; i < p_mesh->get_blend_shape_count(); i++) {
@@ -66,6 +71,56 @@ Ref<ArrayMesh> with_skin(const Ref<ArrayMesh> &p_mesh, const PackedInt32Array &p
 	PackedStringArray metas = p_mesh->get_meta_list();
 	for (int m = 0; m < metas.size(); m++) {
 		result->set_meta(StringName(metas[m]), p_mesh->get_meta(StringName(metas[m])));
+	}
+	return result;
+}
+
+// A garment is cut down the middle of the back (the trousers' centre seam): the two halves meet in rows of vertices a fraction of a millimetre apart, and their normals tilt away
+// from each other (about 45 degrees to each side), so the shading has a V-shaped crease there: a thin pale line from the belt into the cleft, visible whatever moves. Every vertex
+// within `p_plane` of the middle plane that has a neighbour within `p_radius` whose normal differs by more than 15 degrees takes the average normal of that neighbourhood.
+PackedVector3Array soften_seam_normals(const PackedVector3Array &p_vertices, const PackedVector3Array &p_normals, double p_plane, double p_radius) {
+	PackedVector3Array result = p_normals;
+	const int count = p_vertices.size();
+	if (count == 0 || p_normals.size() != count) {
+		return result;
+	}
+	const double cell = std::max(p_radius, 1e-4);
+	auto cell_of = [cell](const Vector3 &v) { return std::make_tuple(int(std::floor(v.x / cell)), int(std::floor(v.y / cell)), int(std::floor(v.z / cell))); };
+	std::map<std::tuple<int, int, int>, std::vector<int>> grid;
+	for (int i = 0; i < count; i++) {
+		if (std::abs(p_vertices[i].x) <= p_plane) {
+			grid[cell_of(p_vertices[i])].push_back(i);
+		}
+	}
+	for (int i = 0; i < count; i++) {
+		if (std::abs(p_vertices[i].x) > p_plane) {
+			continue;
+		}
+		const auto c = cell_of(p_vertices[i]);
+		Vector3 sum = p_normals[i];
+		bool crease = false;
+		for (int dx = -1; dx <= 1; dx++) {
+			for (int dy = -1; dy <= 1; dy++) {
+				for (int dz = -1; dz <= 1; dz++) {
+					auto found = grid.find(std::make_tuple(std::get<0>(c) + dx, std::get<1>(c) + dy, std::get<2>(c) + dz));
+					if (found == grid.end()) {
+						continue;
+					}
+					for (int j : found->second) {
+						if (j == i || p_vertices[i].distance_to(p_vertices[j]) > p_radius) {
+							continue;
+						}
+						sum += p_normals[j];
+						if (p_normals[i].dot(p_normals[j]) < 0.966f) {
+							crease = true;
+						}
+					}
+				}
+			}
+		}
+		if (crease && sum.length_squared() > 1e-8) {
+			result.ptrw()[i] = sum.normalized();
+		}
 	}
 	return result;
 }
@@ -131,6 +186,7 @@ void HumanRig::_bind_methods() {
 	ClassDB::bind_static_method("HumanRig", D_METHOD("skin_to_bone", "mesh"), &HumanRig::skin_to_bone);
 	ClassDB::bind_static_method("HumanRig", D_METHOD("transfer_skin", "cloth", "body"), &HumanRig::transfer_skin);
 	ClassDB::bind_static_method("HumanRig", D_METHOD("smooth_skin", "mesh", "bones", "passes", "amount"), &HumanRig::smooth_skin);
+	ClassDB::bind_static_method("HumanRig", D_METHOD("weld_skin_seams", "mesh"), &HumanRig::weld_skin_seams);
 	ClassDB::bind_static_method("HumanRig", D_METHOD("attach_rigid", "mesh", "skeleton", "bone"), &HumanRig::attach_rigid);
 	ClassDB::bind_static_method("HumanRig", D_METHOD("attach_skinned", "cloth", "body", "skeleton"), &HumanRig::attach_skinned);
 	ClassDB::bind_method(D_METHOD("setup", "skeleton", "meshes", "data"), &HumanRig::setup);
@@ -291,6 +347,11 @@ Ref<ArrayMesh> HumanRig::transfer_skin(const Ref<ArrayMesh> &p_cloth, const Ref<
 			weights.ptrw()[i * 4 + k] = total > 0.0 ? float(chosen_weight[k] / total) : (k == 0 ? 1.0f : 0.0f);
 		}
 	}
+	PackedVector3Array cloth_normals = cloth_arrays[Mesh::ARRAY_NORMAL];
+	if (cloth_normals.size() == cloth_count) {
+		cloth_normals = soften_seam_normals(cloth_vertices, cloth_normals, 0.006, 0.0015);
+		return with_skin(p_cloth, bones, weights, &cloth_normals);
+	}
 	return with_skin(p_cloth, bones, weights);
 }
 
@@ -317,6 +378,91 @@ bool HumanRig::attach_rigid(MeshInstance3D *p_mesh, Skeleton3D *p_skeleton, cons
 	p_mesh->set_transform(Transform3D());
 	p_mesh->set_skeleton_path(NodePath(".."));
 	return true;
+}
+
+Ref<ArrayMesh> HumanRig::weld_skin_seams(const Ref<ArrayMesh> &p_mesh) {
+	if (p_mesh.is_null() || p_mesh->get_surface_count() < 1) {
+		return Ref<ArrayMesh>();
+	}
+	Array arrays = p_mesh->surface_get_arrays(0);
+	PackedVector3Array vertices = arrays[Mesh::ARRAY_VERTEX];
+	PackedVector3Array normals = arrays[Mesh::ARRAY_NORMAL];
+	PackedInt32Array bones = arrays[Mesh::ARRAY_BONES];
+	PackedFloat32Array weights = arrays[Mesh::ARRAY_WEIGHTS];
+	const int count = vertices.size();
+	if (count == 0 || bones.size() != count * 4 || weights.size() != count * 4) {
+		return Ref<ArrayMesh>();
+	}
+	// vertices at one spot (to 0.1 mm), by position
+	std::map<std::tuple<int, int, int>, std::vector<int>> spots;
+	for (int i = 0; i < count; i++) {
+		const Vector3 p = vertices[i];
+		spots[std::make_tuple(int(std::lround(p.x * 10000.0)), int(std::lround(p.y * 10000.0)), int(std::lround(p.z * 10000.0)))].push_back(i);
+	}
+	bool changed = false;
+	for (const auto &spot : spots) {
+		const std::vector<int> &group = spot.second;
+		if (group.size() < 2) {
+			continue;
+		}
+		bool smooth = true; // a hard edge keeps its copies apart
+		for (size_t g = 1; g < group.size(); g++) {
+			if (normals.size() == count && normals[group[0]].dot(normals[group[g]]) < 0.98f) {
+				smooth = false;
+			}
+		}
+		if (!smooth) {
+			continue;
+		}
+		std::vector<std::pair<int, double>> mixed; // (bone, summed weight)
+		bool differ = false;
+		for (size_t g = 0; g < group.size(); g++) {
+			for (int k = 0; k < 4; k++) {
+				const int i = group[g];
+				if (g > 0 && (bones[i * 4 + k] != bones[group[0] * 4 + k] || std::abs(weights[i * 4 + k] - weights[group[0] * 4 + k]) > 0.001f)) {
+					differ = true;
+				}
+				if (weights[i * 4 + k] <= 0.0f) {
+					continue;
+				}
+				bool found = false;
+				for (auto &entry : mixed) {
+					if (entry.first == bones[i * 4 + k]) {
+						entry.second += double(weights[i * 4 + k]);
+						found = true;
+						break;
+					}
+				}
+				if (!found) {
+					mixed.push_back({ bones[i * 4 + k], double(weights[i * 4 + k]) });
+				}
+			}
+		}
+		if (!differ) {
+			continue;
+		}
+		std::sort(mixed.begin(), mixed.end(), [](const std::pair<int, double> &a, const std::pair<int, double> &b) { return a.second > b.second; });
+		double total = 0.0;
+		for (size_t k = 0; k < mixed.size() && k < 4; k++) {
+			total += mixed[k].second;
+		}
+		for (const int i : group) {
+			for (int k = 0; k < 4; k++) {
+				if (size_t(k) < mixed.size() && total > 0.0) {
+					bones.ptrw()[i * 4 + k] = mixed[k].first;
+					weights.ptrw()[i * 4 + k] = float(mixed[k].second / total);
+				} else {
+					bones.ptrw()[i * 4 + k] = 0;
+					weights.ptrw()[i * 4 + k] = 0.0f;
+				}
+			}
+		}
+		changed = true;
+	}
+	if (!changed) {
+		return p_mesh;
+	}
+	return with_skin(p_mesh, bones, weights);
 }
 
 Ref<ArrayMesh> HumanRig::smooth_skin(const Ref<ArrayMesh> &p_mesh, const PackedInt32Array &p_bones, int p_passes, double p_amount) {

@@ -70,6 +70,10 @@ public:
 	// A copy of a 4-bone skinned mesh whose vertices that carry one of `p_bones` have their weights averaged with their neighbours' `p_passes` times (each pass keeps 1 - p_amount
 	// of its own): the glutes dented when a thigh swung back because the pelvis-to-thigh change took a few millimetres. Pass the hips and thighs.
 	static Ref<ArrayMesh> smooth_skin(const Ref<ArrayMesh> &p_mesh, const PackedInt32Array &p_bones, int p_passes, double p_amount);
+	// A copy of a 4-bone skinned mesh in which vertices that sit at the same spot (the two copies a UV seam splits a vertex into, like the line down the centre of the back) share
+	// one set of bones and weights, the mean of the copies': with different weights the copies followed different bones and a crack opened along the seam when the spine twisted.
+	// Copies whose normals differ (a hard edge) are left alone. Returns the mesh unchanged (a null Ref) when it is not a 4-bone skinned mesh.
+	static Ref<ArrayMesh> weld_skin_seams(const Ref<ArrayMesh> &p_mesh);
 	static bool attach_rigid(MeshInstance3D *p_mesh, Skeleton3D *p_skeleton, const StringName &p_bone);
 	static bool attach_skinned(MeshInstance3D *p_cloth, MeshInstance3D *p_body, Skeleton3D *p_skeleton);
 	// The JSON written by make_rig.py as a Dictionary ({} when the file is missing or broken).

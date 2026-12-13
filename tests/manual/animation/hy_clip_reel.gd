@@ -7,6 +7,17 @@ extends Node3D
 const RawSkeleton = preload("res://tests/manual/animation/hy_raw_skeleton.gd")
 const IdlePreview = preload("res://tests/manual/animation/hy_idle_preview.gd")
 const IdleControls = preload("res://tests/manual/animation/hy_idle_controls.gd")
+const WalkPreview = preload("res://tests/manual/animation/hy_walk_preview.gd")
+const ProceduralWalk = preload("res://tests/manual/animation/hy_procedural_walk.gd")
+const ClipTweaks = preload("res://tests/manual/animation/hy_clip_tweaks.gd")
+const GaitVariation = preload("res://tests/manual/animation/hy_gait_variation.gd")
+var _procedural: ProceduralWalk ## the panel of the gait shown now (or the first)
+var _gaits: Array[ProceduralWalk] = []
+var _tweaks: ClipTweaks
+var _gait_variation: GaitVariation
+var _gait_variation_on := true
+var _walk: WalkPreview
+var _walk_controls: IdleControls
 const HeadSway = preload("res://tests/manual/animation/hy_head_sway.gd")
 const ArmSwing = preload("res://tests/manual/animation/hy_arm_swing.gd")
 const ShoulderLook = preload("res://tests/manual/animation/hy_shoulder_look.gd")
@@ -131,6 +142,11 @@ func _ready() -> void:
 					break
 		_clips.append(name)
 	_player.add_animation_library(&"", library)
+	if _viewer: # reel-only: the walk and the jog generated from gait profiles fitted to a source clip each
+		for gait: Dictionary in ProceduralWalk.GAITS:
+			if _entries.has(gait.reference):
+				_entries[gait.name] = {"name": gait.name, "category": _entries[gait.reference].get("category", "Walk"), "rating": "reel-only", "hands": gait.hands, "prompt": "Generated natively from a gait profile fitted to %s (no source clip is played). Cadence and step width are parameters." % gait.reference}
+				_clips.append(gait.name)
 	if _viewer:
 		_character = root as Node3D
 		_raw = RawSkeleton.new()
@@ -138,7 +154,7 @@ func _ready() -> void:
 		_character.visible = not _raw.visible
 		add_child(_raw)
 		_build_viewer(layer)
-		var initial := "HY_Idle_Default_v2"
+		var initial: String = ProceduralWalk.GAITS[0].name if PROCEDURAL_ONLY else "HY_Walk_Masculine_v2"
 		if _shot_dir != "" and not _shot_clips.is_empty():
 			initial = _shot_clips[0]
 		if _entries.has(initial):
@@ -149,6 +165,12 @@ func _ready() -> void:
 	_next()
 
 
+## The dropdowns list only the procedural animations being evaluated now (ProceduralWalk.GAITS). Set false for the full category / version / clip lists again.
+const PROCEDURAL_ONLY := true
+const PROCEDURAL_CATEGORY := "Procedural"
+## Clips listed beside the procedural ones to compare against: HY-Motion (same prompt style as HY_Walk_Masculine_v2) and an H3 video turned into motion by GVHMR.
+const COMPARE_CLIPS := ["HY_Jog_Masculine_v2", "Run_Jog_Casual_H3", "Run_Sprint_Casual_H3"]
+
 const GROUPS: Array = [["Beam", "Beam"], ["Monkey bars", "Bar"], ["Rope", "Rope"], ["Zipline", "Zip"], ["Pole", "Pole"], ["Ladder", "Ladder"], ["Cover", "Cover"], ["Vault", "Vault"], ["Vault", "Mantle"], ["Slide", "Slide"], ["Wall run / jump", "WallRun"], ["Wall run / jump", "WallJump"], ["Wall run / jump", "WallKick"], ["Wall run / jump", "TicTac"],
 		["Wall climb", "Wall"], ["Wall climb", "Sidle"], ["Hang / shimmy", "Hang"], ["Hang / shimmy", "Shimmy"], ["Hang / shimmy", "Drop"], ["Hang / shimmy", "Pull"], ["Hang / shimmy", "Ledge"], ["Hang / shimmy", "Corner"], ["Hang / shimmy", "Grab"],
 		["Leap / land", "Leap"], ["Leap / land", "Jump"], ["Leap / land", "Land"], ["Leap / land", "Roll"], ["Slip / fall", "Slip"], ["Slip / fall", "Fall"], ["Slip / fall", "Stumble"], ["Crawl / sneak", "Crawl"], ["Crawl / sneak", "Sneak"]]
@@ -156,6 +178,8 @@ const GROUPS: Array = [["Beam", "Beam"], ["Monkey bars", "Bar"], ["Rope", "Rope"
 
 ## The dropdown's category of a clip: the catalog's own, but its big "Climb" is split by what the clip is for (from its name).
 func _category_of(name: String, entry: Dictionary) -> String:
+	if PROCEDURAL_ONLY:
+		return PROCEDURAL_CATEGORY if _is_procedural(name) else ""
 	var category := String(entry.get("category", "Other"))
 	if category != "Climb":
 		return category
@@ -166,9 +190,73 @@ func _category_of(name: String, entry: Dictionary) -> String:
 	return "Climb: other"
 
 
+## The body, face and underwear (everything that is not a garment): off leaves the clothes alone, to look at them without the body behind.
+func _show_body(on: bool) -> void:
+	for mi: MeshInstance3D in _skeleton.get_parent().find_children("*", "MeshInstance3D", true, false):
+		if not String(mi.name).begins_with("@") and String(mi.name) != "male_underwear":
+			mi.visible = on
+
+
+## The shirt is the garment mesh with the most vertices weighted to the arm bones (its sleeves); the body and the other garments are left alone.
+func _show_shirt(on: bool) -> void:
+	var map: Dictionary = _manifest["humanoid_map"]
+	var arms := {}
+	for role: String in ["LeftArm", "LeftForeArm", "LeftHand", "RightArm", "RightForeArm", "RightHand"]:
+		arms[_skeleton.find_bone(String(map[role]))] = true
+	var shirt: MeshInstance3D = null
+	var most := 0
+	for mi: MeshInstance3D in _skeleton.get_parent().find_children("*", "MeshInstance3D", true, false):
+		if mi.skin == null or mi.mesh == null or String(mi.name).ends_with("body"):
+			continue
+		var binds: Array[int] = []
+		for i in mi.skin.get_bind_count():
+			var bone := mi.skin.get_bind_bone(i)
+			binds.append(bone if bone >= 0 else _skeleton.find_bone(mi.skin.get_bind_name(i)))
+		var arrays := mi.mesh.surface_get_arrays(0)
+		var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+		if bones.is_empty():
+			continue
+		var per := bones.size() / (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+		var count := 0
+		for v in (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size():
+			var share := 0.0
+			for k in per:
+				if arms.has(binds[bones[v * per + k]]):
+					share += weights[v * per + k]
+			count += 1 if share >= 0.9 else 0
+		if count > most:
+			most = count
+			shirt = mi
+	if shirt != null and most > 200:
+		shirt.visible = on
+		# The garments under the shirt are drawn pulled in where the shirt covers them (`covered_inset`): with the shirt off that shows as holes and notches at the waistband.
+		for mi: MeshInstance3D in _skeleton.get_parent().find_children("*", "MeshInstance3D", true, false):
+			var material := mi.material_override as ShaderMaterial
+			if mi == shirt or material == null or material.shader == null:
+				continue
+			var inset: Variant = material.get_shader_parameter(&"covered_inset")
+			if inset == null:
+				continue
+			if not mi.has_meta(&"covered_inset_kept"):
+				mi.set_meta(&"covered_inset_kept", inset)
+			material.set_shader_parameter(&"covered_inset", mi.get_meta(&"covered_inset_kept") if on else 0.0)
+
+
+func _is_procedural(name: String) -> bool:
+	if COMPARE_CLIPS.has(name):
+		return true
+	for gait: Dictionary in ProceduralWalk.GAITS:
+		if gait.name == name:
+			return true
+	return false
+
+
 func _build_viewer(layer: CanvasLayer) -> void:
 	for name in _clips:
 		var category := _category_of(name, _entries[name])
+		if category == "":
+			continue # (not a procedural animation: kept in the library for the compare switch, left out of the lists)
 		if not _categories.has(category):
 			_categories[category] = []
 		(_categories[category] as Array).append(name)
@@ -210,6 +298,16 @@ func _build_viewer(layer: CanvasLayer) -> void:
 	_pause.text = "pause"
 	_pause.toggled.connect(func(on: bool) -> void: _player.speed_scale = 0.0 if on else 1.0)
 	bar.add_child(_pause)
+	var body_toggle := CheckBox.new()
+	body_toggle.text = "Body"
+	body_toggle.button_pressed = true
+	body_toggle.toggled.connect(func(on: bool) -> void: _show_body(on))
+	bar.add_child(body_toggle)
+	var shirt_toggle := CheckBox.new()
+	shirt_toggle.text = "Shirt"
+	shirt_toggle.button_pressed = true
+	shirt_toggle.toggled.connect(func(on: bool) -> void: _show_shirt(on))
+	bar.add_child(shirt_toggle)
 	var raw_toggle := CheckBox.new()
 	raw_toggle.text = "Raw skeleton"
 	raw_toggle.button_pressed = _raw.visible
@@ -255,6 +353,77 @@ func _build_viewer(layer: CanvasLayer) -> void:
 	_skeleton.add_child(_look)
 	_look.setup(_manifest["humanoid_map"])
 	_tuning.glance_requested.connect(_play_glance)
+	_walk_controls = IdleControls.new()
+	layer.add_child(_walk_controls)
+	_walk_controls.build(style, WalkPreview.CONTROLS)
+	_walk = WalkPreview.new()
+	_skeleton.add_child(_walk)
+	_walk.setup(_manifest["humanoid_map"], _walk_controls.values)
+	_walk_controls.edited.connect(_tune_walk)
+	_walk_controls.glance_requested.connect(_walk_glance)
+	for gait: Dictionary in ProceduralWalk.GAITS:
+		var gait_panel := ProceduralWalk.new()
+		layer.add_child(gait_panel)
+		gait_panel.setup(_skeleton, _manifest["humanoid_map"], _player, _library, style, gait, _ensure_clip)
+		gait_panel.visible = false
+		gait_panel.rebuilt.connect(_procedural_changed)
+		_gaits.append(gait_panel)
+	_procedural = _gaits[0]
+	_tweaks = ClipTweaks.new()
+	layer.add_child(_tweaks)
+	_tweaks.setup(_skeleton, _manifest["humanoid_map"], _player, _library, style)
+	_tweaks.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT, false)
+	_tweaks.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_tweaks.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_tweaks.offset_left = -400.0
+	_tweaks.offset_right = -20.0
+	_tweaks.offset_top = -20.0
+	_tweaks.offset_bottom = -20.0
+	_tweaks.changed.connect(_tweaks_changed)
+	_gait_variation = GaitVariation.new()
+	_skeleton.add_child(_gait_variation)
+	_gait_variation.setup(_manifest["humanoid_map"])
+	_tweaks.variation_changed.connect(func(on: bool, amount: float) -> void:
+		_gait_variation_on = on
+		_gait_variation.amount = amount
+		_gait_variation.active = _gait_variation_on and _gait_variation_wanted(_clips[_index]))
+
+
+## A switch or a slider of the procedural walk panel: regenerate, and keep the stride phase, the pause and the camera.
+func _procedural_changed() -> void:
+	var name := _clips[_index]
+	var showing_procedural: bool = name == _procedural.clip_name
+	var phase := _procedural.phase_of(_player.current_animation_position, showing_procedural)
+	var target: String = _procedural.clip_name if _procedural.procedural else _procedural.reference
+	_pick(_clips.find(target))
+	if _library.has_animation(StringName(target)):
+		_player.seek(_procedural.time_of(phase, target == _procedural.clip_name), true)
+
+
+## The gait variation drifts only the looping run clips the walk / idle variation does not already cover.
+func _gait_variation_wanted(name: String) -> bool:
+	return not (name in WalkPreview.CLIPS or name in IdlePreview.CLIPS)
+
+
+## A slider of the joint tweaks: apply them to the clip on screen, keeping its place in the loop.
+func _tweaks_changed() -> void:
+	var at := _player.current_animation_position
+	_pick(_index)
+	if _player.current_animation != "":
+		_player.seek(at, true)
+
+
+func _walk_glance() -> void:
+	_walk.glance()
+	_pause.button_pressed = false
+
+
+func _tune_walk(key: String) -> void:
+	_walk.sample(0.0, key)
+	_head_sway.sample(0.0, _walk_controls.values.head_sway)
+	if _pause.button_pressed:
+		_skeleton.advance(0.0)
+	_refresh_variation_info()
 
 
 func _play_glance() -> void:
@@ -305,6 +474,7 @@ func _select_clip(name: String) -> void:
 		if _category_picker.get_item_metadata(i) == category:
 			_fill_category(i, name)
 			return
+	_pick(_clips.find(name)) # (a clip that is not in the lists: shown anyway)
 
 
 func _fill_category(index: int, initial: String = "") -> void:
@@ -316,7 +486,7 @@ func _fill_category(index: int, initial: String = "") -> void:
 		counts[_subgroup(name)] += 1
 	_subgroup_picker.clear()
 	var selected := 0
-	var groups := ["V2", "Other", "All"] if counts["V2"] > 0 else ["All"]
+	var groups := ["V2", "Other", "All"] if counts["V2"] > 0 and not PROCEDURAL_ONLY else ["All"]
 	counts["All"] = names.size()
 	for group: String in groups:
 		if counts[group] == 0 or (group == "All" and counts["Other"] == 0):
@@ -327,6 +497,7 @@ func _fill_category(index: int, initial: String = "") -> void:
 		if initial != "" and _subgroup(initial) == group:
 			selected = item
 	_subgroup_picker.disabled = _subgroup_picker.item_count == 1
+	_subgroup_picker.visible = not PROCEDURAL_ONLY
 	_fill_subgroup(selected, initial)
 
 
@@ -357,31 +528,55 @@ func _pick(i: int) -> void:
 	_index = i
 	var name := _clips[i]
 	var entry: Dictionary = _entries[name]
-	_picker.select(_shown.find(name))
+	if _shown.has(name):
+		_picker.select(_shown.find(name))
 	var prompt := String(entry.get("prompt", "")).strip_edges()
 	_prompt.text = "Prompt\n" + prompt if not prompt.is_empty() else "No prompt saved"
 	_idle_preview = null
 	_variation_info.hide()
-	_variation.visible = name in IdlePreview.CLIPS and not _raw.visible
-	_tuning.visible = _variation.visible and _variation.button_pressed
-	_head_sway.active = _tuning.visible
+	var walking := name in WalkPreview.CLIPS
+	var pair := false
+	for gait_panel in _gaits:
+		gait_panel.visible = false
+		if name == gait_panel.clip_name or name == gait_panel.reference:
+			_procedural = gait_panel
+			pair = true
+	_procedural.visible = pair and not _raw.visible
+	_procedural.procedural = name == _procedural.clip_name
+	_procedural.sync_switches(_procedural.procedural, _procedural.comparing)
+	_variation.text = "Walk variation" if walking else "Idle variation"
+	_variation.visible = (walking or name in IdlePreview.CLIPS) and not _raw.visible
+	var enabled := _variation.visible and _variation.button_pressed and not (pair and _procedural.comparing)
+	_tuning.visible = enabled and not walking
+	_walk_controls.visible = enabled and walking
+	_walk.active = _walk_controls.visible
+	_walk.reset()
+	_head_sway.active = enabled
+	if enabled:
+		var controls := _walk_controls if walking else _tuning
+		_head_sway.sample(0.0, controls.values.head_sway)
 	_arm_swing.active = _tuning.visible
 	_look.active = _tuning.visible
 	_look.stop()
 	_tuning.glance_button.disabled = false
 	_player.stop()
 	if _raw.visible:
-		_raw.load_source(GvhmrPack.source_path(entry))
+		_raw.load_source(GvhmrPack.source_path(_entries[_procedural.reference] if name == _procedural.clip_name else entry))
 		_label.text = "%s   %.1f s   Raw skeleton" % [name, _raw.player.current_animation_length]
 		return
-	if not _library.has_animation(StringName(name)):
-		var clip := GvhmrPack.retarget(GvhmrPack.source_path(entry), _skeleton, _manifest["humanoid_map"], _with_experiment(GvhmrPack.options_of(entry)))
-		clip.loop_mode = Animation.LOOP_LINEAR
-		_library.add_animation(StringName(name), clip)
+	if name == _procedural.clip_name:
+		if not _procedural.rebuild():
+			_label.text = _procedural.failure
+			return
+	else:
+		_ensure_clip(name)
 	if _tuning.visible:
 		_idle_preview = IdlePreview.new()
 		_idle_preview.settings = _tuning.values
 		_idle_preview.prepare(_library, name, _skeleton, _manifest["humanoid_map"])
+	_tweaks.set_clip(name)
+	_tweaks.apply(name)
+	_gait_variation.active = _gait_variation_on and _gait_variation_wanted(name)
 	var duration: float = _player.get_animation(name).length
 	var seconds: float = _tuning.values.normal if _tuning.visible else duration
 	_player.play(StringName(name), 0.0, duration / seconds)
@@ -391,11 +586,25 @@ func _pick(i: int) -> void:
 	_refresh_variation_info()
 
 
+## Retargets a clip into the library the first time it is shown.
+func _ensure_clip(name: String) -> void:
+	if _library.has_animation(StringName(name)) or not _entries.has(name):
+		return
+	var entry: Dictionary = _entries[name]
+	var clip := GvhmrPack.retarget(GvhmrPack.source_path(entry), _skeleton, _manifest["humanoid_map"], _with_experiment(GvhmrPack.options_of(entry)))
+	clip.loop_mode = Animation.LOOP_LINEAR
+	_library.add_animation(StringName(name), clip)
+
+
 func _refresh_variation_info() -> void:
-	if _idle_preview == null:
+	if not _viewer or (_idle_preview == null and not _walk.active):
 		return
 	_variation_info.show()
 	var state := "Paused" if _pause.button_pressed else "Live"
+	if _walk.active:
+		_variation_info.text = "Walk variation   ·   %s\n%s\n%s" % [
+				state, _walk.readout(), _head_sway.readout()]
+		return
 	_variation_info.text = "Idle variation   ·   %s\n%s\n%s\n%s\n%s" % [
 			state, _idle_preview.readout(_player), _head_sway.readout(), _arm_swing.readout(),
 			_look.readout()]
@@ -460,6 +669,9 @@ func _shoot(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if _viewer and _walk.active and not _pause.button_pressed:
+		_walk.sample(delta)
+		_head_sway.sample(delta, _walk_controls.values.head_sway)
 	if _idle_preview != null and not _pause.button_pressed:
 		_head_sway.sample(delta, _tuning.values.head_sway)
 		_arm_swing.sample(delta, _tuning.values.arm_swing)
@@ -469,6 +681,8 @@ func _process(delta: float) -> void:
 		if seconds > 0.0:
 			_show_duration(seconds)
 	_refresh_variation_info()
+	if _viewer and _procedural != null and _procedural.visible and _player.current_animation != "":
+		_procedural.update_readout(_player.current_animation_position, _clips[_index] == _procedural.clip_name)
 	if _viewer and _raw.visible:
 		_raw.update_pose(0.0 if _pause.button_pressed else delta)
 	if _viewer and _shot_dir != "" and not _shot_clips.is_empty():
