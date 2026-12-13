@@ -1,11 +1,12 @@
 extends Node
-## The climbing course inside the Foot IK v2 lab, south of the ramps (z 15..42): a 2.5 m ledge
+## The ledge course inside the climb area of the general playground (z 19..44 south of the stations): a 2.5 m ledge
 ## (jump to grab it, shimmy, W climbs, crouch drops), a 4 m tower beside it (leap across with jump),
 ## a 6 m wall of generated holds, and a 0.3 m beam on a 1 m platform. Not built headless, so the
 ## regression suite is unaffected. In a window it also switches climbing on (F8 toggles it).
 
 const INSTALL_CLIMB := preload("res://actors/player/climb/player_climb_install.gd")
-const WALL_Z := 20.0 # centre of the walls; their faces (toward the ramps) are at z 19
+const AREA := Vector3(0.0, 0.0, 150.0) ## where the climb area stands in the playground (the course's own origin): this course is in it, z 19..44 south of its stations
+const WALL_Z := 20.0 + 150.0 # centre of the walls, in the world (AREA.z + 20); their faces (toward the stations) are at z - 1
 const GALS_CLIPS := preload("res://tests/manual/ledge_anim/gals_ledge_clips.gd")
 
 var _gals := false
@@ -18,15 +19,20 @@ func _ready() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var lab := get_parent()
-	_wall(lab, Vector3(-10.0, 0.0, WALL_Z), Vector3(6.0, 2.5, 2.0), "Ledge 2.5 m: jump at it")
-	_wall(lab, Vector3(-3.0, 0.0, WALL_Z), Vector3(4.0, 4.0, 2.0), "Tower 4 m: leap from the ledge")
-	_wall(lab, Vector3(6.0, 0.0, WALL_Z), Vector3(8.0, 6.0, 2.0), "Hold wall 6 m: jump on")
+	var area := Node3D.new() # (the climb area's own coordinates: the course is built in them)
+	area.name = "LedgeCourse"
+	area.position = AREA
+	lab.add_child.call_deferred(area)
+	var local_z := WALL_Z - AREA.z
+	_wall(area, Vector3(-10.0, 0.0, local_z), Vector3(6.0, 2.5, 2.0), "Ledge 2.5 m: jump at it")
+	_wall(area, Vector3(-3.0, 0.0, local_z), Vector3(4.0, 4.0, 2.0), "Tower 4 m: leap from the ledge")
+	_wall(area, Vector3(6.0, 0.0, local_z), Vector3(8.0, 6.0, 2.0), "Hold wall 6 m: jump on")
 	var holds := ClimbHoldWall.new()
 	holds.rows = 9
-	lab.add_child.call_deferred(holds)
-	holds.position = Vector3(6.0, 2.2, WALL_Z - 1.0)
+	area.add_child.call_deferred(holds)
+	holds.position = Vector3(6.0, 2.2, local_z - 1.0)
 	holds.rotation.y = PI # +Z is out of the wall: the face looks toward the ramps
-	_beam(lab)
+	_beam(area)
 	var player := lab.get_node_or_null("Player") as Player
 	if player != null and player.climb == null:
 		INSTALL_CLIMB.install(player)

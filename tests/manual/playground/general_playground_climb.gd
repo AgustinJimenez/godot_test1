@@ -1,12 +1,12 @@
 extends Node
-## The climb section of the general playground (task 109): the climb course (every traversal with a sign, and a pool) on its own floor south of the lab, a row of teleport pads at its start (one per station, and back),
+## The climb area of the general playground (task 109): the lab's floor is the FOOT IK AREA (ramps, stairs, the ragdoll area); south of it, on the same ground, the CLIMB AREA: the climb course (every traversal with a sign, and a pool), the ledge course, a row of teleport pads at its start (one per station, and back),
 ## a pad in the main area that leads there, and the climb, the foot IK and the generated idle on the lab's player. Built in a window, and headless only for its own checks: `-- --smoke`, `--pool-check`,
 ## `--idle-check`, `--perf` (the foot IK checks of the lab run without it, so their numbers are the same).
 ## Flags: `--old-idle` (the imported idle instead of the generated one), `--climb-start` (start in the course).
 
 const TELEPORT_PAD := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_teleport_pad.gd")
 const INSTALL_CLIMB := preload("res://actors/player/climb/player_climb_install.gd")
-const ORIGIN := Vector3(0.0, 0.0, 400.0) ## the course's own origin, south of the lab's 340 x 240 m floor
+const ORIGIN := Vector3(0.0, 0.0, 150.0) ## the climb area's origin: its floor starts at the edge of the lab's 340 x 240 m floor (z 120) and goes on south, one walkable ground
 const ENTRY_PAD := Vector3(-3.0, 0.0, 9.0) ## in the main area, beside the ragdoll pad (3, 0, 9)
 const OWN_FLAGS := ["--smoke", "--pool-check", "--idle-check", "--perf", "--climb-start"]
 
@@ -46,6 +46,7 @@ func _ready() -> void:
 		INSTALL_CLIMB.install(player)
 	player.body.generated_idle_enabled = not "--old-idle" in _args # (the generated idle with its breaths, head turns, sways and weight shifts)
 	course.attach_player(player)
+	_area_signs(lab)
 	_pads(lab)
 	_hud(lab)
 	if "--climb-start" in _args or _own_check():
@@ -90,11 +91,31 @@ func _pad(lab: Node, text: String, color: Color, at: Vector3) -> Node3D:
 	return pad
 
 
+## Big signs that name the areas: one over the lab's start (the foot IK area), one at the seam between the two floors, one over the climb area's start.
+func _area_signs(lab: Node) -> void:
+	_big_sign(lab, Vector3(0.0, 9.0, -14.0), "FOOT IK AREA\nramps 15 / 30 / 45 deg and stairs to the east, the ragdoll area by the orange pad (x 3, z 9)\nthe climb area is south: walk on, or the green pad (x -3, z 9)", Color(0.4, 0.85, 1.0))
+	_big_sign(lab, Vector3(0.0, 9.0, 118.0), "^  FOOT IK AREA   |   CLIMB AREA  v", Color(1.0, 1.0, 1.0))
+	_big_sign(lab, ORIGIN + Vector3(-20.0, 9.0, 12.0), "CLIMB AREA\nthe row of pads goes to each station; the stations run west to east along the line of signs", Color(1.0, 0.85, 0.3))
+
+
+func _big_sign(lab: Node, at: Vector3, text: String, color: Color) -> void:
+	var label := Label3D.new()
+	label.text = text
+	label.font_size = 64
+	label.pixel_size = 0.02
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.modulate = color
+	label.outline_size = 16
+	label.position = at
+	lab.add_child(label)
+
+
 func _hud(lab: Node) -> void:
 	var layer := CanvasLayer.new()
 	lab.add_child(layer)
 	var label := Label.new()
-	label.text = "CLIMB COURSE: pad CLIMB COURSE >> in the main area (x -3, z 9); in the course a row of pads teleports to each station.  Esc frees the mouse."
+	label.text = "Foot IK area north, climb area south (z > 120): walk on, or the green pad in the main area; in the climb area a row of pads goes to each station.  Esc frees the mouse."
 	label.position = Vector2(12.0, 8.0)
 	layer.add_child(label)
 	_stats = Label.new()

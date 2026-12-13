@@ -89,10 +89,10 @@ func _stations() -> void:
 
 ## The floor, 4 m thick, with a hole 16 x 16 m and 3 m deep at x 62..78 for the pool, and the pool's swimming (the water stands at y = -0.3).
 func _floor_and_pool() -> void:
-	_box(Vector3(-2.0, -2.0, 0.0), Vector3(128.0, 4.0, 60.0)) # x -66 .. 62
+	_box(Vector3(-2.0, -2.0, 25.0), Vector3(128.0, 4.0, 110.0)) # x -66 .. 62, z -30 .. 80 (the ledge course stands at z 19..44)
 	_box(Vector3(70.0, -2.0, -19.0), Vector3(16.0, 4.0, 22.0)) # north of the pool
-	_box(Vector3(70.0, -2.0, 19.0), Vector3(16.0, 4.0, 22.0)) # south of it
-	_box(Vector3(82.0, -2.0, 0.0), Vector3(8.0, 4.0, 60.0)) # east of it
+	_box(Vector3(70.0, -2.0, 44.0), Vector3(16.0, 4.0, 72.0)) # south of it, z 8 .. 80
+	_box(Vector3(82.0, -2.0, 25.0), Vector3(8.0, 4.0, 110.0)) # east of it
 	_box(Vector3(70.0, -3.2, 0.0), Vector3(16.0, 0.4, 16.0), Color(0.55, 0.62, 0.7)) # the pool's floor, its top at y = -3
 	var water := MeshInstance3D.new()
 	var water_mesh := BoxMesh.new()

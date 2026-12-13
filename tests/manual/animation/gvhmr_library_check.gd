@@ -16,6 +16,8 @@ func _ready() -> void:
 		var root: Node = (load(manifest["model_path"]) as PackedScene).instantiate()
 		add_child(root)
 		var skeleton := root.find_child("Skeleton3D", true, false) as Skeleton3D
+		if not _neutral_torso(skeleton, manifest["humanoid_map"]):
+			failures += 1
 		var started := Time.get_ticks_msec()
 		var library := AnimationLibrary.new()
 		var added := GvhmrPack.add_to(library, skeleton, manifest["humanoid_map"])
@@ -43,3 +45,37 @@ func _ready() -> void:
 		root.queue_free()
 	print("GVHMR_LIBRARY_CHECK ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	get_tree().quit()
+
+
+## With zero source motion, a different spine curve or collar slope must
+## never bend the target out of its own rest pose.
+func _neutral_torso(skeleton: Skeleton3D, bone_map: Dictionary) -> bool:
+	var source := GvhmrPack.DIR + "json/HY_HangIdleA_s0.json"
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(source))
+	var zero: Array = []
+	zero.resize(22 * 3)
+	zero.fill(0.0)
+	data["frames"] = 2
+	data["rotations"] = [zero, zero]
+	data["transl"] = [[0, 0, 0], [0, 0, 0]]
+	var path := "user://neutral_torso_%d.json" % OS.get_process_id()
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(data))
+	file.close()
+	var clip := GvhmrPack.retarget(path, skeleton, bone_map, {})
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	for role: String in ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head",
+			"LeftShoulder", "RightShoulder"]:
+		var bone := skeleton.find_bone(bone_map[role])
+		var track := clip.find_track(NodePath("%s:%s" % [skeleton.name, bone_map[role]]),
+				Animation.TYPE_ROTATION_3D)
+		if bone < 0 or track < 0:
+			print("  Missing neutral pose track for ", role)
+			return false
+		var rest := skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
+		if rest.angle_to(clip.rotation_track_interpolate(track, 0.0)) > deg_to_rad(0.1):
+			print("  Neutral pose distorted at ", role)
+			return false
+	return true
