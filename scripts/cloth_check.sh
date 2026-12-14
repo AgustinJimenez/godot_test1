@@ -2,7 +2,7 @@
 # Task 103: real GPU checks; run sequentially with no other game running.
 set -uo pipefail
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GODOT="${GODOT:-/e/Godot/4.7.2/Godot_v4.7.2-stable_win64_console.exe}"
+GODOT="${GODOT:-/e/Godot/4.8/Godot_v4.8-stable_win64_console.exe}"
 log_dir="$(mktemp -d)"
 had_override=0
 if [[ -f override.cfg ]]; then

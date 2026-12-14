@@ -6,7 +6,7 @@
 set -uo pipefail
 
 readonly PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-readonly DEFAULT_GODOT="/e/Godot/4.7.2/Godot_v4.7.2-stable_win64_console.exe"
+readonly DEFAULT_GODOT="/e/Godot/4.8/Godot_v4.8-stable_win64_console.exe"
 cd "${PROJECT_ROOT}"
 GODOT="${GODOT:-${DEFAULT_GODOT}}"
 OUT_DIR="${OUT_DIR:-${TEMP:-/tmp}/visual_check}"

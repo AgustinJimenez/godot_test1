@@ -7,7 +7,7 @@ evidence in the relevant `AGENT_TASKS/NNN_name.md` file; Git preserves old revis
 ## Project and task workflow
 
 This is a first-person experiment and learning sandbox (not a survival-horror game, despite the
-project name) built with Godot 4.7 (Forward+, Jolt) and statically typed GDScript. Explain Godot ideas briefly in plain language when building systems.
+project name) built with Godot 4.8 (Forward+, Jolt) and statically typed GDScript. Explain Godot ideas briefly in plain language when building systems.
 
 The user is not a game or IK developer and judges Foot IK work only by whether the animation looks
 smooth. For Foot IK discussion, lead with outcomes (smooth or not, fast or not, buggy or not) and
@@ -866,7 +866,7 @@ prints a `[FOOT_IK_PERF]` per-part table. Off by default = zero cost. First meas
 ## Procedural world, plants and planet
 
 **Voxel ground (experiment, branch `voxel-spike`, 2026-11-09):** `planet_lab.tscn -- --voxel` swaps the planet's ground tiles for a voxel terrain (caves, digging), on a CUSTOM
-engine only (`E:\Godot\double\srcin`: Godot 4.7.2 double precision + godot_voxel v1.7 + `native/voxel_planet_module`, installed by `scripts/install_voxel_planet_module.sh`); the stock engine
+engine only (`E:\Godot\double\srcin`: Godot 4.8 double precision + godot_voxel v1.7 + `native/voxel_planet_module`, installed by `scripts/install_voxel_planet_module.sh`); the stock engine
 ignores the flag and the lab runs as before. Read `AGENT_TASKS/096_caves_godot_voxel_spike.md` (the whole log, numbers and dead ends) and `docs/planet_generation.md` (the last section) first;
 macOS is `AGENT_TASKS/097`. Nothing the lab preloads may name a voxel class (it must compile on the stock engine).
 
@@ -1239,6 +1239,8 @@ Lessons from fitting bark, rock, soil and litter (2026-10-23):
 - **A grab must stay well under a physics tick** (16.7 ms): over it the engine runs catch-up ticks and the frame rate collapses (the user saw 6 fps in `hand_grab_lab` run from the editor, whose debugger adds to every tick). Run `FPSLOG=1 ... hand_grab_lab.tscn -- --auto-demo` windowed: it prints the fps, the worst hand pass and the microseconds by phase (`phase_worst`). The grip's search budgets (`REFINE_BUDGET_US`, `SHAFT_FRAME_BUDGET_US`) apply to windowed runs only; the labs' contact view (5 ms a look) waits for a short pass. Keep the worst pass under about 8 ms.
 - **The double engine crashes on this project only because of tressfx** (single-precision DLL): rename `addons/tressfx/tressfx.gdextension` to `.off` while running it, restore after; start the exe with PowerShell `Start-Process`.
 - **What needs the double engine, and what not to commit (2026-12-12):** only the voxel / Earth-size planet work (and planets above about 1,000 km) needs `E:\Godot\double`; the climb system, the playground and the labs run on the stock engine too. The double editor rewrites `project.godot` (adds `"Double Precision"` to `config/features`) and the workaround renames `tressfx.gdextension` to `.off`: **do not commit either** (`git checkout project.godot`, rename the extension back). `.gitignore` covers the `addons/tressfx/bin/~*` leftovers of a locked DLL and `override.cfg`. The proper fix is a double-precision TressFX build (or a double entry in the extension), not yet done.
+- **Godot 4.8 (2026-12-14):** the stock engine is `E:\Godot\4.8` (the check scripts default to it; 4.7.2 stays in `E:\Godot\4.7.2`). The double engine was rebuilt from the 4.8-stable source in `E:\Godot\double48` (a git worktree of `E:\Godot\double\src`; the `voxel` and `voxel_planet` modules copied in, the rendering-server patch applied; `scons platform=windows target=editor precision=double accesskit=no angle=no`, needs `pip install zstandard` in the venv): `E:\Godot\double48\bin\godot.windows.editor.double.x86_64.console.exe`. The native library built against 4.7 loads on both. `project.godot` still says 4.7 until the 4.8 editor saves it (do not commit that line change with other work). `planet_check` on 4.8: all pass except `noise_golden` (it failed before the upgrade too).
+
 - **Playground performance (2026-12-12):** the player's head hair is a mesh (`HumanAvatar.saved_hair_lod`, level 1 = 2.9 M primitives, level 2 = 1.0 M, none = 0.33 M); the climb itself costs about 60 microseconds a frame. A "10-17 fps" report was an editor still running old scripts plus other load; on the 4090 level 1 holds 60 fps. The playground HUD shows fps, ms, draw calls, primitives and hair state; `-- --bald` leaves the hair off, `-- --perf` prints frame costs, `--no-climb --no-v2 --no-world --off-handik --off-ledge --off-lines` bisect a cost. Restart the editor after a native rebuild or when scripts look stale.
 - **Animation snap checks** (`docs/animation_joint_checks.md`): `tests/manual/animation/animation_joint_check.tscn` samples every `moves` clip and flags per-joint snaps and loop seams (`ANIM_JOINT_CHECK PASS|FAIL`); `--joint-log` (`=trace`) in `item_lab` and the foot IK v2 lab records the final pose with `skeleton_joint_recorder.gd`; `scripts/trace_joints.sh` analyses a trace. Known: `unarmed_stair_down` has a hard loop seam (legs 32-96 deg in one frame); one-frame forearm/hand turns of 124-138 deg around the floor stone and after a throw are located but not root-caused.
 

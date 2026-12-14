@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # One command for every planet check: lint, import, then each lab check, one line per check and a
 # final PASS/FAIL (exit 1 on any failure). `--quick` skips the slow fly check; `--lint-only` stops
-# after lint. Godot is $GODOT, else `godot` on PATH, else the 4.7.2 install on this machine.
+# after lint. Godot is $GODOT, else `godot` on PATH, else the 4.8 install on this machine.
 # Walk, swim and fly run headless at a fixed 60 fps; the logs stay in $LOG_DIR (default: a temp dir).
 set -uo pipefail
 
 readonly PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-readonly DEFAULT_GODOT="/e/Godot/4.7.2/Godot_v4.7.2-stable_win64_console.exe"
+readonly DEFAULT_GODOT="/e/Godot/4.8/Godot_v4.8-stable_win64_console.exe"
 cd "${PROJECT_ROOT}"
 
 GODOT="${GODOT:-}"
