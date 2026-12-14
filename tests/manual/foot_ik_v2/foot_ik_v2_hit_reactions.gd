@@ -50,15 +50,32 @@ var _label: Label
 var _view_camera: Camera3D
 
 
+## Build one lane / station per frame instead of all in `_ready` (the playground opens at once and the dummies appear over the next seconds; the checks build everything first).
+var staggered := false
+
+
+func _stagger() -> void:
+	if staggered and is_inside_tree():
+		await get_tree().create_timer(0.35).timeout # (a pause between dummies: each one takes a moment to build, so the hitches are spread out and play runs smoothly between them)
+
+
 func _ready() -> void:
+	_add_hud()
 	for index in SPEEDS.size():
+		await _stagger()
 		_add_lane("box", (float(index) - float(SPEEDS.size() - 1) * 0.5) * LANE_SPACING, SPEEDS[index])
 	for index in CAR_SPEEDS.size():
+		await _stagger()
 		_add_lane("car", CAR_X + (float(index) - 1.0) * 5.0, CAR_SPEEDS[index])
 	for index in BRUTE_SPEEDS.size():
+		await _stagger()
 		_add_lane("brute", BRUTE_X + (float(index) - 1.0) * 5.0, BRUTE_SPEEDS[index])
+	await _stagger()
 	_add_lane("swing", BRUTE_X + 5.0, 0.0)
 	_add_pad()
+
+
+func _add_hud() -> void:
 	var layer := CanvasLayer.new()
 	_label = Label.new()
 	_label.position = Vector2(16.0, 160.0)
@@ -105,16 +122,21 @@ func _text3d(p_text: String, p_position: Vector3, p_color: Color) -> void:
 
 func _make_dummy(p_start: Vector3) -> Player:
 	var profile_before: String = PlayerProfile.human_character
+	PlayerBody.share_clips = true # (the dummies of one character share their clips)
 	HumanAvatar.build_without_head_hair = true # (16 dummies with strand hair cost seconds per frame)
 	PlayerProfile.human_character = character # (the body builds its avatar from the profile when it is ready, i.e. when it is added below)
 	var dummy := PLAYER_SCENE.instantiate() as Player
 	dummy.get_node("Body").simulate_avatar_cloth = false
 	dummy.third_person_start = false # (or its camera would take the view from the lab character)
+	var view_camera := get_viewport().get_camera_3d() # (a dummy built later must not take the view from the lab character)
 	add_child(dummy)
 	PlayerProfile.human_character = profile_before
 	HumanAvatar.build_without_head_hair = false
+	PlayerBody.share_clips = false
 	dummy.camera.current = false
 	dummy.debug_cam.current = false
+	if view_camera != null and is_instance_valid(view_camera):
+		view_camera.make_current()
 	dummy.hud.visible = false
 	dummy.movement_input_override = Vector2.ZERO
 	dummy.set_process_input(false)
@@ -359,6 +381,8 @@ func _put_back(p_dummy: Player, p_start: Vector3) -> void:
 
 
 func _physics_process(p_delta: float) -> void:
+	if not _pad.has("dummy"): # (still being built one lane per frame)
+		return
 	_update_view_camera()
 	if not _watched_near() and not _any_stunned(): # (nobody is near: the cycle waits until the character comes back; a fall that has started is let finish)
 		return

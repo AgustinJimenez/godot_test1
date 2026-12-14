@@ -53,6 +53,8 @@ static func _smooth_hip_skin(mesh: ArrayMesh, skeleton: Skeleton3D) -> ArrayMesh
 
 
 # "--avatar-profile" prints how long each stage of a build takes
+static var _face_meshes: Dictionary = {}   # face key -> {eyes, centres, body, Brows, Lashes}: the meshes avatars with the same face share
+static var _body_meshes: Dictionary = {}   # gender -> the finished body ArrayMesh, shared by every avatar of it
 static var _lap_start := 0
 static var _lap_last := 0
 
@@ -86,14 +88,21 @@ static func build(state: Dictionary, hair_lod: int = 1, simulate_cloth: bool = f
 	var body: MeshInstance3D = root.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
 	var face_values: Dictionary = state.get("face_values", {}) if state.get("face_values") is Dictionary else {}
 	var base: String = "res://assets/models/humans/%s_" % gender.to_lower()
-	# the rigged glb has only the six body shapes: the face shapes come from the body glb (the same vertices) onto the rigged skin
-	body.mesh = _with_face_shapes(body.mesh as ArrayMesh, base + "body.glb")
-	_lap("load glb + face shapes")
-	body.mesh = _smooth_hip_skin(body.mesh as ArrayMesh, skeleton)
-	var welded: ArrayMesh = HumanRig.weld_skin_seams(body.mesh as ArrayMesh) # (after the smoothing, which treats the two copies of a UV-seam vertex apart: they follow the same bones, so no crack down the back when the spine twists)
-	if welded != null:
-		body.mesh = welded
-	_lap("hip skin smoothing")
+	# the rigged glb has only the six body shapes: the face shapes come from the body glb (the same vertices) onto the rigged skin.
+	# The finished body mesh is the same for every avatar of a gender, so it is built once and SHARED (the skeleton, skin and blend shape values stay per avatar).
+	var shared_body: ArrayMesh = _body_meshes.get(gender) as ArrayMesh
+	if shared_body != null:
+		body.mesh = shared_body
+		_lap("body mesh (shared)")
+	else:
+		body.mesh = _with_face_shapes(body.mesh as ArrayMesh, base + "body.glb")
+		_lap("load glb + face shapes")
+		body.mesh = _smooth_hip_skin(body.mesh as ArrayMesh, skeleton)
+		var welded: ArrayMesh = HumanRig.weld_skin_seams(body.mesh as ArrayMesh) # (after the smoothing, which treats the two copies of a UV-seam vertex apart: they follow the same bones, so no crack down the back when the spine twists)
+		if welded != null:
+			body.mesh = welded
+		_body_meshes[gender] = body.mesh
+		_lap("hip skin smoothing")
 
 	var skin: ShaderMaterial = _skin_material(state)
 	body.material_override = skin
@@ -110,16 +119,25 @@ static func build(state: Dictionary, hair_lod: int = 1, simulate_cloth: bool = f
 	_lap("underwear")
 
 	# the eyes (generated) and the brows and lashes (generated on the face as the face shapes make it), rigid on the head bone
+	# (the meshes depend only on the gender and the face, so avatars with the same face share them; the materials stay per avatar)
+	var face_key: String = "%s|%s|%s|%s|%s|%s|%s|%s" % [gender, face_values, state.get("brow_style", "_mf"), state.get("brow_height", 3.0), state.get("brow_thickness", 1.0), state.get("lash_length", 1.0), state.get("lash_curl", 0.6), body.mesh.get_instance_id()]
+	var face: Dictionary = _face_meshes.get(face_key, {})
+	if face.is_empty():
+		var eye_mesh: ArrayMesh = HumanEyes.build_for(gender)
+		face["eyes"] = eye_mesh
+		face["centres"] = _eye_centres(_baked(eye_mesh, face_values))
+		face["body"] = _baked(body.mesh as ArrayMesh, face_values)
+		_face_meshes[face_key] = face
 	var eyes := MeshInstance3D.new()
 	eyes.name = "Eyes"
-	eyes.mesh = HumanEyes.build_for(gender)
+	eyes.mesh = face["eyes"]
 	eyes.material_override = _eye_material(state)
-	var eye_centres: PackedVector3Array = _eye_centres(_baked(eyes.mesh as ArrayMesh, face_values))
+	var eye_centres: PackedVector3Array = face["centres"]
 	HumanRig.attach_rigid(eyes, skeleton, HEAD_BONE)
 	pieces.append(eyes)
-	var face_body: ArrayMesh = _baked(body.mesh as ArrayMesh, face_values)
+	var face_body: ArrayMesh = face["body"]
 	_set_eye_centre(skin, eye_centres)
-	for piece: MeshInstance3D in _face_hair(state, gender, face_body, eye_centres):
+	for piece: MeshInstance3D in _face_hair(state, gender, face_body, eye_centres, face):
 		HumanRig.attach_rigid(piece, skeleton, HEAD_BONE)
 		pieces.append(piece)
 
@@ -417,22 +435,25 @@ static func _baked(mesh: ArrayMesh, face_values: Dictionary) -> ArrayMesh:
 	return HumanHair.bake_shapes(mesh, names, values)
 
 
-static func _face_hair(state: Dictionary, gender: String, face_body: ArrayMesh, eyes: PackedVector3Array) -> Array:
+static func _face_hair(state: Dictionary, gender: String, face_body: ArrayMesh, eyes: PackedVector3Array, face: Dictionary) -> Array:
 	var pieces: Array = []
 	if eyes.size() < 2:
 		return pieces
 	var hair_shader: Shader = load("res://shaders/human_face_hair.gdshader")
 	var colour: Color = state["brow_color"] if state.get("brow_color") is Color else Color(0.1, 0.07, 0.05)
 	var grey: float = float(state.get("brow_grey", 0.0))
-	var body_data: HumanHairBody = HumanHair.prepare(face_body)
+	var body_data: HumanHairBody = null # (made when a mesh is not shared yet)
 	var thickness: float = float(state.get("brow_thickness", 1.0))
 	var brow_params: Dictionary = HumanBrows.default_params_for(gender)
 	brow_params["eyes"] = eyes
 	brow_params["style"] = BROW_STYLES.get(str(state.get("brow_style", "_mf")), "thick_arched")
 	brow_params["height"] = float(state.get("brow_height", 3.0))
 	brow_params["thickness"] = thickness
-	var brows: Dictionary = HumanBrows.build_arrays(body_data, brow_params)
-	if brows.has("arrays"):
+	if not face.has("Brows"):
+		body_data = HumanHair.prepare(face_body) if body_data == null else body_data
+		var brows: Dictionary = HumanBrows.build_arrays(body_data, brow_params)
+		face["Brows"] = HumanHair.make_mesh(brows) if brows.has("arrays") else null
+	if face["Brows"] != null:
 		var material := ShaderMaterial.new()
 		material.shader = hair_shader
 		material.set_shader_parameter(&"hair_color", colour)
@@ -440,24 +461,29 @@ static func _face_hair(state: Dictionary, gender: String, face_body: ArrayMesh, 
 		material.set_shader_parameter(&"brow_density", float(state.get("brow_density", 0.8)))
 		var piece := MeshInstance3D.new()
 		piece.name = "Brows"
-		piece.mesh = HumanHair.make_mesh(brows)
+		piece.mesh = face["Brows"]
 		piece.material_override = material
 		pieces.append(piece)
-	var rows: Dictionary = _lash_rows(gender)
-	if not rows.is_empty():
-		var lashes: Dictionary = HumanBrows.build_lashes(body_data, {"eyes": eyes, "rows_plus": rows["plus"], "rows_minus": rows["minus"],
-				"length": float(state.get("lash_length", 1.0)), "curl": float(state.get("lash_curl", 0.6)), "thickness": thickness, "seed": 1})
-		if lashes.has("arrays"):
-			var lash_material := ShaderMaterial.new()
-			lash_material.shader = hair_shader
-			lash_material.set_shader_parameter(&"is_lash", true)
-			lash_material.set_shader_parameter(&"hair_color", colour)
-			lash_material.set_shader_parameter(&"grey", grey)
-			var lash_piece := MeshInstance3D.new()
-			lash_piece.name = "Lashes"
-			lash_piece.mesh = HumanHair.make_mesh(lashes)
-			lash_piece.material_override = lash_material
-			pieces.append(lash_piece)
+	if not face.has("Lashes"):
+		face["Lashes"] = null
+		var rows: Dictionary = _lash_rows(gender)
+		if not rows.is_empty():
+			body_data = HumanHair.prepare(face_body) if body_data == null else body_data
+			var lashes: Dictionary = HumanBrows.build_lashes(body_data, {"eyes": eyes, "rows_plus": rows["plus"], "rows_minus": rows["minus"],
+					"length": float(state.get("lash_length", 1.0)), "curl": float(state.get("lash_curl", 0.6)), "thickness": thickness, "seed": 1})
+			if lashes.has("arrays"):
+				face["Lashes"] = HumanHair.make_mesh(lashes)
+	if face["Lashes"] != null:
+		var lash_material := ShaderMaterial.new()
+		lash_material.shader = hair_shader
+		lash_material.set_shader_parameter(&"is_lash", true)
+		lash_material.set_shader_parameter(&"hair_color", colour)
+		lash_material.set_shader_parameter(&"grey", grey)
+		var lash_piece := MeshInstance3D.new()
+		lash_piece.name = "Lashes"
+		lash_piece.mesh = face["Lashes"]
+		lash_piece.material_override = lash_material
+		pieces.append(lash_piece)
 	return pieces
 
 

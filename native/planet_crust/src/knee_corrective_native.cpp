@@ -10,10 +10,18 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <string>
 
 namespace godot {
 
 namespace {
+
+struct CorrectedMesh { // (the source is kept so its id stays unique)
+	Ref<ArrayMesh> source;
+	Ref<ArrayMesh> result;
+};
+
 
 int find_bone_named(const Skeleton3D *p_skeleton, const String &p_name) {
 	int found = p_skeleton->find_bone(p_name);
@@ -115,6 +123,19 @@ int KneeCorrective::setup(Skeleton3D *p_skeleton, const Array &p_meshes) {
 			to_skeleton = p_skeleton->get_global_transform().affine_inverse() * piece->get_global_transform();
 		}
 		const Transform3D from_skeleton = to_skeleton.affine_inverse();
+		// avatars wearing this mesh with the knees in the same place share the finished mesh (the shape values stay per avatar)
+		static std::map<std::string, CorrectedMesh> corrected_cache;
+		const std::string cache_key = String("{0}|{1}|{2}|{3}|{4}|{5}|{6}").format(Array::make((int64_t)mesh->get_instance_id(), knee[0], knee[1], from_skeleton.origin, radius, back_amount, front_amount)).utf8().get_data();
+		PackedStringArray old_names;
+		for (int i = 0; i < mesh->get_blend_shape_count(); i++) {
+			old_names.append(mesh->get_blend_shape_name(i));
+		}
+		Ref<ArrayMesh> result;
+		auto cached = corrected_cache.find(cache_key);
+		if (cached != corrected_cache.end()) {
+			result = cached->second.result;
+		}
+		if (result.is_null()) {
 		PackedVector3Array offsets[2];
 		bool any[2] = { false, false };
 		for (int s = 0; s < 2; s++) {
@@ -151,10 +172,6 @@ int KneeCorrective::setup(Skeleton3D *p_skeleton, const Array &p_meshes) {
 		// the mesh again with the two shapes added (what it had kept)
 		const bool relative = mesh->get_blend_shape_mode() == Mesh::BLEND_SHAPE_MODE_RELATIVE;
 		Array shapes = mesh->surface_get_blend_shape_arrays(0);
-		PackedStringArray old_names;
-		for (int i = 0; i < mesh->get_blend_shape_count(); i++) {
-			old_names.append(mesh->get_blend_shape_name(i));
-		}
 		Array template_shape = shapes.size() > 0 ? Array(shapes[0]) : Array();
 		for (int s = 0; s < 2; s++) {
 			Array shape;
@@ -183,7 +200,6 @@ int KneeCorrective::setup(Skeleton3D *p_skeleton, const Array &p_meshes) {
 			}
 			shapes.push_back(shape);
 		}
-		Ref<ArrayMesh> result;
 		result.instantiate();
 		for (int i = 0; i < old_names.size(); i++) {
 			result->add_blend_shape(old_names[i]);
@@ -205,6 +221,8 @@ int KneeCorrective::setup(Skeleton3D *p_skeleton, const Array &p_meshes) {
 		PackedStringArray metas = mesh->get_meta_list();
 		for (int i = 0; i < metas.size(); i++) {
 			result->set_meta(StringName(metas[i]), mesh->get_meta(StringName(metas[i])));
+		}
+		corrected_cache[cache_key] = CorrectedMesh{ mesh, result };
 		}
 		// swapping the mesh may reset the shape values: the old ones are put back
 		std::vector<float> kept(old_names.size());
@@ -239,6 +257,14 @@ void KneeCorrective::apply() {
 			MeshInstance3D *piece = Object::cast_to<MeshInstance3D>(ObjectDB::get_instance(target.mesh));
 			if (piece == nullptr) {
 				continue;
+			}
+			if (target.shape[s] >= piece->get_blend_shape_count() || piece->get_blend_shape_count() == 0) {
+				// the mesh was swapped for one without the shapes (the cloth solver bakes its own): look the shape up again, else leave it
+				const int found = piece->find_blend_shape_by_name(SHAPE_NAMES[s]);
+				target.shape[s] = found;
+				if (found < 0) {
+					continue;
+				}
 			}
 			piece->set_blend_shape_value(target.shape[s], (float)t);
 			target.last[s] = (float)t;

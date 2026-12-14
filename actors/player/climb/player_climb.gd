@@ -588,6 +588,8 @@ func _hang(delta: float) -> void:
 	if ready and (tapped or repeating) and free_climb_enabled and _try_hop(input, tapped):
 		return
 	if ready and Input.is_action_just_pressed(&"jump"):
+		if input.length() < 0.3 and _start_mantle(): # (the action key alone on a platform's edge pulls up onto it, it does not hop in place: a leap needs a direction)
+			return
 		_leap(_ledge["normal"], input)
 		return
 	if _time >= _hang_blend and Input.is_action_just_pressed(&"crouch"):

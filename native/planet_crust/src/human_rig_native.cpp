@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include <map>
 #include <unordered_map>
 
 namespace godot {
@@ -565,7 +566,29 @@ bool HumanRig::attach_skinned(MeshInstance3D *p_cloth, MeshInstance3D *p_body, S
 	if (p_cloth == nullptr || p_body == nullptr || p_skeleton == nullptr || p_body->get_skin().is_null()) {
 		return false;
 	}
-	Ref<ArrayMesh> skinned = transfer_skin(array_mesh_of(p_cloth), array_mesh_of(p_body));
+	// the skinned garment is the same for every avatar that wears this cloth mesh on this body mesh, so it is made once and shared (the skin and the skeleton stay per avatar).
+	// The cache holds both source meshes, so their ids cannot be reused while an entry lives.
+	struct SkinnedEntry {
+		Ref<ArrayMesh> cloth;
+		Ref<ArrayMesh> body;
+		Ref<ArrayMesh> skinned;
+	};
+	static std::map<std::pair<uint64_t, uint64_t>, SkinnedEntry> skinned_cache;
+	Ref<ArrayMesh> cloth_mesh = array_mesh_of(p_cloth);
+	Ref<ArrayMesh> body_mesh = array_mesh_of(p_body);
+	Ref<ArrayMesh> skinned;
+	if (cloth_mesh.is_valid() && body_mesh.is_valid()) {
+		const std::pair<uint64_t, uint64_t> key(cloth_mesh->get_instance_id(), body_mesh->get_instance_id());
+		auto found = skinned_cache.find(key);
+		if (found != skinned_cache.end()) {
+			skinned = found->second.skinned;
+		} else {
+			skinned = transfer_skin(cloth_mesh, body_mesh);
+			if (skinned.is_valid()) {
+				skinned_cache[key] = SkinnedEntry{ cloth_mesh, body_mesh, skinned };
+			}
+		}
+	}
 	if (skinned.is_null()) {
 		return false;
 	}

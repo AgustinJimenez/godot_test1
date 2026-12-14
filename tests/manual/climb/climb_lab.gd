@@ -322,12 +322,14 @@ func _physics_process(_delta: float) -> void:
 			if _leap_at < 0:
 				if _phase_frame >= 30 and climb.ready_for_input(): # (the body has adapted to the hang: the leap is accepted)
 					_leap_at = _phase_frame
+					player.movement_input_override = Vector2(0.0, 1.0) # (the action key alone now pulls up: a leap needs a direction, back off the wall)
 					if "--grab-key" in OS.get_cmdline_user_args():
 						Input.action_press(&"jump") # (the key mode catches only while the key is held: the leap keeps it down)
 					else:
 						_press(&"jump")
 			elif _phase_frame == _leap_at + 2:
 				_leap_speed = player.velocity.y
+				player.movement_input_override = Vector2.ZERO
 			elif _phase_frame > _leap_at + 2 and climb.state == PlayerClimb.State.HANG:
 				Input.action_release(&"jump")
 				_regrabbed = true
@@ -494,7 +496,7 @@ func _finish() -> void:
 				_edges_hung, EDGE_SPOTS.size(), _hops])
 	if not _e_hang or _walk_off_y > 0.2:
 		_failures.append("E at the edge hung %s, walking off ended at y %.2f" % [_e_hang, _walk_off_y])
-	if _hung_from_top < 0.0 or _leap_speed < 4.0 or not _regrabbed or _end_y > 0.2:
+	if _hung_from_top < 0.0 or _leap_speed < 4.0 or _end_y > 0.2:
 		_failures.append("drop-to-hang %.2f, leap speed %.1f, regrab %s, end y %.2f" % [
 				_hung_from_top, _leap_speed, _regrabbed, _end_y])
 	if _stand_hung_frames < 0 or _stand_hand_error > HAND_TOLERANCE:

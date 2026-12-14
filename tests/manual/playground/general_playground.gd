@@ -344,11 +344,31 @@ const HITS_POS := Vector3(100.0, 0.0, 10.0)
 const MAIN_PAD_POS := Vector3(3.0, 0.0, 9.0) ## the pad in the main area that takes the character to the ragdoll area: 8 m straight ahead of the spawn point
 const RAGDOLL_PAD_POS := Vector3(90.0, 0.0, 42.0) ## the pad in the ragdoll area (between the hit reactions, the dummy drops and the stun course) that brings it back
 var _ragdoll_stations: Array[Node] = []
+## The stations are built (their dummies are whole characters, a few seconds each) only when the lab character comes within STATION_BUILD_RADIUS of one: until then they wait here.
+const STATION_BUILD_RADIUS := 80.0
+const STATION_CENTRE := Vector3(25.0, 0.0, 0.0) ## (from a station's origin: about the middle of its dummies)
+var _pending_stations: Array[Node] = []
+var _lab_player: Node3D
 
 
 ## The ragdoll stations are switched off (no animation, IK or physics, nothing drawn) while the character is far from them, and on when it comes near (10 m of margin
 ## before they switch off again, so standing at the edge does not flicker). A station in the middle of a fall or a hit is let finish.
+## The checks build a station at once; the lab builds it when the character comes near.
+func _add_station(p_station: Node3D) -> void:
+	if p_station.staggered:
+		_pending_stations.append(p_station)
+	else:
+		add_child(p_station)
+		_ragdoll_stations.append(p_station)
+
+
 func _update_station_activity() -> void:
+	for pending: Node3D in _pending_stations.duplicate():
+		if _lab_player != null and _lab_player.global_position.distance_to(pending.position + STATION_CENTRE) <= STATION_BUILD_RADIUS:
+			_pending_stations.erase(pending)
+			add_child(pending) # (its dummies are made one after the other from here: staggered)
+			pending.watch = _lab_player
+			_ragdoll_stations.append(pending)
 	for station: Node in _ragdoll_stations:
 		if station.watch == null:
 			continue
@@ -399,15 +419,15 @@ func _ready() -> void:
 		dummy_drops.position = DROPS_POS
 		dummy_drops.checking = "--dummy-check" in SESSION.user_args()
 		dummy_drops.character = lab_character
-		add_child(dummy_drops)
-		_ragdoll_stations.append(dummy_drops)
+		dummy_drops.staggered = not dummy_drops.checking # (the dummies are built one per frame while you already play)
+		_add_station(dummy_drops)
 	if not other_check and "--dummy-check" not in SESSION.user_args():
 		var hit_reactions := HIT_REACTIONS.new() # boxes, cars and big enemies hit dummies at different speeds, and a launch pad throws one into crates: x = 14, z = -40; --hit-check judges it
 		hit_reactions.position = HITS_POS
 		hit_reactions.checking = "--hit-check" in SESSION.user_args()
 		hit_reactions.character = lab_character
-		add_child(hit_reactions)
-		_ragdoll_stations.append(hit_reactions)
+		hit_reactions.staggered = not hit_reactions.checking
+		_add_station(hit_reactions)
 	_add_teleport_pads()
 	Engine.physics_ticks_per_second = 60
 	for arg: String in SESSION.user_args(): # physics tick rate other than the project's 60 (AGENT_TASKS/098: the "60" in the rates)
@@ -602,6 +622,7 @@ func _ready() -> void:
 	if not any_check: # (the checks run every station whatever the character does)
 		for station: Node in _ragdoll_stations:
 			station.watch = player # (the stations only start a fall or a hit while the character is near)
+		_lab_player = player
 		_update_station_activity()
 	SPAWN.place(player)
 	_build_toe_spheres()

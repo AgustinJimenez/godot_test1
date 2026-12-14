@@ -239,6 +239,9 @@ var locomotion_torso_yaw := 0.0
 var stair_balance_offset := 0.0
 ## The "moves" library for gameplay animations and debug clip retargeting.
 var _lib: AnimationLibrary
+## Labs with many dummies set this while they add them: the bodies of one character share their clip library (built once).
+static var share_clips := false
+static var _shared_libs: Dictionary = {}
 ## The standing idle made of the generated one-breath clips with variation (deep breaths, head turns, sways: PlayerIdleVariation). Off by default: the game's idle is still the imported one.
 var generated_idle_enabled := false:
 	set(value):
@@ -446,32 +449,42 @@ func _build_character_visuals() -> void:
 	_foot_ik.foot_lock = true # a resting foot stays planted while the body turns, and steps once the twist is too far (it slid with the body before)
 	_setup_held_flashlight()
 
-	var lib := AnimationLibrary.new()
-	for key: StringName in CLIPS:
-		var clip_root: Node = (load(CLIP_DIR + CLIPS[key] + ".fbx") as PackedScene).instantiate()
-		var clip_ap := clip_root.find_child("AnimationPlayer", true, false) as AnimationPlayer
-		var anim := clip_ap.get_animation(CLIPS[key]).duplicate() as Animation
-		anim.loop_mode = Animation.LOOP_LINEAR
-		lib.add_animation(key, anim)
-		clip_root.free()
-	_held_pose = lib.get_animation(&"relaxed_idle")
-	for gameplay_name: StringName in UAL_GAMEPLAY_CLIPS:
-		var source_name: StringName = UAL_GAMEPLAY_CLIPS[gameplay_name]
-		var clip_path := UAL_PATH
-		if USE_UNREAL_CLIPS and UNREAL_GAMEPLAY_CLIPS.has(gameplay_name):
-			clip_path = UNREAL_CLIP_DIR + String(UNREAL_GAMEPLAY_CLIPS[gameplay_name]) + ".scn"
-			source_name = UNREAL_GAMEPLAY_CLIPS[gameplay_name]
-		var retargeted := _retarget_clip(clip_path, source_name, _held_pose,
-				String(gameplay_name) in UAL_LOOPING_GAMEPLAY_CLIPS)
-		if gameplay_name == &"unarmed_idle":
-			HumanoidRetargeter.smooth_idle_leg_loop(retargeted, _target_humanoid_map)
-		lib.add_animation(gameplay_name, retargeted)
-	for gameplay_name: StringName in UAL2_GAMEPLAY_CLIPS:
-		var source_name: StringName = UAL2_GAMEPLAY_CLIPS[gameplay_name]
-		lib.add_animation(gameplay_name,
-				_retarget_clip(UAL2_PATH, source_name, _held_pose,
-						String(gameplay_name) in UAL_LOOPING_GAMEPLAY_CLIPS))
-	if USE_UNREAL_CLIPS and UNREAL_GAMEPLAY_CLIPS.has(&"unarmed_idle") and lib.has_animation(&"unarmed_torch_idle"):
+	# The clips of a character are the same for every body of it: a lab that builds many dummies (`share_clips`) builds them once and shares the library (read only).
+	var lib: AnimationLibrary = null
+	var lib_key := ""
+	if share_clips:
+		lib_key = "%s|%s|%s" % [PlayerProfile.human_character, skeleton.get_bone_count(), skeleton.get_bone_global_rest(skeleton.get_bone_count() / 2)]
+		lib = _shared_libs.get(lib_key) as AnimationLibrary
+	var fresh := lib == null
+	if fresh:
+		lib = AnimationLibrary.new()
+		for key: StringName in CLIPS:
+			var clip_root: Node = (load(CLIP_DIR + CLIPS[key] + ".fbx") as PackedScene).instantiate()
+			var clip_ap := clip_root.find_child("AnimationPlayer", true, false) as AnimationPlayer
+			var anim := clip_ap.get_animation(CLIPS[key]).duplicate() as Animation
+			anim.loop_mode = Animation.LOOP_LINEAR
+			lib.add_animation(key, anim)
+			clip_root.free()
+		_held_pose = lib.get_animation(&"relaxed_idle")
+		for gameplay_name: StringName in UAL_GAMEPLAY_CLIPS:
+			var source_name: StringName = UAL_GAMEPLAY_CLIPS[gameplay_name]
+			var clip_path := UAL_PATH
+			if USE_UNREAL_CLIPS and UNREAL_GAMEPLAY_CLIPS.has(gameplay_name):
+				clip_path = UNREAL_CLIP_DIR + String(UNREAL_GAMEPLAY_CLIPS[gameplay_name]) + ".scn"
+				source_name = UNREAL_GAMEPLAY_CLIPS[gameplay_name]
+			var retargeted := _retarget_clip(clip_path, source_name, _held_pose,
+					String(gameplay_name) in UAL_LOOPING_GAMEPLAY_CLIPS)
+			if gameplay_name == &"unarmed_idle":
+				HumanoidRetargeter.smooth_idle_leg_loop(retargeted, _target_humanoid_map)
+			lib.add_animation(gameplay_name, retargeted)
+		for gameplay_name: StringName in UAL2_GAMEPLAY_CLIPS:
+			var source_name: StringName = UAL2_GAMEPLAY_CLIPS[gameplay_name]
+			lib.add_animation(gameplay_name,
+					_retarget_clip(UAL2_PATH, source_name, _held_pose,
+							String(gameplay_name) in UAL_LOOPING_GAMEPLAY_CLIPS))
+	else:
+		_held_pose = lib.get_animation(&"relaxed_idle")
+	if fresh and USE_UNREAL_CLIPS and UNREAL_GAMEPLAY_CLIPS.has(&"unarmed_idle") and lib.has_animation(&"unarmed_torch_idle"):
 		# the torch pose is the arms of the lantern idle on the legs and body of the idle that plays without it (a whole lantern idle of another library moved the legs)
 		var torch_idle := _arms_over(lib.get_animation(&"unarmed_idle"), lib.get_animation(&"unarmed_torch_idle"))
 		lib.remove_animation(&"unarmed_torch_idle")
@@ -481,13 +494,16 @@ func _build_character_visuals() -> void:
 		_torch_arm_modifier = PlayerTorchArmModifier.from_clips(skeleton, lib.get_animation(&"unarmed_idle"), lib.get_animation(&"unarmed_torch_idle"), _is_arm_track)
 		skeleton.add_child(_torch_arm_modifier)
 		skeleton.move_child(_torch_arm_modifier, 0)   # (first: right after the animation, before the look and the foot IK)
-	PlayerStairClips.add_to(lib, self)
-	if OS.has_environment("PLAYER_GVHMR_PACK"): # (off by default) the clips made from generated video, as "gvhmr_<Name>"
-		GvhmrPack.add_to(lib, skeleton, _target_humanoid_map)
-	PlayerDirectionalLocomotionLibrary.add_directional_crouch_clips(
-			lib, skeleton, _target_humanoid_map)
-	PlayerTempWalk.apply_side(lib, self) # after the strafe clips, which would overwrite it
-	PlayerSlopeClips.add_to(lib, self)
+	if fresh:
+		PlayerStairClips.add_to(lib, self)
+		if OS.has_environment("PLAYER_GVHMR_PACK"): # (off by default) the clips made from generated video, as "gvhmr_<Name>"
+			GvhmrPack.add_to(lib, skeleton, _target_humanoid_map)
+		PlayerDirectionalLocomotionLibrary.add_directional_crouch_clips(
+				lib, skeleton, _target_humanoid_map)
+		PlayerTempWalk.apply_side(lib, self) # after the strafe clips, which would overwrite it
+		PlayerSlopeClips.add_to(lib, self)
+	if share_clips and fresh:
+		_shared_libs[lib_key] = lib
 	_lib = lib
 	anim_player.add_animation_library(&"moves", lib)
 	if generated_idle_enabled:

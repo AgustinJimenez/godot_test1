@@ -29,11 +29,28 @@ var _verdict := ""
 var _label: Label
 
 
+## Build one lane / station per frame instead of all in `_ready` (the playground opens at once and the dummies appear over the next seconds; the checks build everything first).
+var staggered := false
+
+
+func _stagger() -> void:
+	if staggered and is_inside_tree():
+		await get_tree().create_timer(0.35).timeout # (a pause between dummies: each one takes a moment to build, so the hitches are spread out and play runs smoothly between them)
+
+
 func _ready() -> void:
+	_add_hud()
+	await _stagger()
 	_add_stairs(0)
+	await _stagger()
 	_add_ramp(1)
+	await _stagger()
 	_add_ledge(2, 3.0)
+	await _stagger()
 	_add_ledge(3, 5.5)
+
+
+func _add_hud() -> void:
 	var layer := CanvasLayer.new()
 	_label = Label.new()
 	_label.position = Vector2(16.0, 128.0)
@@ -70,17 +87,22 @@ func _box(p_size: Vector3, p_position: Vector3, p_color: Color, p_rotation := Ve
 func _station(p_index: int, p_start: Vector3, p_push: float, p_name: String) -> void:
 	var origin := Vector3(float(p_index) * STATION_SPACING, 0.0, 0.0)
 	var profile_before: String = PlayerProfile.human_character
+	PlayerBody.share_clips = true # (the dummies of one character share their clips)
 	HumanAvatar.build_without_head_hair = true # (16 dummies with strand hair cost seconds per frame)
 	PlayerProfile.human_character = character # (the body builds its avatar from the profile when it is ready, i.e. when it is added below)
 	var dummy := PLAYER_SCENE.instantiate() as Player
 	dummy.get_node("Body").simulate_avatar_cloth = false # (four simulated cloths would cost more than the lab can spare)
 	dummy.third_person_start = false # (or its third-person camera would take the view from the lab character)
 	# (add_child below builds the avatar)
+	var view_camera := get_viewport().get_camera_3d() # (a dummy built later must not take the view from the lab character)
 	add_child(dummy)
 	PlayerProfile.human_character = profile_before
 	HumanAvatar.build_without_head_hair = false
+	PlayerBody.share_clips = false
 	dummy.camera.current = false
 	dummy.debug_cam.current = false
+	if view_camera != null and is_instance_valid(view_camera):
+		view_camera.make_current()
 	dummy.hud.visible = false
 	dummy.movement_input_override = Vector2.ZERO
 	dummy.set_process_input(false)
