@@ -159,6 +159,10 @@ static func build(state: Dictionary, hair_lod: int = 1, simulate_cloth: bool = f
 			if face_index >= 0:
 				piece.set_blend_shape_value(face_index, float(face_values[key]))
 	rig.apply(weights)
+	var knees := KneeCorrective.new() # (the volume a deep knee bend loses to the skinning: blend shapes on the legs' meshes, driven by how far each knee is bent)
+	knees.name = "KneeCorrective"
+	root.add_child(knees)
+	knees.setup(skeleton, pieces)
 	root.set_meta(META_RIG, rig)
 	root.set_meta(&"human_gender", gender)
 	_lap("rig + shapes")

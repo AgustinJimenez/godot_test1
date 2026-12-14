@@ -169,7 +169,7 @@ func _ready() -> void:
 const PROCEDURAL_ONLY := true
 const PROCEDURAL_CATEGORY := "Procedural"
 ## Clips listed beside the procedural ones to compare against: HY-Motion (same prompt style as HY_Walk_Masculine_v2) and an H3 video turned into motion by GVHMR.
-const COMPARE_CLIPS := ["HY_Jog_Masculine_v2", "Run_Jog_Casual_H3", "Run_Sprint_Casual_H3"]
+const COMPARE_CLIPS := ["HY_Jog_Masculine_v2", "Run_Jog_Casual_H3", "Run_Sprint_Casual_H3", "Crouch_Idle_Tactical_H3", "Crouch_LookAround_Tactical_H3", "Crouch_Idle_Kneel_H3"]
 
 const GROUPS: Array = [["Beam", "Beam"], ["Monkey bars", "Bar"], ["Rope", "Rope"], ["Zipline", "Zip"], ["Pole", "Pole"], ["Ladder", "Ladder"], ["Cover", "Cover"], ["Vault", "Vault"], ["Vault", "Mantle"], ["Slide", "Slide"], ["Wall run / jump", "WallRun"], ["Wall run / jump", "WallJump"], ["Wall run / jump", "WallKick"], ["Wall run / jump", "TicTac"],
 		["Wall climb", "Wall"], ["Wall climb", "Sidle"], ["Hang / shimmy", "Hang"], ["Hang / shimmy", "Shimmy"], ["Hang / shimmy", "Drop"], ["Hang / shimmy", "Pull"], ["Hang / shimmy", "Ledge"], ["Hang / shimmy", "Corner"], ["Hang / shimmy", "Grab"],

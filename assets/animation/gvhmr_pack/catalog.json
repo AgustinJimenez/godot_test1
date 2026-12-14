@@ -4598,5 +4598,38 @@
   "speed": 5.0,
   "hands": "jog",
   "prompt": "A man in casual everyday clothes (loose cream knit sweater, dark brown trousers, brown leather shoes) sprints at full speed, side-on, filmed by MiniMax H3 (H3 Studio, seed 7) and turned into motion by GVHMR (tools/gvhmr/run_clip.py)."
+ },
+ {
+  "name": "Crouch_Idle_Tactical_H3",
+  "knee_alignment": 0.0,
+  "category": "Crouch",
+  "rating": "unrated",
+  "loop": true,
+  "in_place": true,
+  "speed": 0.0,
+  "hands": "fist",
+  "prompt": "A neutral grey 3D game character in a serious, professional tactical crouch (straight back, chest up, forearms raised in front of the chest in relaxed fists, nothing in his hands); side-on, filmed by MiniMax H3 (H3 Studio, seed 11), the first 2 s (the rise into the crouch) cut, and turned into motion by GVHMR (tools/gvhmr/run_clip.py). The head is held steady (tools/gvhmr/hold_gaze.py): the idle only breathes."
+ },
+ {
+  "name": "Crouch_LookAround_Tactical_H3",
+  "knee_alignment": 0.0,
+  "category": "Gesture",
+  "rating": "unrated",
+  "loop": false,
+  "in_place": true,
+  "speed": 0.0,
+  "hands": "fist",
+  "prompt": "A neutral grey 3D game character in a serious, professional tactical crouch (straight back, chest up, forearms raised in front of the chest in relaxed fists, nothing in his hands); side-on, filmed by MiniMax H3 (H3 Studio, seed 11), the first 2 s (the rise into the crouch) cut, and turned into motion by GVHMR (tools/gvhmr/run_clip.py). The head scans about 60 degrees to one side, back through the centre, about 45 degrees to the other side and back, in 3.9 s."
+ },
+ {
+  "name": "Crouch_Idle_Kneel_H3",
+  "knee_alignment": 0.0,
+  "category": "Crouch",
+  "rating": "unrated",
+  "loop": true,
+  "in_place": true,
+  "speed": 0.0,
+  "hands": "relaxed",
+  "prompt": "A neutral grey 3D game character holds a calm, professional one-knee kneeling stance (right knee down, left foot flat in front, upright back, forearms relaxed in front of the waist, nothing in his hands) and only breathes; side-on, filmed by MiniMax H3 (H3 Studio, seed 11), the first second cut, and turned into motion by GVHMR (tools/gvhmr/run_clip.py)."
  }
 ]
