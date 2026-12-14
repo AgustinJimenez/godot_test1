@@ -71,7 +71,7 @@ run_check water 300 "WATER_CHECK" "${lab}" --water-check --seed=7
 run_check spawn 300 "SPAWN_CHECK" "${lab}" --spawn-check
 run_check water_mesh 60 "WATER_MESH_CHECK" res://tests/manual/planet/water_mesh_native_check.tscn
 run_check generation_native 60 "GENERATION_NATIVE_CHECK" res://tests/manual/planet/generation_native_check.tscn
-run_check noise_golden 120 "NOISE_GOLDEN" res://tests/manual/planet/noise_golden.tscn
+run_check noise_golden_check 120 "NOISE_GOLDEN" res://tests/manual/planet/noise_golden_check.tscn
 run_check drainage 300 "DRAINAGE_CHECK" "${lab}" --drainage-check --earth --cells=128
 run_check species 600 "SPECIES_CHECK (PASS|FAIL)" res://tests/manual/world/species_check.tscn
 run_check branches 300 "BRANCH_CHECK (PASS|FAIL)" res://tests/manual/world/branch_check.tscn

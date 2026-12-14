@@ -1,10 +1,10 @@
 extends Node
-## The IK-off / IK-on comparison row (foot_ik_v2_comparison.tscn) inside the lab: one pair per
+## The IK-off / IK-on comparison row (foot_ik_v2_viewer.tscn) inside the lab: one pair per
 ## animation with the live verdict, foot values and red joint markers. It stands behind the stairs
 ## (z = -12, clear of every ramp and staircase). It is off by default (`-- --comparison-row` builds it at the start); F7 hides / shows it; it is not built headless, so
 ## the regression suite is unaffected. In a window the pairs use the walks the player really uses.
 
-const COMPARISON := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_comparison.tscn")
+const COMPARISON := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_viewer.tscn")
 const ROW_POSITION := Vector3(17.5, 0.0, -12.0)
 
 var _row: Node3D

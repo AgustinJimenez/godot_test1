@@ -365,7 +365,7 @@ same as the tiles in a walk. (`override.cfg` was used for the tests and deleted;
 ## `planet_check.sh` on the custom engine (2026-11-09)
 `GODOT=<voxel engine console exe> scripts/planet_check.sh` (it ran `--import` fine on the real project): 20 of 22 PASS. The two FAILs are not regressions of the voxel work:
 `lint` (`gdlint .` over the whole repo: 1,447 problems, and `gdlint systems tests shaders` is not clean on `origin/main` either; the files of this branch lint clean) and
-`noise_golden` (the hash is the standard engine's; the double precision engine draws another planet bit-wise, see "The same planet on both builds" in docs/planet_generation.md).
+`noise_golden_check` (the hash is the standard engine's; the double precision engine draws another planet bit-wise, see "The same planet on both builds" in docs/planet_generation.md).
 (Starting a long check from a tool call: `run_in_background` with the command itself; an inner `&` is killed when the launcher exits.)
 
 ## Foot IK on the voxel ground (2026-11-09)
@@ -410,7 +410,7 @@ Still not done: macOS (task 097), an installer / size trimming (the pack is 457 
 - River / cliff: `--voxel-find` scans the planet (Earth size; the 20 km default planet has no wet river points and its steepest land is 54 degrees) and prints `--dir=` places. Earth:
   80 degree slopes and wet river points exist. Picture `--earth --grounded --dir=-0.6811864,-0.6505808,-0.3357525 [--view-yaw=-70]`: a river in a gorge with a steep rock wall; the water
   mesh fits the voxel canyon (no gap, no floating sheet). `--view-yaw` now also turns the walking player.
-- Checks on the voxel engine (voxel is now the default): `WALK_CHECK PASS` (412 m, 100% on floor), `planet_check.sh --quick` 20 of 22 as before (lint: gdlint not installed; noise_golden).
+- Checks on the voxel engine (voxel is now the default): `WALK_CHECK PASS` (412 m, 100% on floor), `planet_check.sh --quick` 20 of 22 as before (lint: gdlint not installed; noise_golden_check).
 - Still open: macOS; the game's own start flow in the export; the cliff slab texture on a wall close up; sea/river meshes are still tile meshes (not carved into the voxels).
 
 
@@ -436,4 +436,4 @@ Still not done: macOS (task 097), an installer / size trimming (the pack is 457 
 - The game's own start flow from the export (release, the double template): title screen, character creator and `levels/nature_playground.tscn` each load and run 600 frames with exit 0 and no errors
   (only navmesh warnings). That flow does not use the planet or the voxel ground: the planet is only in the lab (`planet_lab`). The export had to be rebuilt after the generator change (a stale template ignored
   `set_water` silently: a second copy of the ground, 51 s load); after rebuilding the release template and the release `planet_crust` DLL: `WALK_CHECK PASS`, ground ready 27.6 s with both waters.
-- Checks: `planet_check.sh --quick` 20 of 22 as before (lint: gdlint missing; noise_golden).
+- Checks: `planet_check.sh --quick` 20 of 22 as before (lint: gdlint missing; noise_golden_check).

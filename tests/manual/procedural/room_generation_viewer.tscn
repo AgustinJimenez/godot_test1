@@ -1,6 +1,6 @@
 [gd_scene load_steps=3 format=3]
 
-[ext_resource type="Script" path="res://tests/manual/procedural/room_generation_preview.gd" id="1_preview"]
+[ext_resource type="Script" path="res://tests/manual/procedural/room_generation_viewer.gd" id="1_preview"]
 [ext_resource type="PackedScene" path="res://actors/player/player.tscn" id="2_player"]
 
 [sub_resource type="Environment" id="Environment_preview"]

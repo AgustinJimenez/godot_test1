@@ -46,7 +46,7 @@ def sheet(surface, picture=None):
     image = cv2.imread(picture)
     if image is None:
         sys.exit("no picture at " + picture + " (run `python tools/bark/pipeline.py match %s` first)" % surface)
-    image = image[75:] if image.shape[0] > 800 and image.shape[1] > 1500 else image  # (square_compare's UI header)
+    image = image[75:] if image.shape[0] > 800 and image.shape[1] > 1500 else image  # (square_compare_viewer's UI header)
     out = "%s/review_%s.png" % (PICTURES, surface)
     width = image.shape[1]
     for text, x in (("PHOTOGRAPH", 10), ("GENERATED", width // 2 + 30)):

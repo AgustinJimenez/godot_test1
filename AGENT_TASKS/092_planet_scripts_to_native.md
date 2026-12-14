@@ -27,7 +27,7 @@ User is AFK; a 4-minute wakeup loop reminds the agent to continue. No questions:
 - [x] planet_seasons, planet_climate (script fallbacks dropped). helper: /e/Temp/commit.sh msg paths...
 - [x] planet_drainage, planet_drainage_cache (cache key now hashes native-class storage props + dll mtime)
 - [x] planet_weather (holds noise by ObjectID, no ref cycle)
-- [x] planet_noise (create(settings); script reference removed, --native-check deleted; tests/manual/planet/noise_golden.tscn = golden hash check in planet_check.sh; macro_height is now the native one incl. erosion). GDScript deps reached by script load for now: species_registry, planet_scatter.species_table, flora_meshes.VARIANTS
+- [x] planet_noise (create(settings); script reference removed, --native-check deleted; tests/manual/planet/noise_golden_check.tscn = golden hash check in planet_check.sh; macro_height is now the native one incl. erosion). GDScript deps reached by script load for now: species_registry, planet_scatter.species_table, flora_meshes.VARIANTS
 - [x] planet_crust_guard, undergrowth, shells, dust, motes, sway_tree (nodes of the scene held by id: NP_OBJECT/NP_BIND_OBJECT). NOT portable as-is: planet_swim, planet_fauna (extend GDScript WorldSwim/WorldFauna), planet_imprinter (await). Motes/dust/shells have no automated check: look at them in the final visual pass.
 - [x] planet_sway
 - [x] planet_map_log, planet_chart_profile, planet_ground_bake (ground bake only checked by loading: LOOK at the ground in the visual pass)
@@ -56,7 +56,7 @@ UniverseStartMenu, Map.
 Still GDScript in systems/planet: planet_atmosphere.gd (extends WorldAtmosphere, which pulls the Sky3D add-on), planet_swim.gd (extends WorldSwim),
 planet_fauna.gd (extends WorldFauna): a native class cannot extend a script; they move only if their flat-world bases are ported too.
 Plus planet_bark_bake.gd (the baking coroutines moved out of PlanetWorld: they wait for frames).
-Checks: scripts/planet_check.sh (all PASS but lint: gdlint is not installed), noise_golden hash, windowed lab shots (forest, impostors from the
+Checks: scripts/planet_check.sh (all PASS but lint: gdlint is not installed), noise_golden_check hash, windowed lab shots (forest, impostors from the
 air, the map, the start menu), --map-check.
 Not compared against the old GDScript behaviour (no reference left): ground bake, sun glow, motes/dust/dents, impostor swap timing.
 - [x] planet_atmosphere (native class, no WorldAtmosphere base; world_weather.gd's atmosphere untyped), planet_fauna (native; deer/rabbit meshes via mesh_builder.gd). planet_swim stays script (Player properties each physics frame).

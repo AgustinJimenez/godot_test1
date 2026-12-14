@@ -2,7 +2,7 @@ extends Node
 ## godot --headless --path . res://tests/manual/animation/hy_procedural_walk_check.tscn
 ## AGENT_TASKS/110: the procedural walk generated from a profile alone against the retargeted HY_Walk_Masculine_v2 (HY_PROCEDURAL_WALK PASS|FAIL).
 
-const Reel = preload("res://tests/manual/animation/hy_clip_reel.gd")
+const Reel = preload("res://tests/manual/animation/hy_clip_viewer.gd")
 const WalkPanel = preload("res://tests/manual/animation/hy_procedural_walk.gd")
 const PHASES := 40
 const FOOT_ROLES := [["LeftFoot", "LeftToeBase"], ["RightFoot", "RightToeBase"]]

@@ -18,12 +18,12 @@ at game distance, so the image files can go. Not a copy: "close at game distance
 - Decision still open for the user: which opt-in sets become the default.
 
 ## See it: the square scene (the most useful tool)
-`tests/manual/world/square_compare.tscn` (open in the editor, F6). Left: the photograph. Right: the procedural bake, same size,
+`tests/manual/world/square_compare_viewer.tscn` (open in the editor, F6). Left: the photograph. Right: the procedural bake, same size,
 no object, no lighting. Keys: Left/Right surface (15), H colour <-> height lit from the upper left, Z zoom 1/2/4x on the same
 spot, G grooved barks. Options after `--`: `--surface=N --height --zoom=4 --shot=PATH` (saves a picture and quits).
-Judge colour AND lit height AND zoomed (4x shows blur the 1x view hides). The tree/object view (`tests/manual/world/bark_view.tscn
+Judge colour AND lit height AND zoomed (4x shows blur the 1x view hides). The tree/object view (`tests/manual/world/bark_viewer.tscn
 -- --compare --kind=N --dist=1.2 --height=1.2`) is a second check, never the first: it adds lighting, projection, lichen paint.
-Rock check: `rock_view.tscn -- --baked`. Cabin: `cabin_view.tscn [-- --procedural]`.
+Rock check: `rock_viewer.tscn -- --baked`. Cabin: `cabin_viewer.tscn [-- --procedural]`.
 
 Godot 4.7.2: `E:\Godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe` (the `_console` build prints to the terminal; scripts use it).
 
@@ -86,7 +86,7 @@ generator, `cell_aspect` 2-4, size cap taken from the object view, `SW_WEIGHT` 0
 - Fit results go in `tools/bark/fits/*.json` (keep the good ones, delete the failed ones), sheets in `tools/bark/fits/sheets/`.
 
 ## Progress log (2026-10-24, after the handover was first written)
-Each item was judged on `square_compare.tscn` only (colour and/or 2x lit height); none was checked in the object view.
+Each item was judged on `square_compare_viewer.tscn` only (colour and/or 2x lit height); none was checked in the object view.
 - Red soil: warmer tan sand, brick-red lumps (less orange), finer dark grit (`soil_bake.gdshader`); lit-height relief weights lowered
   (was twice as contrasty as the photograph).
 - Leaf litter: `BarkBaker.BRIGHTNESS` 0.85 to 0.72 (mean matches the photograph). Still too few green leaves, leaves blocky.
@@ -112,7 +112,7 @@ Each item was judged on `square_compare.tscn` only (colour and/or 2x lit height)
 ## Boulder round (2026-10-24, later): measure the data, trace the layout
 Found while working on `rock_boulder_dry` (lump rock, `lump_bake.gdshader`, `rim_lobes` branch only; other rocks unchanged):
 - **Look at numbers, not only pictures.** `tools/bark/measure_boulder.py <photo disp> <bake png> 180` (and `check_boulder.sh`, which bakes with
-  `square_compare ... --save-bake=PATH` first) prints relief by wavelength, slope quantiles, how steep and how many the small features are, the
+  `square_compare_viewer ... --save-bake=PATH` first) prints relief by wavelength, slope quantiles, how steep and how many the small features are, the
   mean edge profile and how evenly the roughness is spread. It showed the relief per size already matched and the real gap was **very steep
   small features** (the photograph has 11x more pixels with slope > 0.2 per cm): fixed with `speck_cover` / `speck_depth`.
 - **The lobes were upside down.** The step measured inside a lobe against a ring round it is NEGATIVE in the photograph's displacement (the
@@ -207,7 +207,7 @@ Found while working on `rock_boulder_dry` (lump rock, `lump_bake.gdshader`, `rim
 - **All the photograph's maps, derived procedurally (2026-10-24, requested: use every layer and judge on the compare scene).** Poly Haven's material has colour, height, roughness, AO, normal (GL/DX) and the ARM repack.
   Measured relations on the photograph's own maps (`tools/bark`, analysis in the session): NORMAL.xy/z = -/+ 20.2 x the height gradient (correlation 0.89 / 0.91); ROUGHNESS is a function of the colour
   (correlation with the red channel -1.00; `rough = -0.266 R^2 - 0.438 R + 1.039`, correlation 0.997, rms 0.006); AO from the multi-scale cavity of the height (radii 1.5, 3, 6, 12, 24 px, positive and negative
-  parts, 11 weights in `lump_maps_pass.gdshader`, correlation 0.72). `shaders/world/lump_maps_pass.gdshader` + `LumpBaker.derive_map(image, mode)` make our versions from the bake; in `square_compare` the left
+  parts, 11 weights in `lump_maps_pass.gdshader`, correlation 0.72). `shaders/world/lump_maps_pass.gdshader` + `LumpBaker.derive_map(image, mode)` make our versions from the bake; in `square_compare_viewer` the left
   square shows the photograph's map and the right ours when you press M (`--extra=N --save-maps=PREFIX` for pictures). Our bake's height has the photograph's scale (std 0.1531 vs 0.1538), so the constants carry over.
   Measured against the photograph's maps: roughness mean 0.633 vs 0.634, std 0.072 vs 0.069, correlation 0.64 (limited by the colour's own correlation, since roughness = f(colour)); AO mean 0.929 vs 0.929,
   std 0.023 vs 0.035, correlation 0.38; normal.x/y std 0.089/0.091 vs 0.094/0.100, correlation 0.63/0.64, the two normals differ by 5.5 degrees on average (p90 9.6). Fine detail (sigma 2) carries 67 to 77 % of the
@@ -252,7 +252,7 @@ Found while working on `rock_boulder_dry` (lump rock, `lump_bake.gdshader`, `rim
   because as edges they made a fuzzy 8 to 10 px band where the photograph has a crisp 2 px line. `crack_colour`: the data says 0.07 to match the average (the contrast averages over a 3 px core with off-line pixels), the picture says 0.25 to read as the
   photograph's thin lines at 3x zoom; 0.25 is the default. Checks with `crack_contrast_check.py`. Not done: the photograph's cracks continue further than the detector follows them (the long diagonal at the top is found for about half its length), the
   stored cracks repeat with the tile, and a generator of cracks (branching, length and spacing from statistics) would make them non-repeating.
-- **The boulder at game distance (2026-10-24, `rock_view.tscn -- --baked --dist=D --shot=PATH`).** Two things to know about the object view: `--baked` only bakes our lumps when `PLANET_PROCEDURAL_LUMPS=1` is set (otherwise it shows the
+- **The boulder at game distance (2026-10-24, `rock_viewer.tscn -- --baked --dist=D --shot=PATH`).** Two things to know about the object view: `--baked` only bakes our lumps when `PLANET_PROCEDURAL_LUMPS=1` is set (otherwise it shows the
   photographed atlas again: my first comparison was photograph against photograph, 0.13 to 0.73 mean difference), and that switch bakes all four lump slots (0 boulder, 1 rock face, 2 mottled, 3 webbed), three of which are older work and look speckly.
   New test switch `PLANET_LUMP_SLOTS=0` (RockBaker `_lump_wanted`) limits it to the boulder. Results with the boulder alone at 6 m and 2.5 m (the rock meshes, real shader, shadows): mean difference from the photographed atlas 0.99 and 1.14
   of 255, only 0.6 % and 1.6 % of the pixels change by more than 12/255, and the rocks that use slot 0 look like the photographed ones (same tone, same cracks, a little less smooth on the grey rock). With all four lump slots on, the

@@ -17,7 +17,7 @@ Python here is Anaconda's (the script picks it); Godot is `E:/Godot/4.7.2/...` (
    - Generator: write a torch generator reusing `tools/bark/torch_plates.py` (integer hash, value noise), fit it with a script like `fit_courses_torch.py`,
      look with `compare_torch.py`. Port to GLSL only if the surface is wanted in the game, and parity-test it (`torch_*_parity.py`).
 3. Change ONE thing, rebuild (`match`), `review` again, `record` again, `review.py history <surface>` shows the trend. Stop when the score fails to rise twice in a row.
-4. Look in two views: the flat square AND the object (`square_compare --surface=N --object`; the plain square hides relief errors and the object hides colour).
+4. Look in two views: the flat square AND the object (`square_compare_viewer --surface=N --object`; the plain square hides relief errors and the object hides colour).
 
 ## Rules learned (details in AGENT_TASKS/085 and 090)
 - Cap scale parameters from `measure_scale.py` before a free fit: fits that lower the loss by making features bigger or simpler always looked wrong.

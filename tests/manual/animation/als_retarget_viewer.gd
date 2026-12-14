@@ -9,7 +9,7 @@ extends Node3D
 ## assets/models/als_mannequin_standalone/ carries exactly one animation of
 ## its own, named "Unreal Take" by Unreal's FBX exporter - collected here
 ## into one AnimationLibrary per character, same pattern as
-## tests/manual/animation/animation_preview.gd.
+## tests/manual/animation/animation_viewer.gd.
 ## Previously compared against MotusMan (see git history for that variant) -
 ## repointed to X Bot rather than kept as a third column, since this scene's
 ## purpose is spot-checking whatever retarget target is currently in

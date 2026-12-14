@@ -7,8 +7,8 @@ Nothing is committed.
 
 ## How to see it
 
-- Open `tests/manual/animation/hy_clip_reel.tscn` (`godot --path . --windowed --screen 1 res://tests/manual/animation/hy_clip_reel.tscn`).
-  The reel lists the procedural clips only (`PROCEDURAL_ONLY` in `hy_clip_reel.gd`); `HY_Walk_Masculine_v2` is reachable by name with `_select_clip`.
+- Open `tests/manual/animation/hy_clip_viewer.tscn` (`godot --path . --windowed --screen 1 res://tests/manual/animation/hy_clip_viewer.tscn`).
+  The reel lists the procedural clips only (`PROCEDURAL_ONLY` in `hy_clip_viewer.gd`); `HY_Walk_Masculine_v2` is reachable by name with `_select_clip`.
 - The top bar has **Body** and **Shirt** checkboxes (new): untick both to see the trousers alone. **Gait variation** (Tweak panel, bottom right)
   can be set to 0 to hold the pose still.
 - Camera: `_distance` 0.7–1.1, `_pitch` −0.35 (below), `_yaw` 0 (the run clips) or π (the HY walk: its back faces the other way; the walk faces the
@@ -50,7 +50,7 @@ Nothing is committed.
 - `native/planet_crust/src/human_rig_native.{h,cpp}`: `HumanRig.weld_skin_seams(mesh)` (static, bound) and `soften_seam_normals` (internal, used by
   `transfer_skin`; `with_skin` has an optional normals argument).
 - `characters/human_avatar.gd`: `body.mesh = _smooth_hip_skin(...)` then `HumanRig.weld_skin_seams(...)`.
-- `tests/manual/animation/hy_clip_reel.gd`: **Body** and **Shirt** checkboxes (`_show_body`, `_show_shirt`), Tweak panel moved to the bottom right.
+- `tests/manual/animation/hy_clip_viewer.gd`: **Body** and **Shirt** checkboxes (`_show_body`, `_show_shirt`), Tweak panel moved to the bottom right.
 - Both libraries were rebuilt; `scripts/humans_check.sh` passes in full. The user's double editor locks the double DLL: rename it to `locked_*.dll.bak` first.
   `planet_check` was not re-run.
 
@@ -73,7 +73,7 @@ Nothing is committed.
 
 ## Checks
 
-- `godot --headless --path . res://tests/manual/animation/hy_clip_reel.tscn` is a viewer; there is no automated check for this yet. A useful one:
+- `godot --headless --path . res://tests/manual/animation/hy_clip_viewer.tscn` is a viewer; there is no automated check for this yet. A useful one:
   render the normals debug view of the trousers from behind and assert the centre column has no pair of neighbours whose normals differ by > 15°.
 - `PATH=<dir with a godot shim>:$PATH scripts/humans_check.sh` must stay green (`HUMAN_AVATAR_CHECK`, `HUMAN_RIG_CHECK`, `GARMENT_TEST_*`).
 - Rebuild both libraries after any C++ change (`scripts/build_native.sh`, `GODOT_CPP_DOUBLE=E:/Godot/cpp/godot-cpp-double GODOT_API_DOUBLE=E:/Godot/cpp/dump/extension_api.json scripts/build_native.sh --double`).

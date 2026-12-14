@@ -34,7 +34,7 @@ of plants, how many you can add on this session?"
    `species_check`, native check) and that existing seeds stay valid.
 2. More names and looks per form (nouns, colours, shapes), checked against photos from the Google tab.
 3. New forms only if cheap: candidates bamboo, succulents / agave, ground cover (moss, clover mats), lily pads. Each needs a builder.
-4. Every step: pictures (gallery `species_gallery.tscn` page 1-4 and planet lab), `species_check.tscn`, `--native-check`.
+4. Every step: pictures (gallery `species_viewer.tscn` page 1-4 and planet lab), `species_check.tscn`, `--native-check`.
 
 ## Log
 - 2026-11-18: created.

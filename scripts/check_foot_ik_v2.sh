@@ -144,11 +144,11 @@ EOT
 		"$rev" "$jerk" "$jerk_max"
 done
 
-# The same animation with the IK off next to v2 on a flat pad (foot_ik_v2_comparison.tscn): the worst
+# The same animation with the IK off next to v2 on a flat pad (foot_ik_v2_viewer.tscn): the worst
 # distance of any leg or body bone between the two. On flat floor the animation must look the same.
 # Limits sit just above today's values, except idle (0.04): its right knee is bent a different way.
 cmp_out=$(godot --headless --fixed-fps 60 --quit-after 400 --path "$project_dir" \
-	res://tests/manual/foot_ik_v2/foot_ik_v2_comparison.tscn 2>&1 | grep V2_COMPARISON || true)
+	res://tests/manual/foot_ik_v2/foot_ik_v2_viewer.tscn 2>&1 | grep V2_COMPARISON || true)
 for pair in unarmed_idle:0.04 unarmed_walk:0.17 unarmed_sprint:0.045 unarmed_walk_left:0.08 \
 	unarmed_walk_right:0.09 unarmed_walk_fwd_left:0.16 unarmed_walk_fwd_right:0.14 \
 	unarmed_crouch_walk:0.055 unarmed_crouch_idle:0.18; do
@@ -196,7 +196,7 @@ foot_turn_check "UAL walks" "$cmp_out" unarmed_crouch_idle:0.2 unarmed_idle:0.2 
 	unarmed_walk_left:0.2 unarmed_walk_right:0.2 unarmed_walk_fwd_left:0.2 \
 	unarmed_walk_fwd_right:0.2 unarmed_crouch_walk:0.2
 temp_out=$(godot --headless --fixed-fps 60 --quit-after 400 --path "$project_dir" \
-	res://tests/manual/foot_ik_v2/foot_ik_v2_comparison.tscn -- --temp-walk 2>&1 | grep V2_COMPARISON || true)
+	res://tests/manual/foot_ik_v2/foot_ik_v2_viewer.tscn -- --temp-walk 2>&1 | grep V2_COMPARISON || true)
 foot_turn_check "player walks" "$temp_out" unarmed_crouch_idle:0.2 unarmed_idle:0.2 unarmed_walk:0.2 unarmed_sprint:0.2 \
 	unarmed_walk_left:0.2 unarmed_walk_right:0.2 unarmed_walk_fwd_left:0.2 \
 	unarmed_walk_fwd_right:0.2 unarmed_crouch_walk:0.2

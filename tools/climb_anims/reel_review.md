@@ -1,6 +1,6 @@
 # Video-model review of the usable HY-Motion clips on the character (2026-12-11)
 
-VideoChat3-4B watched each clip on the Y Bot mannequin (`hy_clip_reel.tscn`, no wall or ledge in the scene) against its prompt. It is a harsh judge here: most prompts name a ledge or a wall that is not in the video.
+VideoChat3-4B watched each clip on the Y Bot mannequin (`hy_clip_viewer.tscn`, no wall or ledge in the scene) against its prompt. It is a harsh judge here: most prompts name a ledge or a wall that is not in the video.
 
 | verdict | clips |
 |---|---|

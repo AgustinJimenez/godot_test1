@@ -2,7 +2,7 @@ extends Node3D
 ## Phase 1 scaffold for AGENT_TASKS/016 - an ALS-style locomotion prototype
 ## built from scratch, independent of actors/player/*. Character: Y Bot
 ## (assets/models/mixamo_characters/Y Bot.fbx), chosen after comparing X Bot
-## and Y Bot in tests/manual/animation/als_retarget_preview.tscn - X Bot
+## and Y Bot in tests/manual/animation/als_retarget_viewer.tscn - X Bot
 ## looks visibly feminine/androgynous, a poor match for the muscular ALS
 ## reference mesh. Previously used the default player rig
 ## (W1_Stand_Aim_Idle_IPC.fbx, what's really on screen in

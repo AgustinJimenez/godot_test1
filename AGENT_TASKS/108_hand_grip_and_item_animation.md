@@ -36,7 +36,7 @@ limits, closing in about half a second with no jerk, no snap at the grab. **Not 
 - `items/item.gd`: the data (`grip_radius`, `grip_axis`, `grip_down`, `grip_half_length`, `grip_tilt_degrees`, `carry_pose`, `held_*`, `held_fit`
   0 manual / 1 firearm / 2 staff / 3 palm). `items/{apple,stone,metal_bar,medikit}.tres`. `components/item_pickup.gd`, `levels/props/item_pickup.tscn`.
 - `assets/models/items/*.glb`, `tools/blender/items/make_items.py` (run offline: `blender -b -P tools/blender/items/make_items.py`).
-- Labs: `tests/manual/items/item_lab.{gd,tscn}` (whole interaction), `hand_grab_lab.{gd,tscn}` (the hand and the fingers), `item_preview.*`.
+- Labs: `tests/manual/items/item_lab.{gd,tscn}` (whole interaction), `hand_grab_lab.{gd,tscn}` (the hand and the fingers), `item_viewer.*`.
 - `tools/video_review/videochat3.py` (video model reviewer, see "Reviewers").
 
 ## How to run the labs (stock engine, headless unless noted)

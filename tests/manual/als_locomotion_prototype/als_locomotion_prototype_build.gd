@@ -792,7 +792,7 @@ func _update_mantle(delta: float) -> void:
 
 
 ## Rewrites every track's NodePath to point at new_skeleton_path, keeping each
-## track's own bone-name subname intact - same fix als_retarget_preview.gd uses.
+## track's own bone-name subname intact - same fix als_retarget_viewer.gd uses.
 func _retarget_track_paths(anim: Animation, new_skeleton_path: NodePath) -> void:
 	for t in anim.get_track_count():
 		var old_path := anim.track_get_path(t)

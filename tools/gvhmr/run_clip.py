@@ -120,7 +120,7 @@ for target in args.targets.split(","):
     length = clip["frames"] / fps
     for k, frac in enumerate((0.1, 0.35, 0.6, 0.85)):
         shot = os.path.join(WORK, "%s_%s_%d.png" % (name, target, k))
-        subprocess.run([GODOT, "--path", PROJECT, "res://tests/manual/animation/gvhmr_preview.tscn", "--",
+        subprocess.run([GODOT, "--path", PROJECT, "res://tests/manual/animation/gvhmr_viewer.tscn", "--",
                         "target_model=" + model, "clip=" + out_res, "at=%.2f" % (length * frac), "shot=" + shot],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if os.path.exists(shot):

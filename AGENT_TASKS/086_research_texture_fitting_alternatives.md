@@ -36,7 +36,7 @@ Licence note: papers are for learning; write the code from scratch (same rule as
 
 ## Result of the in-game test of B (2026-10-23)
 - `stoch_tiling` uniform in `flora_wind.gdshader` (`photo_tap`: three taps, skewed triangle grid, variance-keeping
-  weights), switched by `PLANET_STOCH_BARK=1` (game) or `--stoch` (`bark_view.tscn`). Default off.
+  weights), switched by `PLANET_STOCH_BARK=1` (game) or `--stoch` (`bark_viewer.tscn`). Default off.
 - **Performance** (forest walk 30 s, photographs for every bark, `planet_lab.tscn -- --plants --grounded --forest-walk=30
   --fixed-fps 60`): GPU 13.6 ms avg without, 14.7 ms with (+1.1 ms, about 8 %); frame rate 54.6 against 50.7.
   Affordable for a few species, not for everything at once.

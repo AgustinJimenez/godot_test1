@@ -5,14 +5,14 @@ Peasant shirt and pants after the existing 5 mm automatic body fit:
 
 ```sh
 godot --path . --resolution 1280x720 \
-  res://tests/manual/outfit_cloth/gpu_cloth_outfit_test.tscn
+  res://tests/manual/outfit_cloth/gpu_cloth_outfit_lab.tscn
 ```
 
 For a deterministic capture after a chosen number of rendered frames:
 
 ```sh
 godot --path . --resolution 1280x720 \
-  res://tests/manual/outfit_cloth/gpu_cloth_outfit_test.tscn -- \
+  res://tests/manual/outfit_cloth/gpu_cloth_outfit_lab.tscn -- \
   capture=/tmp/gpu-cloth.png settle_frames=120
 ```
 
@@ -22,7 +22,7 @@ simulation:
 
 ```sh
 godot --path . --resolution 1280x720 \
-  res://tests/manual/outfit_cloth/gpu_cloth_outfit_test.tscn -- \
+  res://tests/manual/outfit_cloth/gpu_cloth_outfit_lab.tscn -- \
   cloth=false capture=/tmp/contact-fit.png settle_frames=10
 ```
 

@@ -53,7 +53,7 @@ The RE workspace lives outside this repo. Everything cited below is there:
   idle/move, and the full `Locomotion -> Jump -> Fall -> LandSoft` sequence.
 - `tests/manual/dg_game_sample_locomotion/_probe_slope_visual.gd` - game-rig probe on terrain:
   a 20 deg ramp (`SlopeUp`), and 0.35 / 0.50 / 0.60 m descents (floor sweep vs `StepDown`).
-- `tests/manual/dg_game_sample_locomotion/_player_view.gd` + `.tscn` - standalone model viewer
+- `tests/manual/dg_game_sample_locomotion/_player_viewer.gd` + `.tscn` - standalone model viewer
   (547 bones, single clip, orbit camera).
 - `tests/manual/dg_game_sample_locomotion/dg_game_sample_locomotion_lab.gd` - course build,
   camera, HUD, input.

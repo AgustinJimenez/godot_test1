@@ -3,7 +3,7 @@ extends Node
 ## AGENT_TASKS/110: contact sheets of the reference walk and the procedural walks, synchronized by stride phase, from the front, the back and the side.
 ## One png per view and cycle: rows are the source, the procedural clip (the gait's traits), and the same with neutral traits.
 
-const Reel = preload("res://tests/manual/animation/hy_clip_reel.gd")
+const Reel = preload("res://tests/manual/animation/hy_clip_viewer.gd")
 const WalkPanel = preload("res://tests/manual/animation/hy_procedural_walk.gd")
 const VIEWS := {"front": 0.0, "back": PI, "side": PI * 0.5}
 const CROP := Vector2i(300, 440)

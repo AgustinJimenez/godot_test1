@@ -41,7 +41,7 @@ a view with the sun low behind a single tree, and the frame cost (a few ALU per 
 ## Bark parallax (question 1), done 2026-10-22 from the published technique, not Unreal's code
 - Steps now adapt to the view angle: 9 head-on up to 24 at grazing (was a fixed 20), and two
   halving steps after the march replace the one straight-line guess, so plate edges are sharper.
-- Result on bark_view (species 0 and 2, 1.5 m and 4 m): look the same head-on, branches slightly
+- Result on bark_viewer (species 0 and 2, 1.5 m and 4 m): look the same head-on, branches slightly
   crisper at the edges. Not measured: GPU time (expected a small saving head-on, a small cost at
   grazing angles), grazing views of thin limbs, self shadow of the bumps (still open).
 
@@ -56,7 +56,7 @@ Done: `AO` = the bark's cavity (low deep in cracks, 1 on plate tops, faded to 1 
 40 m) and `AO_LIGHT_AFFECT` 0.5 on bark, so the sun is also a little less strong in the cracks,
 a cheap stand-in for the plates shading each other (the self shadow still open in 083).
 Godot applies AO to ambient light and to reflections, which gives the specular occlusion.
-Result on bark_view: cracks slightly darker, plates read as more raised. Not measured: GPU cost
+Result on bark_viewer: cracks slightly darker, plates read as more raised. Not measured: GPU cost
 (one multiply), a forest view from a distance of 10 to 30 m (the fade could be tuned).
 
 ## Contact shadows and ambient occlusion (questions 2 and "ambient light"), read 2026-10-22
@@ -79,7 +79,7 @@ Result on bark_view: cracks slightly darker, plates read as more raised. Not mea
 From the hit point of the parallax march, four steps toward the sun across the bark height: where
 the bark surface stands higher than the ray, a plate is in the way. The result darkens the bark's
 `cavity` (which feeds AO and the direct light share), at most to 55 %, fading with distance with
-the parallax (near). Result on bark_view at 1.2 m: furrows are darker on the side away from the
+the parallax (near). Result on bark_viewer at 1.2 m: furrows are darker on the side away from the
 sun; no errors. Cost: four more bark_height evaluations per bark pixel within about 20 m. Not
 measured: GPU time in a forest view; the shadow direction is only right for the sun, not for
 other lights (a lamp would need its own march); thin limbs.
@@ -126,7 +126,7 @@ large blocks, square-ish: that is the "pebble / low poly" look.
 Done: `bark_height` now wraps the old plates (`bark_height_cells`) and adds two layers of
 anisotropic value noise (about 2 and 1 cm across, stretched along the trunk by a ratio per kind:
 oak 2, maple/ash/pine 3, cedar 8, palm 0.3, birch 0.6), the second layer turned so no square
-grid shows, and flattens the plates by 22 % toward mid height. Result on bark_view: oak reads as
+grid shows, and flattens the plates by 22 % toward mid height. Result on bark_viewer: oak reads as
 stringy natural bark, cedar as real fibrous bark. Not verified: forest views at 10 to 30 m (the
 visual check passes, the forest baseline did not change beyond its threshold), GPU cost (two
 value-noise samples per height evaluation, about 27 evaluations per bark pixel within 20 m: it
@@ -138,7 +138,7 @@ the plate layer; (d) the same study for ground: forest_ground_*, forest_leaves_*
 Bark colour from the Poly Haven look (2026-10-22): crevices tinted warmer and redder
 (x1.28, x0.94, x0.78 times the crack depth, up to 55 %), and a trunk-wide mottling in patches
 about a hand to a forearm across (0.8 to 1.2 brightness, own noise per tree). Applied on trunks
-only (not thin branches). Result on bark_view (oak, 1.5 m): slightly warmer crevices, softer big
+only (not thin branches). Result on bark_viewer (oak, 1.5 m): slightly warmer crevices, softer big
 patches; no errors. Not verified: forest view and other kinds side by side with the photos.
 
 ## Poly Haven ground, litter and rock study (2026-10-22): forest_ground_04..06, forest_leaves_03/04,
@@ -210,7 +210,7 @@ Not verified: other species and sizes (the formula uses the tree's own crown rad
 but the leaf position is assumed to be in tree space with the trunk at x=z=0), winter / bare trees,
 and a night view. Baseline for green_country accepted.
 
-Crown shading check on other species (2026-10-22, species_gallery page 1, low-poly mode):
+Crown shading check on other species (2026-10-22, species_viewer page 1, low-poly mode):
 spruces, oaks, birch and palms all render with normal leaf colours, none turned dark or
 uneven. Bare trees skip the shading (the leaf function returns before it). Still not looked at:
 the realistic (D) mode of the gallery, other seeds, and a night view.
@@ -278,7 +278,7 @@ fade (dither), so a tree no longer jumps from one version to the next. Cost meas
 view: no visible dither band. Not verified in motion (the pop itself), at night, and with
 shadows (the lighter version casts none).
 
-Silver Oak in species_gallery (seed 1337) looked far bigger than its neighbours: not a bug. The
+Silver Oak in species_viewer (seed 1337) looked far bigger than its neighbours: not a bug. The
 species generator has an "ancient live oak" archetype (the Angel Oak: huge short trunk, limbs as
 thick as small trees, tree_archetypes.gd / species_generator.gd), and that species drew it.
 

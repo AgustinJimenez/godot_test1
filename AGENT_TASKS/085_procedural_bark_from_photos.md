@@ -2,7 +2,7 @@
 
 User's goal (2026-10-22): analyse the Poly Haven bark maps and replicate them as procedural code in
 the shader, so the image files (`assets/textures/bark/bark_atlas.png`, 15.7 MB) can go. The photos
-stay as the reference to compare against (`bark_view.tscn`, F6 in the editor, shows the photo bark
+stay as the reference to compare against (`bark_viewer.tscn`, F6 in the editor, shows the photo bark
 left and the procedural bark right: `--compare`; `--kind=N` picks the bark).
 
 ## Step 1 done: measuring (tools/bark/analyze_flakes.py, run with E:\anaconda3\python.exe: numpy,
@@ -43,7 +43,7 @@ and nearly vertical. These are the numbers the generator must reproduce, with th
    histogram, the radial and angular spectrum, and the colour statistics; keep the best.
 4. Port the same function to the shader (GLSL, hash-based, cheap: this runs in the parallax march
    about thirty times a pixel, so it must cost no more than the texture read it replaces; budget:
-   GPU of the forest walk not above 15 ms) and compare with the photo with `bark_view --compare`.
+   GPU of the forest walk not above 15 ms) and compare with the photo with `bark_viewer --compare`.
 5. Decide: replace the atlas for the bark kinds that match, keep the photo where it does not. The
    rock atlas is the same story afterwards.
 Risks: the real flake overlap (shingles) is hard to get from a 2D noise; the parallax march calls the
@@ -113,7 +113,7 @@ Still wrong: pine reads as overlapping serrated LEAVES (the ragged-edge noise is
 the flakes are lenses); willow flakes are too uniformly pointed; the colour is not done; nothing is in
 the shader yet. Next: lower the ragged-edge frequency range, add a flake shape that is cut square at
 the top (pine, willow), colour from the photo by height, then port ash first (it is the closest) to
-GLSL (`flake_height`) and compare with `bark_view --compare`.
+GLSL (`flake_height`) and compare with `bark_viewer --compare`.
 
 ## Round 5 (2026-10-22): the generator runs in the game's own renderer (a bake at load time)
 - `shaders/world/bark_bake.gdshader`: the flake model in GLSL, tiling (every scale is a whole number of
@@ -123,18 +123,18 @@ GLSL (`flake_height`) and compare with `bark_view --compare`.
 - `systems/world_gen/bark_baker.gd`: `await bake(name)` draws one tile (1024 px) in a SubViewport once:
   5 to 20 ms on the GPU for each bark (the first one pays the shader compile, about 350 ms).
 - `systems/world_gen/bark_fits.gd` (generated, do not edit) from `tools/bark/export_fit.py`: the fitted
-  numbers per bark. `tests/manual/world/bark_bake_view.tscn -- --out=DIR` saves the baked tiles.
+  numbers per bark. `tests/manual/world/bark_bake_capture.tscn -- --out=DIR` saves the baked tiles.
 - Result next to the photos (`baked_colour_vs_photo.png`): willow reads as willow bark in colour and
   flake character; ash is right but too contrasty; pine still reads as leaves.
 - So the procedural bark can replace the 15 MB atlas at load time with no repetition problem (the seed
   gives each tree its own tile if wanted). NOT wired into flora_wind.gdshader yet: the atlas is
   still what the game draws. Next: pine fix, ash contrast, then feed the baked tiles to the existing
-  `bark_photo` array instead of the png, compare in `bark_view --compare` and in the forest.
+  `bark_photo` array instead of the png, compare in `bark_viewer --compare` and in the forest.
 
 ## Round 6 (2026-10-22): the procedural willow bark is in the game
 `PlanetWorld._bake_the_bark()` bakes the fitted bark at load and sets it as `bark_photo` (the oak slot
 only: `BarkBaker.make_array()` keeps the photographed atlas in the other five slots). Env
-`PLANET_PHOTO_BARK=1` keeps the photographs for oak too. `bark_view.tscn --compare` now shows the
+`PLANET_PHOTO_BARK=1` keeps the photographs for oak too. `bark_viewer.tscn --compare` now shows the
 photographs (left) against the baked procedural bark (right). Judged side by side in the viewer:
 - oak (willow): the right looks like the left, same flake character and colour; kept in the game.
 - pine: leaves, not bark: NOT in the game.
@@ -146,7 +146,7 @@ Next: the ash seam; a pine model (square-topped scales, no serrated edge); fits 
 (`export_fit.py` takes any number of barks); then the atlas can be deleted.
 
 ## Pipeline improvements to look at before fitting the other barks (2026-10-22)
-The angled close-up (`bark_view --rise=1.6 --compare`) holds up: trunk and branches of the baked oak look as
+The angled close-up (`bark_viewer --rise=1.6 --compare`) holds up: trunk and branches of the baked oak look as
 good as the photograph from above and from the side. Ideas to make the PIPELINE better, in the order I would try:
 1. A texture style loss in TWO resolutions plus an edge/gradient loss (steps in height) so the sharp splintered
    edges of real flakes are asked for, not only the Gram statistics.
@@ -183,7 +183,7 @@ Maple refit (250 generations): the picture now has the soft mottled surface and 
 shapes of the photo (`trident_maple_bark_vs.png`), still streakier than the real small round flakes.
 In the game: the baked maple is slot 3 (kind 4) next to the baked oak (slot 0); the exporter now lifts
 a dark photograph to a bark albedo of 0.1 (maple x2.09, as the atlas did). The shader array is 32 floats.
-planet_check (full) and the visual check pass. In the viewer (`bark_view --kind=4 --compare`) the
+planet_check (full) and the visual check pass. In the viewer (`bark_viewer --kind=4 --compare`) the
 procedural maple is a plausible bark of the same family, lighter and greyer than the photograph.
 Not verified: the maple at other angles, other maple trees, the forest cost (the baked tiles are
 sampled like the photos: no change expected). Pine, ash, palm and cedar still use the photographs.
@@ -254,7 +254,7 @@ list with leaves and soil, come back with the side-ragged outline.
 ## Round 14 (2026-10-23): pine with stronger ragged edges (rag_amp up to 0.3)
 Height: much better (`fits/pine_bark_vs.png`): broad irregular scales with ragged edges and dark gaps,
 much closer to the photograph; the scales still end in points at the bottom. In the game viewer
-(`bark_view --kind=2 --compare`, baked pine on the right) the TRUNK reads as pine-like scales but its
+(`bark_viewer --kind=2 --compare`, baked pine on the right) the TRUNK reads as pine-like scales but its
 colour is a pale grey-green against the photograph's red-brown with orange scale faces: the colour model
 (mean + ramp by height) cannot give the two-tone scales (orange tops, dark grey gaps). Kept as
 photograph in the game. Next for pine: a colour ramp in two hues chosen by flake height AND flake id
@@ -341,7 +341,7 @@ similar flake scale, grey-brown tone and dark crevices as the photograph (`cmp11
 `PlanetWorld._bake_the_bark` bakes it by default (env `PLANET_PHOTO_BARK=1` restores the photograph). Forest lab
 view: 70 fps, GPU 14.2 to 14.7 ms (no change); planet_check and visual check pass. Pine (cmp11_k2): the right
 scales but pale and flat, with a smooth blotchy surface: stays photograph. Ash (cmp11_k3, not yet looked at in
-detail) and maple stay photographs for now; both are in `bark_fits.gd` so `bark_view` shows them.
+detail) and maple stay photographs for now; both are in `bark_fits.gd` so `bark_viewer` shows them.
 Next: pine colour (two-tone), the comparison for ash and maple with the new fits, refit rocks/wood/soil with the
 detail loss, then the hybrid.
 
@@ -368,7 +368,7 @@ colour mixture (the flakes are still pointed lenses and the gaps too light). Oak
 But in the fair viewer the pine trunk is STILL pale grey-green with no orange (`cmp15_k2.png`): the plant shader's
 lichen / moss / mottle paint (flora_wind, `crust`, `moss`, `mottle`, `orange` blocks, which read the baked height
 as `h0` and the colour) covers the baked colour: the baked heights have a different histogram than the photograph's
-(alpha_map matches mean and spread only). Next: in `bark_view` use `--debug=` (bark_debug 1: the height as grey, 2: the
+(alpha_map matches mean and spread only). Next: in `bark_viewer` use `--debug=` (bark_debug 1: the height as grey, 2: the
 cells) to compare the heights, then skip the lichen paint for baked kinds (it duplicates what the photo colour
 already holds) or scale it by the baked tile's own lichen share.
 
@@ -430,7 +430,7 @@ Round 28 (2026-10-23, evening): what the later rounds changed (details in AGENTS
   both the pine's smooth relief and the ash's doubled scale. Always cap the flake size from the object view.
 
 Round 29 (2026-10-24): sharpness and the plain squares (user: "the right square is too blurry", "do zoom").
-- `tests/manual/world/square_compare.tscn` (F6): photograph vs procedural for 15 surfaces, H colour/height, Z zoom 1/2/4x, G grooves.
+- `tests/manual/world/square_compare_viewer.tscn` (F6): photograph vs procedural for 15 surfaces, H colour/height, Z zoom 1/2/4x, G grooves.
 - Colour is now judged and tuned on the squares at 2-4x. New bake options in `bark_bake.gdshader` / `BarkBaker`: `crisp` (2-px
   unsharp + five octaves down to 0.4 cm + grain), `fine_mottle`, `flatten`, `desaturate` (negative boosts saturation), `brightness`,
   `edge_dark`; per-bark tables in `BarkBaker` (BRIGHTNESS, FLATTEN, DESATURATE, FINE_MOTTLE, EDGE_DARK, GROOVED_*).
@@ -451,7 +451,7 @@ Round 30 (2026-10-25): gravel and red soil.
 - Red soil (`soil_bake.gdshader`): deeper brick red, greyer sand, less dark smearing; fit sat 0.77 (was 0.67: the raw bake's own chroma
   must be near the photograph's or the global saturation step washes the red to pink).
 - `tools/bark/colour_match.py` keeps the fits of surfaces with no raw bake in the folder: refit one surface with
-  `square_compare --surface=N --no-match --save-bake=<dir>/allbake_N.png`, then `colour_match.py <dir>`, then
+  `square_compare_viewer --surface=N --no-match --save-bake=<dir>/allbake_N.png`, then `colour_match.py <dir>`, then
   `godot --headless --editor --quit`.
 - Pine: palette override in `BarkBaker` (orange, mauve-grey, olive-brown; the fitted palette was a near-monochrome brown): orange plates on grey-green now, as the photograph. Still different:
   plates are narrower and more regular than the photograph; pitted rock (cracks too long and smooth, no pits), palm/wood detail, game atlas 1024 / seed 1.

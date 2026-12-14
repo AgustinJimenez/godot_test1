@@ -1,7 +1,7 @@
 extends Node
 ## A golden-number check of the planet's numbers (PlanetNoise and what it owns): prints one line of values for a
 ## fixed spread of points, and a hash of them. Run before and after changing how they are computed:
-##   godot --headless --path . res://tests/manual/planet/noise_golden.tscn [-- --out=PATH]
+##   godot --headless --path . res://tests/manual/planet/noise_golden_check.tscn [-- --out=PATH]
 ## writes the values to PATH (one number per line) so two runs can be diffed; prints NOISE_GOLDEN <hash> <count>.
 
 

@@ -22,7 +22,7 @@ check `--fps` and the visual baselines, write findings.
    better tool here. Ask before touching the character shaders.
 6. Tooling: a script that downloads a named Poly Haven material, reports its real size and builds
    the atlas slot (today the downloads and the slot list are by hand); WebP for the atlas to cut
-   the repo size; a viewer scene for rocks like `bark_view`.
+   the repo size; a viewer scene for rocks like `bark_viewer`.
 
 Measured costs to keep in mind: bark photos made the forest lab view GPU 15.5 -> 14.5 ms; the
 procedural height it replaced cost more than a texture read. Do not add a per-pixel loop without a
@@ -35,7 +35,7 @@ rock_08, rock_06, rock_pitted_mossy, dark_rock_02; masonry walls were not used),
 branch uses `rock_sample`: the photo projected along the rock's three axes (no UV), weighted by the
 surface normal, at its real size (`obj_scale`), a slot chosen from the mesh colour (dark, warm,
 pale...) and a hash, the height as the screen-space bump. `rock_photo_on` = 0 returns the old noise
-stone. Viewer: `tests/manual/world/rock_view.tscn -- --dist=9 [--procedural]`. The procedural
+stone. Viewer: `tests/manual/world/rock_viewer.tscn -- --dist=9 [--procedural]`. The procedural
 stone had cartoon crack loops and an even speckle; the photographed one has weathering, veins and
 real stone colours. GPU in the forest lab view unchanged (14.6 to 15.2 ms). Full planet_check and
 visual check pass. Not verified: rocks in the desert and snow biomes, the large cliffs of the
@@ -50,14 +50,14 @@ tools `quit()` on every path. Next in 084: the terrain scans / cliffs, birch, bu
 cracked rock); the other five slots keep the photographs. Baked tile vs photo: blocks of a similar size
 cut by dark cracks with rubble along them; the tile reads as a more regular, sandier cousin of the photo
 (whole-number block counts make the Voronoi grid-like; lighting halos on the crack rims were clamped).
-In the rock viewer (`rock_view.tscn -- --dist=9 --baked`) the boulders look like the photographed ones.
+In the rock viewer (`rock_viewer.tscn -- --dist=9 --baked`) the boulders look like the photographed ones.
 Next: fit the other five rocks (rock_boulder_dry, rock_08, rock_06, rock_pitted_mossy, dark_rock_02)
 with `rock_gen.py fit` (needs the photos' real sizes), export all, compare, then remove the atlas.
 
 ## Rocks, all six fitted (2026-10-23) - baked result NOT good enough, the game keeps the photographs
 Fits (lit loss, 250 generations each): rock_boulder_dry 0.92, rock_face_04 0.99, rock_08 0.57, rock_06 1.22,
 rock_pitted_mossy 0.84, dark_rock_02 0.71; exported with `export_rock.py` into `rock_fits.gd`. In the rock
-viewer (`rock_view.tscn --dist=9 --baked` against the photographed rocks) the baked rocks show a visible
+viewer (`rock_viewer.tscn --dist=9 --baked` against the photographed rocks) the baked rocks show a visible
 pixel mosaic (the 2.5 cm rubble layer and the grain at the tile's 0.2 cm/px) and a regular network of thin
 cracks like a turtle shell; the photographs look far better. So `PlanetWorld` bakes the rocks only with
 env `PLANET_PROCEDURAL_ROCKS=1`. To fix: remove the rubble layer from rocks that have none, bake at 2048
@@ -108,7 +108,7 @@ between boards too big (capped now at 0.55 / 0.3 for the next refit). Kept as
 baker for the building planks, and a colour ramp (export_fit's colour model works the same way).
 
 Wood in the game's renderer (2026-10-23): `shaders/world/wood_bake.gdshader` (tiling GLSL), `WoodBaker`,
-`wood_fits.gd` (from `export_wood.py`), `tests/manual/world/wood_bake_view.tscn`. The baked tile
+`wood_fits.gd` (from `export_wood.py`), `tests/manual/world/wood_bake_capture.tscn`. The baked tile
 (`baked_oak_wood_planks.png`) shows five boards with seams, cathedral grain and knot rings: reads as wood but
 as a stylised, embossed one: the grain lines are too regular and strongly contrasted (the lit view of a height
 with sharp steps), the colour is flat (the photo's colour barely follows its height). Not wired into the

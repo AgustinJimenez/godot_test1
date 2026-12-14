@@ -3,7 +3,7 @@ extends Node
 ## Compare the two baked clips with knee alignment on and off, including the loop seam.
 
 const WalkPreview = preload("res://tests/manual/animation/hy_walk_preview.gd")
-const Reel = preload("res://tests/manual/animation/hy_clip_reel.gd")
+const Reel = preload("res://tests/manual/animation/hy_clip_viewer.gd")
 
 
 func _ready() -> void:

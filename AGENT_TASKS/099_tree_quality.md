@@ -24,7 +24,7 @@ believable silhouettes at every distance, and no obvious "stuck-on leaf cards" l
 - `shaders/world/flora_wind.gdshader`: uniforms `canopy_soften` (0 = off, the old look) and `canopy_center_y` (the crown centre height on the trunk axis, mesh space).
   In `fragment()`, after the normal is chosen, a leaf's NORMAL is mixed toward `normalize(obj_pos - (0, canopy_center_y, 0))` (view space) by `canopy_soften * realism`;
   only for leaf cards (`UV2.y < 3.5`) and mesh leaves, never bark, rock or needles.
-- `tests/manual/world/species_gallery.gd`: `--only=N` (one species of the page, framed whole), `--broadleaf` (only broadleaf trees), `--soften=X`, `--autumn`. The gallery sets
+- `tests/manual/world/species_viewer.gd`: `--only=N` (one species of the page, framed whole), `--broadleaf` (only broadleaf trees), `--soften=X`, `--autumn`. The gallery sets
   `canopy_center_y` to 0.62 of the species' height (one value for the whole shared material).
 - Pictures (scratchpad `canopy_compare_{1,2,3}.png`, before left / after right, seed 1337): small effect in the gallery. Red Acacia: lower leaves slightly darker and calmer;
   Old Rain Tree (autumn): not visible; Old Cherry (sparse): not visible. The gallery has flat sky light and white trunks, so it is NOT a fair judge.
@@ -170,7 +170,7 @@ believable silhouettes at every distance, and no obvious "stuck-on leaf cards" l
 - 2026-11-18 (loop tick 35): the log end discs now sit 1 cm outside the tube (was 4 mm) and are 3 % smaller (radii 0.87 / 0.57 / 0.27) to stop the rim dithering. Rebuilt, SPECIES_CHECK PASS;
   the re-check picture (`close/log_view2.png`) missed the end (camera placed wrong), so the rim is NOT re-verified: look at a log end once more in the planet.
 - 2026-11-18 (loop tick 36): FULL REGRESSION RUN with all of this session's native and shader changes: `GODOT=<double console exe> scripts/planet_check.sh --quick` -> PLANET_CHECKS PASS (lint, import,
-  universe, climate, water, spawn, water_mesh, generation_native, noise_golden, drainage, species, branches, undergrowth, sway, turf, guard, world, planet, save, walk, swim). The slow fly check
+  universe, climate, water, spawn, water_mesh, generation_native, noise_golden_check, drainage, species, branches, undergrowth, sway, turf, guard, world, planet, save, walk, swim). The slow fly check
   was skipped (`--quick`). Note: the script's default engine is the stock 4.7.2, which cannot load the double library: pass `GODOT=` as above.
 - 2026-11-18 (loop tick 37): CANOPY NORMAL SOFTENING IS ON (the article's idea), without per-tree data. `flora_wind.gdshader`: a leaf's normal leans toward `normalize(obj_pos - (0, max(obj_pos.y * 0.72, 0.5), 0))`,
   i.e. away from a crown centre taken at 72 % of the leaf's own height on the trunk axis: a leaf high in the crown leans up, a low or outer one leans out, so a crown shades as a soft mass

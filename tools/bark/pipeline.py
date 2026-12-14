@@ -1,6 +1,6 @@
 """One command per surface for the photo -> procedural generator chain (AGENT_TASKS/090, step 2).
 
-It does not add new maths: it runs the scripts that were run by hand (measure_scale, fit_*, export_*, colour_match, square_compare).
+It does not add new maths: it runs the scripts that were run by hand (measure_scale, fit_*, export_*, colour_match, square_compare_viewer).
 
   python tools/bark/pipeline.py list                       the surfaces, their family, fit script and whether they are in the game
   python tools/bark/pipeline.py measure <surface>          measure_scale.py with the surface's tile size
@@ -43,7 +43,7 @@ FAMILIES = {
     "wood": ("systems/world_gen/wood_fits.gd", "export_wood.py", "plain"),
 }
 
-# surface -> family, the 0-based index in square_compare's SURFACES, the fit command as an argv template ({folder} {name} {tile} metres {gens}) or None, the game switch
+# surface -> family, the 0-based index in square_compare_viewer's SURFACES, the fit command as an argv template ({folder} {name} {tile} metres {gens}) or None, the game switch
 SURFACES = {
     "bark_willow_02": ("bark", 0, None, "default"),
     "trident_maple_bark": ("bark", 1, None, "default"),
@@ -191,7 +191,7 @@ def review(surface, picture=None):
 def match(surfaces):
     """Raw bakes (no colour match), the fit from them, a refreshed class cache, then the final pictures."""
     os.makedirs(PICTURES + "/one", exist_ok=True)
-    scene = "res://tests/manual/world/square_compare.tscn"
+    scene = "res://tests/manual/world/square_compare_viewer.tscn"
     for surface in surfaces:
         index = SURFACES[surface][1]
         run([GODOT, "--path", ROOT, scene, "--", "--surface=%d" % index, "--no-match",

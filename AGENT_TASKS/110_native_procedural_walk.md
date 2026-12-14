@@ -2,7 +2,7 @@
 
 **Status — Built, reel-only, awaiting your live review.** `ProceduralWalkNative` (`native/planet_crust/src/procedural_walk_native.cpp`)
 fits a gait profile to the retargeted `HY_Walk_Masculine_v2` and generates a looping walk from that profile alone. It is in
-[HY Clip Reel](../tests/manual/animation/hy_clip_reel.tscn) as the reel-only entry `Procedural_Walk_Masculine_v2` (Walk, V2) and as a
+[HY Clip Reel](../tests/manual/animation/hy_clip_viewer.tscn) as the reel-only entry `Procedural_Walk_Masculine_v2` (Walk, V2) and as a
 panel next to `HY_Walk_Masculine_v2`. Source JSON, catalog, default selection and gameplay locomotion are unchanged. Nothing is committed.
 
 ## What exists
@@ -44,14 +44,14 @@ two strikes, thigh as root, zero-length segments, loop detection in single preci
 harmonics default 12 -> 8, and the check (a missing shoe mesh or channel now fails, the stride seam is asserted).
 Left as they are: contacts come from ankle/toe heights, not shoe soles; no pivot or stance lock is solved (the profile's curves carry them); the check
 runs one second leg length (+15 %); the capture sheets show the same stride twice for `cycles=2`.
-`scripts/planet_check.sh` fails only `noise_golden` (hash mismatch, a planet noise golden that this change does not touch; not investigated);
+`scripts/planet_check.sh` fails only `noise_golden_check` (hash mismatch, a planet noise golden that this change does not touch; not investigated);
 `humans_check.sh`, `hy_walk_knee_check` and `gvhmr_library_check` pass.
 
 ## Not done / next
 
 - Only this one stride (fitted to a single Masculine V2 stride); other gait profiles, terrain, stairs and steering are deferred as planned.
 - Stance foot slide (about 8 mm off a straight line) is inherited from the reference; a stance lock from the contact intervals would remove it.
-- Your live review of the reel entry (`hy_clip_reel.tscn`, Walk > V2 > Procedural_Walk_Masculine_v2).
+- Your live review of the reel entry (`hy_clip_viewer.tscn`, Walk > V2 > Procedural_Walk_Masculine_v2).
 
 ## Design
 

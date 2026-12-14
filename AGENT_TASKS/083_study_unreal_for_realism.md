@@ -69,9 +69,9 @@ from memory and must be checked against the checkout.
    `AGENT_TASKS/083_findings.md` in our own words: the idea, why it looks better, the cost, and how
    it would fit our shader. No code blocks from Unreal.
 3. Turn findings into small tasks for us, smallest and most visible first, each verified with
-   `tests/manual/world/bark_view.tscn`, `leaf_view.tscn`, `rock_view.tscn` and
+   `tests/manual/world/bark_viewer.tscn`, `leaf_viewer.tscn`, `rock_viewer.tscn` and
    `scripts/visual_check.sh`:
-   a. adaptive POM steps + a refine step on the plate edges (bark_view close shots);
+   a. adaptive POM steps + a refine step on the plate edges (bark_viewer close shots);
    b. POM self-shadow, cheap version;
    c. fake light through leaves (backlit canopy) in `flora_wind.gdshader`;
    d. bark specular / horizon occlusion so shaded bark does not shine;

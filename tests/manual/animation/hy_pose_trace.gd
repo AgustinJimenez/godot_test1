@@ -20,7 +20,7 @@ func _run() -> void:
 		push_error("Cannot write trace at " + path)
 		quit(1)
 		return
-	var reel = (load("res://tests/manual/animation/hy_clip_reel.tscn") as PackedScene).instantiate()
+	var reel = (load("res://tests/manual/animation/hy_clip_viewer.tscn") as PackedScene).instantiate()
 	root.add_child(reel)
 	var name: String = reel._clips[reel._index]
 	var source_path := GvhmrPack.source_path(reel._entries[name])

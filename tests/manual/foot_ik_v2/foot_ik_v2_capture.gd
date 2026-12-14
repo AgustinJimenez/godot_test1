@@ -1,6 +1,6 @@
 extends Node
 ## A picture of the foot IK lab some seconds in (run as a scene, so it renders), with actions pressed first:
-## godot --path . --rendering-driver vulkan --windowed res://tests/manual/foot_ik_v2/lab_shot.tscn -- --out=PNG [--after=SECONDS] [--tap=flashlight] [--hold=move_forward,sprint] [--act_at=SECONDS] [--pitch=DEG] [--frames=N]
+## godot --path . --rendering-driver vulkan --windowed res://tests/manual/foot_ik_v2/foot_ik_v2_capture.tscn -- --out=PNG [--after=SECONDS] [--tap=flashlight] [--hold=move_forward,sprint] [--act_at=SECONDS] [--pitch=DEG] [--frames=N]
 ## --tap: pressed and released once at --act_at; --hold: held from --act_at on; the pictures (--frames of them, 0.25 s apart) are taken from --after on. --pitch: the third-person camera's pitch.
 
 var _out := "lab.png"

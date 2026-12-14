@@ -132,7 +132,7 @@ func _setup_animations() -> void:
 
 
 ## Borrows CLIPS + DEATH_CLIP's standalone animations into anim_player's own
-## "pack" library, exactly the trick tests/manual/animation/animation_preview.gd
+## "pack" library, exactly the trick tests/manual/animation/animation_viewer.gd
 ## also uses. A static function so it doesn't need a full HumanoidActor
 ## (CharacterBody3D + AI/nav/patrol) to call.
 ##

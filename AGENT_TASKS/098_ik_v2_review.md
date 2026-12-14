@@ -28,7 +28,7 @@ Background: v2 is the reduced rewrite of v1 (preferred by the user: "looks so mu
 
 Short paths: `core` = `native/planet_crust/src/foot_ik_core_native.cpp`, `helpers` = `foot_ik_helpers_native.cpp`, `solver` = `foot_ik_native.cpp`, `suite` = `scripts/check_foot_ik_v2.sh`,
 `UE` = `E:/repo/UnrealEngine/Engine/Plugins/Animation/AnimationWarping/Source/Runtime/Public/BoneControllers/AnimNode_FootPlacement.h` (Epic's own foot placement, on this machine).
-What was run: `foot_ik_v2_solver_check.gd` PASS (9/9), `foot_ik_v2_native_check.gd` PASS (solve 6e-7 m), `foot_ik_v2_comparison.tscn` twice (UAL walks and `--temp-walk`), all headless on the
+What was run: `foot_ik_v2_solver_check.gd` PASS (9/9), `foot_ik_v2_native_check.gd` PASS (solve 6e-7 m), `foot_ik_v2_viewer.tscn` twice (UAL walks and `--temp-walk`), all headless on the
 single-precision 4.7.2 console build (`/e/Temp/bin/godot`). Nothing was run on the double engine, and no stairs / planet scene was run: those findings are from the code and the task logs.
 
 ### The one-paragraph answer
@@ -317,7 +317,7 @@ NOT seen by eye yet.
 
 Environment finding: every double-precision engine build in `E:\Godot\double` (src/bin, backup_novoxel, backup_voxel) now crashes at startup on this project (0xC0000409 after the voxel module
 prints its sizes; an empty project starts). It is not the missing "Double Precision" feature line in `project.godot`. Until that is fixed the IK suite can only run on the stock 4.7.2 console build, where it
-gives different numbers from the calibrated double run (slope sweep 60-70 deg: "ledge push 2 frames"; floor/stairs vibration limits slightly exceeded) and `foot_ik_v2_comparison.tscn` hung for 28 min once
+gives different numbers from the calibrated double run (slope sweep 60-70 deg: "ledge push 2 frames"; floor/stairs vibration limits slightly exceeded) and `foot_ik_v2_viewer.tscn` hung for 28 min once
 (killed). Treat those as unconfirmed until the double engine runs again.
 
 ### Test setup repaired, baseline measured (2026-11-30, uncommitted)

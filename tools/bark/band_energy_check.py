@@ -11,7 +11,7 @@ def spectrum(x):
     return np.bincount(r.ravel(),F.ravel())/np.maximum(np.bincount(r.ravel()),1)
 bands=[(16,32,'5.6-11'),(32,64,'2.8-5.6'),(64,128,'1.4-2.8'),(128,256,'0.7-1.4'),(256,512,'0.35-0.7')]
 def run(params,tag):
-    args=[G,"--path",P,"res://tests/manual/world/square_compare.tscn","--","--surface=9","--shot=E:/Temp/x.png","--save-bake=E:/Temp/b_%s.png"%tag,"--save-maps=E:/Temp/m_%s"%tag]+["--param=%s:%g"%kv for kv in params.items()]
+    args=[G,"--path",P,"res://tests/manual/world/square_compare_viewer.tscn","--","--surface=9","--shot=E:/Temp/x.png","--save-bake=E:/Temp/b_%s.png"%tag,"--save-maps=E:/Temp/m_%s"%tag]+["--param=%s:%g"%kv for kv in params.items()]
     subprocess.run(args,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=200)
     ob=cv2.imread('E:/Temp/b_%s.png'%tag,cv2.IMREAD_UNCHANGED).astype(np.float32)/255.0
     on=rs(cv2.imread('E:/Temp/m_%s_0.png'%tag))[...,2]

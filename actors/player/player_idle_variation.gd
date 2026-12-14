@@ -2,7 +2,7 @@ class_name PlayerIdleVariation
 extends RefCounted
 ## The standing idle made of the generated one-breath clips (HY_Idle_Default_v2 and _v2_2) with variation: breaths of different length, now and then a deep one, a head turn either way, a body sway either way.
 ## The variants are baked once from the clips (IdleVariationNative.bake_*) into the player's library as "<clip>_deep", "_left", "_right", "_sway_left", "_sway_right"; `step` says which one plays next, at the end of
-## each breath, with the same schedule as the viewer (tests/manual/animation/hy_clip_reel.tscn). PlayerBody asks for it while it stands still; the clip it picks replaces `unarmed_idle`.
+## each breath, with the same schedule as the viewer (tests/manual/animation/hy_clip_viewer.tscn). PlayerBody asks for it while it stands still; the clip it picks replaces `unarmed_idle`.
 
 const TAKES: Array[String] = ["HY_Idle_Default_v2", "HY_Idle_Default_v2_2"]
 const SWAY_WEIGHTS := {"Spine": 0.65, "Spine1": 0.35, "Neck": -0.8, "LeftArm": -0.43, "RightArm": -0.43}

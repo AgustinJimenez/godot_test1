@@ -3,7 +3,7 @@ extends Node
 ## Sleeves into the torso: for each skinned mesh, the arm vertices (weighted 90% to an arm, forearm or hand bone, and 12 cm or more from the shoulder joint)
 ## that sit behind the nearest torso vertex's surface (spine / hips weighted), over the stride, for the source clip and the procedural jog at some arm clearances.
 
-const Reel = preload("res://tests/manual/animation/hy_clip_reel.gd")
+const Reel = preload("res://tests/manual/animation/hy_clip_viewer.gd")
 const WalkPanel = preload("res://tests/manual/animation/hy_procedural_walk.gd")
 const PHASES := 24
 const CELL := 0.05

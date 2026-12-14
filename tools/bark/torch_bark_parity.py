@@ -1,7 +1,7 @@
 """Checks torch_bark.py against the game's bake: the alpha (height) of a flake bark baked by Godot with the integer hash
 (PLANET_BARK_INT_HASH=1) vs the PyTorch render.
 
-  python torch_bark_parity.py [bark name=tree_bark_03] [square_compare index=3] [height spread=1.0]
+  python torch_bark_parity.py [bark name=tree_bark_03] [square_compare_viewer index=3] [height spread=1.0]
 Needs Godot (GODOT env var). Prints the mean/max difference and the correlation; writes E:/Temp/tx/parity_bark.png (baked | torch | diff x8).
 """
 import os
@@ -23,7 +23,7 @@ index = int(sys.argv[2]) if len(sys.argv) > 2 else 3
 spread = float(sys.argv[3]) if len(sys.argv) > 3 else 1.0
 out = "E:/Temp/tx/parity_bark_bake.png"
 env = dict(os.environ, PLANET_BARK_INT_HASH="1")
-subprocess.run([GODOT, "--path", ROOT, "res://tests/manual/world/square_compare.tscn", "--", "--surface=%d" % index, "--no-match",
+subprocess.run([GODOT, "--path", ROOT, "res://tests/manual/world/square_compare_viewer.tscn", "--", "--surface=%d" % index, "--no-match",
                 "--save-bake=" + out, "--shot=E:/Temp/tx/parity_bark_shot.png"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                check=True, timeout=300, env=env)
 baked = np.asarray(Image.open(out).convert("RGBA"), dtype=np.float32)[..., 3] / 255.0

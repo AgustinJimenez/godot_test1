@@ -1,7 +1,7 @@
 """Measures how each bake's colour differs from its photograph and writes ColourMatch.FITS (systems/world_gen/colour_match.gd).
 
 Usage: python tools/bark/colour_match.py <folder with the raw bakes allbake_<surface>.png>
-Make the raw bakes with square_compare --no-match --surface=<i> --save-bake=<folder>/allbake_<i>.png (all surfaces).
+Make the raw bakes with square_compare_viewer --no-match --surface=<i> --save-bake=<folder>/allbake_<i>.png (all surfaces).
 Per surface: the mean per channel, and the strength of the coarse patches (a 3 cm box) and of the fine detail
 (the rest) as the photograph's std over the bake's, on the luminance.
 """
@@ -12,7 +12,7 @@ from scipy.ndimage import uniform_filter
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 folder = sys.argv[1]
-src = open(os.path.join(root, 'tests/manual/world/square_compare.gd')).read()
+src = open(os.path.join(root, 'tests/manual/world/square_compare_viewer.gd')).read()
 rows = re.findall(r'\["([^"]+)", "([^"]+)", "([^"]+)", "([^"]*)"\]', src)[:15]
 SKIP = {'rock_boulder_dry'}  # (already fitted to the photograph by hand)
 KEY_PREFIX = {'plate': 'plate_'}

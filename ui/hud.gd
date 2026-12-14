@@ -901,7 +901,7 @@ func _on_show_fps_toggled(enabled: bool) -> void:
 ## Toggles any full-screen post-process overlay in the "visual_filters" group
 ## (e.g. the VHS/liminal-horror camcorder shader). Scene-scoped rather than a
 ## HUD-owned node, since only test scenes like
-## tests/manual/effects/vhs_liminal_overlay_test.tscn currently have one -
+## tests/manual/effects/vhs_liminal_overlay_lab.tscn currently have one -
 ## the toggle is a no-op with nothing to hide in scenes without one.
 func _on_visual_filters_toggled(enabled: bool) -> void:
 	for overlay in get_tree().get_nodes_in_group(&"visual_filters"):

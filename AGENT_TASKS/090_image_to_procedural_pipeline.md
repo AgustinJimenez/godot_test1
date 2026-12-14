@@ -52,7 +52,7 @@ the worst case: the generator has no structure for rounded blocky ridges, so no 
    current black-box search (`fit_*.py`) on the same surface.
 4. EXPORT the numbers only (a `*_fits.gd` row), baked by the existing GLSL. The PyTorch generator must match the GLSL one (test: same
    params, same seed texture, difference under a threshold); otherwise the fit is for the wrong picture.
-5. AGENT LOOP for a missing family (the new part): a model writes a GLSL bake shader, it is rendered by `square_compare --shot`, a vision
+5. AGENT LOOP for a missing family (the new part): a model writes a GLSL bake shader, it is rendered by `square_compare_viewer --shot`, a vision
    model + the metrics list what differs, the model revises, 5-10 rounds, human check at the end. Needs an automatic render and an
    automatic comparison or it drifts.
 6. VALIDATE in two views (flat square AND object view with parallax; they disagreed several times), plus tile edges and seams.
@@ -62,7 +62,7 @@ the worst case: the generator has no structure for rounded blocky ridges, so no 
 
 - [x] 1. Inventory (done 2026-10-25, table below).
 - [x] 2. `tools/bark/pipeline.py` (done 2026-10-25): `list`, `measure`, `fit`, `export [--check]`, `match`, `run <surface> [--fit]`. It only
-      chains the scripts that were run by hand (measure_scale, fit_*, export_*, colour_match, square_compare, the class-cache refresh).
+      chains the scripts that were run by hand (measure_scale, fit_*, export_*, colour_match, square_compare_viewer, the class-cache refresh).
       Python: anaconda (`C:/Users/agus_/anaconda3/python.exe`, override with PIPELINE_PYTHON): the default python lacks `cma`. NumPy 2
       prints import warnings from matplotlib: harmless. `fit` is wired for ash, pine, palm, litter, gravel, red soil, the four lump
       rocks, pitted rock and wood, but NOT run (hours); oak/maple/cedar were fitted by hand (`fit_bark.py`).
@@ -98,7 +98,7 @@ the worst case: the generator has no structure for rounded blocky ridges, so no 
 ## Inventory (step 1, 2026-10-25)
 
 Maps = which Poly Haven files exist in `tools/bark/bark_downloads/` (diff = colour, disp = height; the boulder is the only full set).
-Sq = the `square_compare` index (1-based, as shown in its title). Game = default in the game or opt-in switch (085 round 28).
+Sq = the `square_compare_viewer` index (1-based, as shown in its title). Game = default in the game or opt-in switch (085 round 28).
 Rating = my last judgement on the squares: ok (hard to tell apart), close (right colour and structure, details differ), weak (visibly
 different), none (no generator). Ratings for the four lump rocks and ash/litter come from the notes in 085, not a fresh look today.
 
@@ -185,7 +185,7 @@ Method (the loop, run by hand with me as the vision judge; every round = a fit o
   wall. NOT adopted; kept as a record (`fits/dark_rock_02_courses.json`, `compare_torch.py` makes the judge picture).
 - What the photograph has that the generator lacks: block sizes that vary a lot inside one course, joints that do not run straight through,
   shingle-like overlaps, and the large cliff steps (the `ledge` term is a smooth blob, not a cliff). Next revision would need broken joints and
-  a real ledge (steep step along a wandering line), then a GLSL port (shader + baker + fits + export + square_compare entry), which is the
+  a real ledge (steep step along a wandering line), then a GLSL port (shader + baker + fits + export + square_compare_viewer entry), which is the
   expensive part: do it only if the surface is wanted in the game.
 - Findings for the pipeline: (1) the mechanics work: write a generator in torch (an hour), fit it by gradient (minutes), judge by one picture; the
   hand-written `torch_courses.py` reuses `torch_plates.py`'s hash and noise, so a new family is mostly its own 40-60 lines. (2) the judging
