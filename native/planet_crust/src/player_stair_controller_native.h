@@ -55,6 +55,7 @@ protected:
 	static void _bind_methods();
 
 public:
+	void cancel_climb() { clear_climb(); } // (a jump pressed during a step-up climb ends the climb: the jump was swallowed by it)
 	void setup(CharacterBody3D *p_host, Node3D *p_body, Node3D *p_third_person_arm);
 	void begin_frame();
 	bool is_climbing() const { return climb_active; }

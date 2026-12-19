@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 using namespace godot;
 
@@ -49,6 +50,7 @@ void PlayerStairControllerNative::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("record_presentation_delta", "delta_y", "step_height", "balance_strength", "balance_limit"), &PlayerStairControllerNative::record_presentation_delta);
 	ClassDB::bind_method(D_METHOD("update_presentation", "delta", "hover_speed"), &PlayerStairControllerNative::update_presentation);
 	ClassDB::bind_method(D_METHOD("reset"), &PlayerStairControllerNative::reset);
+	ClassDB::bind_method(D_METHOD("cancel_climb"), &PlayerStairControllerNative::cancel_climb);
 
 	ClassDB::bind_method(D_METHOD("get_hover_offset_y"), &PlayerStairControllerNative::get_hover_offset_y);
 	ClassDB::bind_method(D_METHOD("set_hover_offset_y", "value"), &PlayerStairControllerNative::set_hover_offset_y);
@@ -162,9 +164,14 @@ double PlayerStairControllerNative::apply_step_up(const Vector3 &p_motion, doubl
 	// Do not gate on is_on_floor(): touching the riser can unset it briefly.
 	Tread tread;
 	if (!p_motion.is_zero_approx()) {
+		// The climb used to start when the capsule hit the riser within this frame's motion (~2 cm): the swing foot was then already in the riser with the body still low
+		// (AGENT_TASKS/113). The riser is now looked for STEP_LOOKAHEAD ahead of the capsule, so the body is rising before the toe arrives.
+		const char *look_env = std::getenv("STEP_LOOKAHEAD"); // (experiment)
+		const double lookahead = look_env != nullptr ? std::atof(look_env) : 0.0;
+		const Vector3 probe_motion = p_motion.length() < (real_t)lookahead ? p_motion.normalized() * (real_t)lookahead : p_motion;
 		Ref<KinematicCollision3D> wall;
 		wall.instantiate();
-		if (body->test_move(body->get_global_transform(), p_motion, wall)) {
+		if (body->test_move(body->get_global_transform(), probe_motion, wall)) {
 			// A seamless proxy can have shallow transition facets that satisfy the tread-normal threshold. Treating each one as a tiny riser made
 			// climb_active alternate every frame and created a root-Y sawtooth.
 			if (uses_continuous_traversal(wall)) {
@@ -187,6 +194,8 @@ double PlayerStairControllerNative::apply_step_up(const Vector3 &p_motion, doubl
 		last_tread_y = tread.y;
 		last_contact = tread.contact;
 		climb_start_y = body->get_global_position().y;
+		// (the capsule's round base rests 4-5 cm below the tread top when the climb ends, so the root dips after every step. Stopping the climb short at that resting height
+		// (a settle sweep at the predicted end) removed the dip but RAISED the IK jerk (sideup 0.060 -> 0.095, diagr 0.063 -> 0.118) and broke the ramp strafe check: reverted, AGENT_TASKS/113)
 		climb_target_y = climb_start_y + tread.rise;
 		// A short trapezoidal velocity profile rounds lift-off/touchdown while retaining almost all of the old constant-speed interval. A full
 		// smoothstep lasted 50% longer and exposed the swing foot to the riser for extra frames, measurably worsening body penetration.
@@ -433,7 +442,9 @@ bool PlayerStairControllerNative::has_continuous_floor_contact() const {
 void PlayerStairControllerNative::apply_presentation_offsets() {
 	if (Node3D *body = node(body_id)) {
 		Vector3 position = body->get_position();
-		position.y = (real_t)body_rest_y;
+		const char *share_env = std::getenv("STAIR_BODY_HOVER"); // (experiment, AGENT_TASKS/113)
+		const double share = share_env != nullptr ? std::atof(share_env) : 0.0;
+		position.y = (real_t)(body_rest_y + hover_offset_y * share);
 		body->set_position(position);
 	}
 	if (Node3D *arm = node(arm_id)) {

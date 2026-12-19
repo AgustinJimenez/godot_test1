@@ -8,7 +8,7 @@ const LAB := "res://tests/manual/playground/general_playground.tscn"
 
 ## [label, frame limit (0 = until the lab reports), args]
 const SCENARIOS := [
-	["flat floor, every surface (each walked to its far end)", 0, ["--foot-ik-v2-check", "--check-frames=1000"]],
+	["flat floor, ramps 15/30/45, stairs 0.10 and 0.20 (each walked to its far end; the 0.35 m stairs are not walkable)", 0, ["--foot-ik-v2-check", "--check-frames=1000"]],
 	["idle replay at 30 Hz", 0, ["--foot-ik-v2-idle-check", "--ticks=30", "--hop-ramp2"]],
 	["idle replay at 120 Hz", 0, ["--foot-ik-v2-idle-check", "--ticks=120", "--hop-ramp2"]],
 	["stairs walk up", 600, ["--foot-ik-v2-idle-check", "--stairs-walk=0"]],
@@ -20,14 +20,14 @@ const SCENARIOS := [
 	["stairs walk diagonal right", 900, ["--foot-ik-v2-idle-check", "--stairs-walk=0:diagr"]],
 	["stairs sideways up", 900, ["--foot-ik-v2-idle-check", "--stairs-walk=0:sideup"]],
 	["stairs sideways down", 900, ["--foot-ik-v2-idle-check", "--stairs-walk=0:sidedown"]],
-	["standing at the ramp side", 400, ["--spawn=ramp-edge"]],
+	["standing at the ramp side (the drop is seen from in front and above)", 400, ["--spawn=ramp-edge", "--cam-edge"]],
 	["ramp strafe", 1200, ["--foot-ik-v2-ramp-check"]],
 	["idle across the ramp slope", 1600, ["--foot-ik-v2-idle-check"]],
 	["idle across the 30 degree ramp", 1600, ["--foot-ik-v2-idle-check", "--ramp-index=1"]],
 	["idle across the 45 degree ramp", 1600, ["--foot-ik-v2-idle-check", "--ramp-index=2", "--start-on-ramp"]],
 	["idle facing up the 45 degree ramp", 1600, ["--foot-ik-v2-idle-check", "--ramp-index=2", "--uphill"]],
 	["idle on stairs, tip against a riser", 900, ["--foot-ik-v2-idle-check", "--stairs"]],
-	["idle on the stairs' edge", 900, ["--foot-ik-v2-idle-check", "--stairs-edge"]],
+	["idle on the stairs' edge (one foot over the 0.38 m drop, seen from in front and above)", 900, ["--foot-ik-v2-idle-check", "--stairs-edge", "--cam-edge-flip"]],
 	["jump on the 45 degree ramp", 900, ["--foot-ik-v2-idle-check", "--jump45"]],
 	["jump turned in the air, landing slide", 400, ["--foot-ik-v2-idle-check", "--jump-turn"]],
 	["sprint up the 30 degree ramp", 400, ["--foot-ik-v2-idle-check", "--sprint-slope"]],
@@ -125,10 +125,19 @@ func _next() -> void:
 		return
 	var scenario: Array = SCENARIOS[_index]
 	SESSION.args = PackedStringArray(scenario[2])
+	for arg: String in OS.get_cmdline_user_args(): # (recording options: the lab shows the feet from the side; --cam-side-flip: from the other side)
+		if arg.begins_with("--cam-side") or arg.begins_with("--cam-edge") or arg.begins_with("--cam-feet") or arg.begins_with("--slowmo") or arg.begins_with("--dbg") or arg.begins_with("--joint-log"):
+			SESSION.args.append(arg)
 	SESSION.finished = false
 	SESSION.passed = true
 	Engine.physics_ticks_per_second = 60
 	_limit = scenario[1]
+	for arg: String in OS.get_cmdline_user_args(): # (--frames=N: stop the scenario after N game ticks, for a short recording)
+		if arg.begins_with("--frames="):
+			_limit = maxi(arg.get_slice("=", 1).to_int(), 1)
+	for arg: String in OS.get_cmdline_user_args(): # (--slowmo=N: the recording is drawn N times per game tick, --fixed-fps 60*N; a scenario's length counts drawn frames)
+		if arg.begins_with("--slowmo="):
+			_limit *= maxi(arg.get_slice("=", 1).to_int(), 1)
 	_frames = 0
 	_title = "TEST %d of %d
 %s%s" % [_index + 1, SCENARIOS.size(), scenario[0], ("   (pass %d/%d)" % [_pass, _repeat]) if _repeat > 1 else ""]

@@ -100,6 +100,7 @@ void FootIKV2Modifier::_bind_methods() {
 	FIK_BIND_STATE(Variant::DICTIONARY, debug_stance_shift)
 	FIK_BIND_STATE(Variant::DICTIONARY, debug_stance_plan)
 	FIK_BIND_STATE(Variant::DICTIONARY, debug_toe_lift)
+	FIK_BIND_STATE(Variant::DICTIONARY, debug_look_lift)
 	FIK_BIND_STATE(Variant::DICTIONARY, _legs)
 	FIK_BIND_STATE(Variant::DICTIONARY, _sole)
 	FIK_BIND_STATE(Variant::DICTIONARY, _base)
@@ -137,7 +138,7 @@ void FootIKV2Modifier::reset_state() {
 	// The core keeps part of its per-leg memory (plant weight, support and stance shift, toe lift, held state...) in the shell's Dictionaries.
 	Dictionary *memory[] = { &debug_target, &debug_skip_reason, &debug_ground_normal, &debug_animated_ankle, &debug_ground, &debug_surface,
 		&final_pose, &debug_solve, &debug_reach_check, &debug_state, &debug_stepping, &debug_align, &debug_support_shift, &debug_plant_weight,
-		&debug_stance_shift, &debug_stance_plan, &debug_toe_lift, &_base };
+		&debug_stance_shift, &debug_stance_plan, &debug_toe_lift, &debug_look_lift, &_base };
 	for (Dictionary *dict : memory) {
 		dict->clear();
 	}

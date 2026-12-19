@@ -76,7 +76,7 @@ private:
 
 	// shared Dictionaries (the shell's debug_* members)
 	Dictionary debug_target, debug_skip_reason, debug_ground_normal, debug_animated_ankle, debug_ground, debug_surface, debug_solve, debug_reach_check,
-			debug_state, debug_stepping, debug_align, debug_support_shift, debug_plant_weight, debug_stance_shift, debug_stance_plan, debug_toe_lift,
+			debug_state, debug_stepping, debug_align, debug_support_shift, debug_plant_weight, debug_stance_shift, debug_stance_plan, debug_toe_lift, debug_look_lift,
 			final_pose, sole_dict;
 
 	// the state of the pass
@@ -87,9 +87,9 @@ private:
 	Transform3D hips_base;
 	double last_vy = 0.0, landing_dip = 0.0, landing_left = 0.0, landing_kick = 0.0, landing_fast_left = 0.0, airborne_for = 0.0; // landing absorb (AGENT_TASKS/098)
 	bool was_floor = true;
-	double pelvis_drop = 0.0, pelvis_speed = 0.0, body_lag = 0.0, stretch_hold = 0.0, smoothed_y = std::numeric_limits<double>::quiet_NaN(), moving_hold = 0.0, still_for = 0.0, spread_level = 0.0;
+	double pelvis_drop = 0.0, pelvis_speed = 0.0, body_lag = 0.0, stretch_hold = 0.0, smoothed_y = std::numeric_limits<double>::quiet_NaN(), moving_hold = 0.0, hold_stretch_left = 0.0, still_for = 0.0, spread_level = 0.0;
 	bool is_moving = false;
-	Dictionary held_support, held_support_serial, pin_now, held_inward, held_serial, stance_shift, plant_weight, plant_state, plant_frame, corr_turn_prev, corr_turn_frame, released_at, pole_prev, pole_start, pole_frame, pole_start_frame, support_last, support_frame, keep_pitch, keep_rotation, corr_last, tilt_state;
+	Dictionary zone_vec, zone_frame, zone_anim_last, zone_target_last, look_state, look_state_frame, toe_rise_prev, toe_rise_cur, toe_rise_frame, held_support, held_support_serial, pin_now, held_inward, held_serial, stance_shift, plant_weight, plant_state, plant_frame, ankle_prev, root_prev, ankle_prev_frame, clip_forward, pivot_angle, pivot_frame, corr_turn_prev, corr_turn_frame, released_at, pole_prev, pole_start, pole_frame, pole_start_frame, support_last, support_frame, keep_pitch, keep_rotation, corr_last, tilt_state;
 
 	Ref<FootIKV2StretchHoldNative> hold_release;
 	Ref<FootIKV2StepperNative> stepper;
@@ -119,6 +119,7 @@ private:
 	Vector3 smooth_tilt(const StringName &p_side, const Vector3 &p_raw);
 	void clear_toe(int p_leg, const Transform3D &p_to_world, const Vector3 &p_hip_world, bool p_from_foot = false);
 	void flatten_support(int p_leg, const Transform3D &p_to_world, const Vector3 &p_hip_world);
+	void pivot_on_toe(int p_leg, const Transform3D &p_to_world, const Vector3 &p_hip_world);
 	void sink_to_sole_level(int p_leg, const Transform3D &p_to_world, const PackedVector3Array &p_points);
 	double wanted_support_shift(const PackedVector3Array &p_points, const Vector3 &p_ankle, const Vector3 &p_forward, double p_slope, const Vector3 &p_hip_world, double p_previous, double p_aim_y);
 	double support_spread(const PackedVector3Array &p_points, const Vector3 &p_ankle, const Vector3 &p_forward, double p_slope, double p_shift, const Vector3 &p_hip_world);
@@ -126,6 +127,9 @@ private:
 	bool is_walkable(const Vector3 &p_normal) const;
 	Dictionary ground_hit(const Vector3 &p_ankle, const Vector3 &p_hip);
 	Dictionary ray(const Vector3 &p_point, const Vector3 &p_hip);
+	double swing_look_lift(int p_leg, const Vector3 &p_animated_ankle, const Vector3 &p_hip_world);
+	void landing_zone(int p_leg, Vector3 &r_animated_ankle, Vector3 &r_target, const Vector3 &p_hip_world, double p_plant);
+	double zone_shift(const Vector3 &p_ankle, const Vector3 &p_forward, double p_tip_along, double p_heel_along, const Vector3 &p_hip_world);
 	bool ground_flat_around(const Vector3 &p_ankle, const Vector3 &p_hip);
 	Ref<PhysicsRayQueryParameters3D> ray_params(const Vector3 &p_point, const Vector3 &p_hip);
 	bool plausible(const Dictionary &p_hit, const Vector3 &p_anchor) const;

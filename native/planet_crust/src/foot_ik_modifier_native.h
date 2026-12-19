@@ -92,6 +92,7 @@ public:
 	FIK_PROP(Dictionary, debug_stance_shift, Dictionary())
 	FIK_PROP(Dictionary, debug_stance_plan, Dictionary())
 	FIK_PROP(Dictionary, debug_toe_lift, Dictionary())
+	FIK_PROP(Dictionary, debug_look_lift, Dictionary()) // side -> how far the swing foot is raised now for a riser ahead (swing_look_lift)
 	FIK_PROP(Dictionary, _legs, Dictionary()) // side -> {"hip", "knee", "foot", "upper", "lower", "rest_pole", ...}
 	FIK_PROP(Dictionary, _sole, Dictionary()) // side -> the cached skinned sole (FootIKV2SoleNative)
 	FIK_PROP(Dictionary, _base, Dictionary()) // side -> the animated hip / knee / foot poses captured once per frame (written by the core)
