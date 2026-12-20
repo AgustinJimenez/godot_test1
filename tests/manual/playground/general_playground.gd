@@ -407,6 +407,8 @@ var _profile_character_before := ""
 
 
 func _ready() -> void:
+	if "--ik-tune" in SESSION.user_args():
+		get_tree().create_timer(0.0).timeout.connect(func() -> void: add_child(preload("res://tests/manual/foot_ik_v2/ik_tune_panel.gd").new())) # (after the lab has built its nodes: the panel is the last node, its tick runs last)
 	var lab_character: String = PlayerProfile.human_character # (the character the lab's own player was built as: the dummies are built as the same one)
 	if _restore_profile_character:
 		PlayerProfile.human_character = _profile_character_before
@@ -656,6 +658,9 @@ var _side_cam_offset := Vector3.ZERO
 var _side_cam_y := 0.0
 
 
+var _follow_pos := Vector3.INF
+
+
 func _update_side_cam() -> void:
 	var args := SESSION.user_args()
 	var edge_cam: bool = "--cam-edge" in args or "--cam-edge-flip" in args # (an edge: seen from in front and above, on the side of the drop, so both feet and the drop are in view)
@@ -678,11 +683,29 @@ func _update_side_cam() -> void:
 			_side_cam_offset = basis_x * (-3.3 if "--cam-side-flip" in args else 3.3) + Vector3(0.0, 0.8, 0.0)
 		_side_cam.make_current()
 	var target := player.global_position + Vector3(0.0, 0.35 if edge_cam else 0.8, 0.0)
+	var look_at_point := Vector3.INF
 	if feet_cam:
 		_side_cam_y = lerpf(_side_cam_y, player.global_position.y, 0.08)
 		target = Vector3(player.global_position.x, _side_cam_y + 0.15,player.global_position.z)
-	_side_cam.global_position = target + _side_cam_offset
-	_side_cam.look_at(target, Vector3.UP)
+		if "--ik-tune" in args and IK_TUNE_PANEL.follow > 0: # (the tuning lab's camera toggle: look at one foot, the left or the right)
+			var foot_bone := player.skeleton.find_bone(player.body.resolve_bone_name(&"LeftFoot" if IK_TUNE_PANEL.follow == 1 else &"RightFoot"))
+			if foot_bone >= 0:
+				var foot_pos := _pub(foot_bone).origin
+				var toe_bone := player.skeleton.find_bone(player.body.resolve_bone_name(&"LeftToeBase" if IK_TUNE_PANEL.follow == 1 else &"RightToeBase"))
+				var foot_goal := foot_pos # (the middle of the shoe: halfway between the ankle bone and the ball of the foot, at the height of the sole)
+				if toe_bone >= 0:
+					foot_goal = foot_pos.lerp(_pub(toe_bone).origin, 0.6) - Vector3(0.0, 0.02, 0.0)
+				_follow_pos = _follow_pos.lerp(foot_goal, 0.35) if _follow_pos != Vector3.INF else foot_goal
+				target = Vector3(_follow_pos.x, target.y, _follow_pos.z) # (the camera stays at the floor-following height, so it never ends up inside a step; it only looks at the shoe)
+				look_at_point = _follow_pos
+		else:
+			_follow_pos = Vector3.INF
+	var cam_offset := _side_cam_offset
+	if "--ik-tune" in args: # (the tuning lab: drag the mouse to orbit the feet, wheel to zoom)
+		cam_offset = (cam_offset * IK_TUNE_PANEL.orbit_zoom).rotated(Vector3.UP, IK_TUNE_PANEL.orbit_yaw)
+		cam_offset = cam_offset.rotated(cam_offset.cross(Vector3.UP).normalized(), IK_TUNE_PANEL.orbit_pitch)
+	_side_cam.global_position = target + cam_offset
+	_side_cam.look_at(target if look_at_point == Vector3.INF else look_at_point, Vector3.UP)
 	# What the recording must show for a viewer (or a video model) to check the test is doing what the code says: the clip, the speed, the pelvis height, the slope and the keys held.
 	var hips_bone := player.skeleton.find_bone(player.body.resolve_bone_name(&"Hips"))
 	var hips_h := _pub(hips_bone).origin.y - player.global_position.y if hips_bone >= 0 else 0.0
@@ -706,6 +729,7 @@ func _update_side_cam() -> void:
 			rad_to_deg(player.get_floor_normal().angle_to(Vector3.UP)) if player.is_on_floor() else -1.0, keys if keys != "" else " -"] + overlay
 
 
+const IK_TUNE_PANEL := preload("res://tests/manual/foot_ik_v2/ik_tune_panel.gd")
 var _overlay_prev_y := 0.0
 
 
@@ -1085,6 +1109,25 @@ func _sole_lowest_point(side: StringName) -> Vector3:
 	return lowest
 
 
+## The lowest vertex of the posed shoe (foot AND toe bone, the live skeleton pose) as [y, height over the surface under it]: how far the real toe cap is into / above what it stands on.
+func _sole_lowest_live(side: StringName) -> Array:
+	var sole: Object = _v2._sole.get(side) if _v2 != null else null
+	if sole == null:
+		return [NAN, NAN]
+	var live: PackedVector3Array = sole.call("points", player.skeleton, true)
+	var to_world := player.skeleton.global_transform
+	var lowest := Vector3(0.0, INF, 0.0)
+	var clearance := INF
+	for point: Vector3 in live:
+		var world := to_world * point
+		if world.y < lowest.y:
+			lowest = world
+		var surface := _surface_above(world + Vector3.UP * 0.05)
+		if not is_nan(surface):
+			clearance = minf(clearance, world.y - surface)
+	return [lowest.y, clearance]
+
+
 ## The share of the sole (9 samples heel to tip) that has a surface within 3.5 cm under it: a foot half hanging off a tread edge scores low.
 func _sole_supported(side: StringName) -> float:
 	if not _v2._legs.has(side):
@@ -1320,7 +1363,7 @@ func _tip_summary() -> String:
 
 ## World transform of a bone as published by the modifier at the end of its last pass.
 func _pub(bone: int) -> Transform3D:
-	if _v2.final_pose.has(bone):
+	if _v2.final_pose.has(bone) and not IK_TUNE_PANEL.replaying: # (a recording of the ik-tune lab is shown: the skeleton holds the recorded pose, the IK's live one is of the last live tick)
 		return _v2.final_pose[bone]
 	return player.skeleton.global_transform * player.skeleton.get_bone_global_pose(bone)
 
@@ -1467,6 +1510,7 @@ func _capture() -> void:
 			"toe_gap": _toe_gap_ahead(side),
 			"sole_supported": _sole_supported(side),
 			"sole_low_y": _sole_lowest_y(side),
+			"sole_low_live": _sole_lowest_live(side),
 			"mid_ray": float(_mid_sole_ray(side, _heel_point(side), _tip_point(side))["distance"]),
 			"look_lift": _v2.debug_look_lift.get(side, 0.0),			"grounded": tip["grounded"],
 			"surface": _v2.debug_surface.get(side, ""),

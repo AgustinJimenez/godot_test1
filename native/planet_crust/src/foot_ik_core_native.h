@@ -27,6 +27,8 @@ class FootIKV2CoreNative : public RefCounted {
 
 protected:
 	static void _bind_methods();
+	static void set_tunable(const String &p_name, double p_value); // (live knobs for the tuning lab)
+	static void clear_tunables();
 
 public:
 	// One pass. `p_owner` is the shell (a SkeletonModifier3D node): its exported settings and shared Dictionaries are read from it.
@@ -89,7 +91,7 @@ private:
 	bool was_floor = true;
 	double pelvis_drop = 0.0, pelvis_speed = 0.0, body_lag = 0.0, stretch_hold = 0.0, smoothed_y = std::numeric_limits<double>::quiet_NaN(), moving_hold = 0.0, hold_stretch_left = 0.0, still_for = 0.0, spread_level = 0.0;
 	bool is_moving = false;
-	Dictionary zone_vec, zone_frame, zone_anim_last, zone_target_last, look_state, look_state_frame, toe_rise_prev, toe_rise_cur, toe_rise_frame, held_support, held_support_serial, pin_now, held_inward, held_serial, stance_shift, plant_weight, plant_state, plant_frame, ankle_prev, root_prev, ankle_prev_frame, clip_forward, pivot_angle, pivot_frame, corr_turn_prev, corr_turn_frame, released_at, pole_prev, pole_start, pole_frame, pole_start_frame, support_last, support_frame, keep_pitch, keep_rotation, corr_last, tilt_state;
+	Dictionary zone_vec, zone_frame, zone_anim_last, zone_target_last, look_state, look_state_frame, toe_rise_prev, toe_rise_cur, toe_rise_frame, toe_hold_prev, toe_hold_cur, held_support, held_support_serial, pin_now, held_inward, held_serial, stance_shift, plant_weight, plant_state, plant_frame, ankle_prev, root_prev, ankle_prev_frame, clip_forward, pivot_angle, pivot_frame, corr_turn_prev, corr_turn_frame, released_at, pole_prev, pole_start, pole_frame, pole_start_frame, support_last, support_frame, keep_pitch, keep_rotation, corr_last, tilt_state;
 
 	Ref<FootIKV2StretchHoldNative> hold_release;
 	Ref<FootIKV2StepperNative> stepper;

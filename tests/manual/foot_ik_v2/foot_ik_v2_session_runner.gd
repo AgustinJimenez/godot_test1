@@ -93,6 +93,9 @@ func _ready() -> void:
 	_label.add_theme_constant_override("outline_size", 6)
 	layer.add_child(_label)
 	add_child(layer)
+	if "--ik-tune" in OS.get_cmdline_user_args(): # (the tuning lab runs in the background: it must neither take the keyboard focus nor capture the user's mouse, which the game does at its start)
+		process_priority = 1000 # (last in every frame: whatever captured the mouse during the frame is undone before the next input)
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	SESSION.active = true
 	_index = _from - 2
 	_pass = _repeat # (so the first _next() moves on to scenario _from instead of playing the one before it)
@@ -126,7 +129,7 @@ func _next() -> void:
 	var scenario: Array = SCENARIOS[_index]
 	SESSION.args = PackedStringArray(scenario[2])
 	for arg: String in OS.get_cmdline_user_args(): # (recording options: the lab shows the feet from the side; --cam-side-flip: from the other side)
-		if arg.begins_with("--cam-side") or arg.begins_with("--cam-edge") or arg.begins_with("--cam-feet") or arg.begins_with("--slowmo") or arg.begins_with("--dbg") or arg.begins_with("--joint-log"):
+		if arg.begins_with("--cam-side") or arg.begins_with("--cam-edge") or arg.begins_with("--cam-feet") or arg.begins_with("--slowmo") or arg.begins_with("--dbg") or arg.begins_with("--joint-log") or arg == "--ik-tune" or arg.begins_with("--walk-frames="):
 			SESSION.args.append(arg)
 	SESSION.finished = false
 	SESSION.passed = true
@@ -149,9 +152,13 @@ func _next() -> void:
 
 
 func _process(_delta: float) -> void:
+	if "--ik-tune" in OS.get_cmdline_user_args() and Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if _title != "":
 		_label.text = _title + ("
 " + SESSION.detail if SESSION.detail != "" else "")
+	if "--ik-tune" in OS.get_cmdline_user_args(): # (the tuning lab: the scenario never ends by itself)
+		return
 	if _index < 0 or _index >= SCENARIOS.size() or _gap > 0:
 		_gap = maxi(_gap - 1, 0)
 		return
