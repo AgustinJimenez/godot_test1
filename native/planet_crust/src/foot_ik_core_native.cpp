@@ -1238,7 +1238,17 @@ void FootIKV2CoreNative::clear_toe(int p_leg, const Transform3D &p_to_world, con
 		const Vector3 toe_world = p_to_world.xform(skel->get_bone_global_pose(leg.toe).origin);
 		const Vector3 toe_point = toe_world + sole * (real_t)leg.toe_depth;
 		const Transform3D foot_world = p_to_world * foot_pose;
-		const Vector3 forward = (toe_world - foot_world.origin).normalized();
+		Vector3 forward = (toe_world - foot_world.origin).normalized();
+		{
+			// The tip is probed IN THE SOLE'S PLANE: the toe bone points a little below it (a foot flat on the tread has its toe bone 10-15 degrees down), so 6-8.5 cm along the bone put
+			// the point 8-15 mm under the sole, clear_toe saw the shoe sunk by that much and lifted the whole planted foot (toe_lift 0.008-0.015 on a flat tread: the 1-2 cm float the user
+			// saw under every planted foot on the stairs).
+			const Vector3 sole_world = p_to_world.basis.xform(sole).normalized();
+			const Vector3 in_plane = forward - sole_world * forward.dot(sole_world);
+			if (in_plane.length_squared() > 0.0001f) {
+				forward = in_plane.normalized();
+			}
+		}
 		const Vector3 heel_point = foot_world.xform(leg.heel_local);
 		const Vector3 tip_point = toe_point + forward * (real_t)TOE_TIP_FORWARD;
 		// (two mid-sole points: a tread edge cutting the middle of the shoe, tip and heel both clear, was invisible: video review, frame 53 of the stairs walk up)
