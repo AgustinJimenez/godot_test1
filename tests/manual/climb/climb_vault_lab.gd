@@ -3,8 +3,6 @@ extends Node3D
 ## a deep one (2 m) and a tall one (1.6 m) are not vaulted. `-- --vault-check [--video]` prints one VAULT_CHECK line (PASS / FAIL and the numbers).
 
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")
-const INSTALL_V2 := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
-const INSTALL_CLIMB := preload("res://actors/player/climb/player_climb_install.gd")
 # (height, depth, should vault)
 const CASES := [[0.6, 0.3, true], [0.9, 0.3, true], [1.2, 0.4, true], [0.9, 1.0, true], [0.9, 2.0, false], [1.7, 0.4, false]]
 const RUN_FRAMES := 260
@@ -88,9 +86,6 @@ func _ready() -> void:
 	_swing_climb = "--swing-climb" in OS.get_cmdline_user_args()
 	_swing = "--swing-check" in OS.get_cmdline_user_args() or _swing_climb # (--swing-climb alone is a swing lab too)
 	_cover = "--cover-check" in OS.get_cmdline_user_args()
-	if "--motion-check" in OS.get_cmdline_user_args():
-		_motion_check()
-		return
 	_video = "--video" in OS.get_cmdline_user_args()
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-50.0, 35.0, 0.0)
@@ -151,8 +146,8 @@ func _ready() -> void:
 		_box(Vector3(float(i) * 4.0, (c[0] as float) * 0.5, 0.0), Vector3(2.0, c[0], c[1]))
 	player = PLAYER_SCENE.instantiate() as Player
 	add_child(player)
-	INSTALL_V2.install(player.body, player.skeleton)
-	climb = INSTALL_CLIMB.install(player)
+	FootIKV2InstallNative.install(player.body, player.skeleton)
+	climb = PlayerClimbInstall.install(player)
 	if _slide or _land or _pole or _zip or _cover or _bars or _swing or _ledge:
 		if _land:
 			_begin_land()
@@ -602,53 +597,6 @@ func _zip_end() -> void:
 	get_tree().quit(0 if _failures.is_empty() else 1)
 
 
-## The native motion maths against the script copies, on random inputs (every function, 400 draws each): the biggest difference must stay under 1e-6.
-func _motion_check() -> void:
-	if not ClassDB.class_exists(&"ClimbMotionNative"):
-		print("MOTION_CHECK FAIL the native class is not loaded")
-		get_tree().quit(1)
-		return
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 42
-	var worst := 0.0
-	var draws := 0
-	for i in 400:
-		var from := Vector3(rng.randf_range(-5.0, 5.0), rng.randf_range(0.0, 8.0), rng.randf_range(-5.0, 5.0))
-		var target := from + Vector3(rng.randf_range(-4.0, 4.0), rng.randf_range(-3.0, 3.0), rng.randf_range(-4.0, 4.0))
-		var normal := Vector3(rng.randf_range(-1.0, 1.0), 0.0, rng.randf_range(-1.0, 1.0)).normalized()
-		var land := from + Vector3(rng.randf_range(-2.0, 2.0), rng.randf_range(-1.0, 0.5), rng.randf_range(-2.0, 2.0))
-		var p := rng.randf()
-		var a := ClimbMotion.new()
-		var results: Array = []
-		for native in [true, false]:
-			ClimbMotion.use_native = native
-			var r := ClimbMotion.leap_launch(from, target, rng_g(i), 1.2, 4.2, 0.42, 8.0, 3.5)
-			results.append([
-				float(r["time"]), r["velocity"] as Vector3, ClimbMotion.vault_position(from, land, from.y + 0.9, 0.28, p),
-				Vector3(ClimbMotion.slide_speed(5.0 + p, p, 0.9), 0.0, 0.0),
-				ClimbMotion.wall_run_step(normal.rotated(Vector3.UP, 1.57), 6.0, p * 3.0 - 1.0, normal, 0.3 + p * 0.3, 0.4, 0.016),
-				ClimbMotion.pole_position(from, 0.08, 0.3, p * TAU, from.y), Vector3(ClimbMotion.zip_advance(2.0 + p, p * 5.0, 12.0, -p * 0.3, 5.0, 8.0, 0.016).x, ClimbMotion.zip_advance(2.0 + p, p * 5.0, 12.0, -p * 0.3, 5.0, 8.0, 0.016).y, 0.0),
-				ClimbMotion.cover_velocity(normal.cross(Vector3.UP), p * 2.0 - 1.0, 1.7, normal, 0.3 + p * 0.3, 0.42, p),
-				bool(r["ok"])])
-		ClimbMotion.use_native = true
-		for k in 8:
-			var d := 0.0
-			if k == 0:
-				d = absf((results[0][0] as float) - (results[1][0] as float))
-			elif k == 8:
-				d = 0.0
-			else:
-				d = (results[0][k] as Vector3).distance_to(results[1][k] as Vector3)
-			worst = maxf(worst, d)
-			draws += 1
-		if results[0][8] != results[1][8]:
-			worst = maxf(worst, 1.0)
-	print("MOTION_CHECK %s worst_difference=%.8f over %d comparisons" % ["PASS" if worst < 1e-5 else "FAIL", worst, draws])
-	get_tree().quit(0 if worst < 1e-5 else 1)
-
-
-func rng_g(i: int) -> float:
-	return 9.8 + float(i % 7)
 
 
 func _cover_step_lab() -> void:

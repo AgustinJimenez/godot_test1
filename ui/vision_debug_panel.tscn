@@ -1,10 +1,8 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3]
 
-[ext_resource type="Script" path="res://ui/vision_debug_panel.gd" id="1_vision"]
 
-[node name="VisionDebugPanel" type="PanelContainer"]
+[node name="VisionDebugPanel" type="VisionDebugPanel"]
 custom_minimum_size = Vector2(560, 560)
-script = ExtResource("1_vision")
 
 [node name="Margin" type="MarginContainer" parent="."]
 theme_override_constants/margin_left = 24

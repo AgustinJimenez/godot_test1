@@ -8,7 +8,6 @@ extends Node3D
 ## WORLD_IK_CHECK PASS / FAIL.
 
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")
-const INSTALL := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
 const SETTLE_FRAMES := 50
 const GRADE_FRAMES := 20
 const WALK_FRAMES := 70
@@ -47,7 +46,7 @@ func _ready() -> void:
 	add_child(player)
 	world.set_target(player)
 	world.generator.chunks_per_frame = 8
-	INSTALL.install(player.body, player.skeleton).enabled = _use_v2 and not _off
+	FootIKV2InstallNative.install(player.body, player.skeleton).enabled = _use_v2 and not _off
 	player.skeleton.skeleton_updated.connect(_sample_feet)
 	_run.call_deferred()
 

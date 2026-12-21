@@ -1,9 +1,7 @@
-[gd_resource type="Resource" script_class="Item" load_steps=2 format=3]
+[gd_resource type="Item" format=3]
 
-[ext_resource type="Script" path="res://items/item.gd" id="1"]
 
 [resource]
-script = ExtResource("1")
 id = &"bandage"
 display_name = "Bandage"
 description = "Sterile dressing. Restores 35 HP."

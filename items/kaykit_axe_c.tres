@@ -1,35 +1,28 @@
-[gd_resource type="Resource" script_class="Item" load_steps=5 format=3]
+[gd_resource type="Item" format=3 uid="uid://cjnfvj7xce0jv"]
 
-[ext_resource type="Script" path="res://items/item.gd" id="1_item"]
-[ext_resource type="PackedScene" path="res://assets/models/kaykit_fantasy_weapons/axe_C.gltf" id="2_model"]
-[ext_resource type="Script" path="res://items/grip_area.gd" id="3_grip"]
+[ext_resource type="PackedScene" uid="uid://uhoxulhkd5y0" path="res://assets/models/kaykit_fantasy_weapons/axe_C.gltf" id="2_model"]
 
-[sub_resource type="Resource" id="GripArea_1"]
-script = ExtResource("3_grip")
-palm_room = 0.004
-touch_reach = 0.016
-kind = 1
+[sub_resource type="GripArea" id="GripArea_1"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.01, -0.22, 0)
 radius = 0.055
 height = 0.34
+touch_reach = 0.016
+palm_room = 0.004
 
 [resource]
-script = ExtResource("1_item")
 id = &"kaykit_axe_c"
 display_name = "Forest Axe"
 description = "A compact one-handed axe. It can be collected and dropped, but is not equippable yet."
 kind = 3
-max_stack = 1
 world_scene = ExtResource("2_model")
 world_scale = 0.72
 world_rotation_degrees = Vector3(90, 0, 18)
 world_offset = Vector3(0, 0.12, 0)
 held_scale = 0.38
-melee_damage = 50.0
-melee_range = 1.35
 grip_area = SubResource("GripArea_1")
-held_fit = 3
-carry_pose = 2
 grip_closure = 0.5
 grip_hull_inside = false
+held_fit = 3
 grip_tilt_degrees = 15
+carry_pose = 2
+melee_damage = 50.0

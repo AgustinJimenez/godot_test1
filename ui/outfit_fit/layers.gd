@@ -6,7 +6,6 @@ extends RefCounted
 ## During cleanup the authored outer surface moves outward; for a selected-only fit, an
 ## authored inner selection may move inward only while preserving body clearance.
 
-const FIT_GEOMETRY := preload("res://ui/outfit_fit/geometry.gd")
 const ORDER_CELL_SIZE := 0.08
 const COMPONENT_DEPTH_CELL_SIZE := 0.03
 
@@ -164,7 +163,7 @@ static func _separate_pair(
 				auto_surface_offsets,
 				context,
 				direction)
-	var intersections := FIT_GEOMETRY.find_intersections(
+	var intersections := OutfitFitGeometry.find_intersections(
 			moving_collision["vertices"],
 			moving_collision["indices"],
 			reference_collision["triangles"],
@@ -179,7 +178,7 @@ static func _separate_pair(
 	for vertex_index_variant in marked:
 		var vertex_index := int(vertex_index_variant)
 		var current_world := world_vertices[vertex_index]
-		var projection := FIT_GEOMETRY.closest_body_projection(
+		var projection := OutfitFitGeometry.closest_body_projection(
 				current_world,
 				context["body_triangles"],
 				context["body_grid"],
@@ -347,14 +346,14 @@ static func _authored_depth_map(
 	var arrays := (surface["arrays"] as Array).duplicate(true)
 	arrays[Mesh.ARRAY_VERTEX] = (
 			surface["base_vertices"] as PackedVector3Array).duplicate()
-	var world_vertices := FIT_GEOMETRY.skin_vertices_world(
+	var world_vertices := OutfitFitGeometry.skin_vertices_world(
 			descriptor["mesh_instance"], arrays)
 	var cells: Dictionary = {}
 	var total := 0.0
 	var count := 0
 	for vertex_index in (descriptor["vertex_indices"] as PackedInt32Array):
 		var point := world_vertices[vertex_index]
-		var projection := FIT_GEOMETRY.closest_body_projection(
+		var projection := OutfitFitGeometry.closest_body_projection(
 				point,
 				body_triangles,
 				body_grid,
@@ -365,7 +364,7 @@ static func _authored_depth_map(
 			continue
 		var normal := projection["normal"] as Vector3
 		var depth := (point - (projection["position"] as Vector3)).dot(normal)
-		var cell := FIT_GEOMETRY.grid_cell(
+		var cell := OutfitFitGeometry.grid_cell(
 				projection["position"], ORDER_CELL_SIZE)
 		var sample: Vector2 = cells.get(cell, Vector2.ZERO)
 		cells[cell] = sample + Vector2(depth, 1.0)
@@ -456,7 +455,7 @@ static func _collision_mesh(
 ) -> Dictionary:
 	var surface := descriptor["surface"] as Dictionary
 	var arrays := surface["arrays"] as Array
-	var vertices := FIT_GEOMETRY.skin_vertices_world(
+	var vertices := OutfitFitGeometry.skin_vertices_world(
 			descriptor["mesh_instance"], arrays)
 	var indices := descriptor["indices"] as PackedInt32Array
 	var bounds := AABB()
@@ -470,7 +469,7 @@ static func _collision_mesh(
 		var point_bounds := AABB(point, Vector3.ZERO)
 		bounds = point_bounds if not has_bounds else bounds.merge(point_bounds)
 		has_bounds = true
-		var projection := FIT_GEOMETRY.closest_body_projection(
+		var projection := OutfitFitGeometry.closest_body_projection(
 				point,
 				context["body_triangles"],
 				context["body_grid"],
@@ -481,7 +480,7 @@ static func _collision_mesh(
 			continue
 		var normal := projection["normal"] as Vector3
 		var depth := (point - (projection["position"] as Vector3)).dot(normal)
-		var cell := FIT_GEOMETRY.grid_cell(
+		var cell := OutfitFitGeometry.grid_cell(
 				projection["position"], COMPONENT_DEPTH_CELL_SIZE)
 		projections[vertex_index] = {
 			"cell": cell,
@@ -506,9 +505,9 @@ static func _collision_mesh(
 			"c": c,
 			"normal": (b - a).cross(c - a).normalized(),
 		})
-		var minimum_cell := FIT_GEOMETRY.grid_cell(
+		var minimum_cell := OutfitFitGeometry.grid_cell(
 				triangle_bounds.position, context["body_cell_size"])
-		var maximum_cell := FIT_GEOMETRY.grid_cell(
+		var maximum_cell := OutfitFitGeometry.grid_cell(
 				triangle_bounds.end, context["body_cell_size"])
 		for x in range(minimum_cell.x, maximum_cell.x + 1):
 			for y in range(minimum_cell.y, maximum_cell.y + 1):

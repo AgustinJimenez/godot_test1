@@ -55,7 +55,7 @@ func build(parent: Node3D, target_skeleton: Skeleton3D) -> bool:
 	for bone in retarget_target.get_bone_count():
 		var name := retarget_target.get_bone_name(bone)
 		role_map[String(name)] = String(name)
-	var config := HumanoidRetargeter.build_bone_map_config(PlayerBody.BONE_MAP, role_map)
+	var config := HumanoidRetargeter.build_bone_map_config(PlayerBody.bone_map(), role_map)
 	for pair: Array in [[&"walk", &"Walk"], [&"sprint", &"Sprint"],
 			[&"crouch", &"Crouch_Fwd"]]:
 		var source := ual_player.get_animation(pair[1])

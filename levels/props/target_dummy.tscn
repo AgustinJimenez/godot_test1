@@ -1,7 +1,5 @@
-[gd_scene load_steps=8 format=3]
+[gd_scene load_steps=6 format=3]
 
-[ext_resource type="Script" path="res://levels/props/target_dummy.gd" id="1_dummy"]
-[ext_resource type="Script" path="res://components/health.gd" id="2_health"]
 
 [sub_resource type="BoxMesh" id="Mesh_torso"]
 size = Vector3(0.5, 0.9, 0.28)
@@ -23,10 +21,9 @@ height = 0.1
 [sub_resource type="BoxShape3D" id="Shape_dummy"]
 size = Vector3(0.55, 1.9, 0.35)
 
-[node name="TargetDummy" type="StaticBody3D"]
+[node name="TargetDummy" type="TargetDummy"]
 collision_layer = 4
 collision_mask = 0
-script = ExtResource("1_dummy")
 
 [node name="Visual" type="Node3D" parent="."]
 
@@ -50,6 +47,5 @@ mesh = SubResource("Mesh_base")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, 0)
 shape = SubResource("Shape_dummy")
 
-[node name="Health" type="Node" parent="."]
-script = ExtResource("2_health")
+[node name="Health" type="Health" parent="."]
 max_health = 75.0

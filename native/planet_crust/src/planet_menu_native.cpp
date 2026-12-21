@@ -1,4 +1,5 @@
 #include "planet_menu_native.h"
+#include "planet_support_native.h"
 
 #include "planet_clock_native.h"
 #include "planet_map_ui_native.h"
@@ -222,11 +223,8 @@ void PlanetMenu::add_weather_row() {
 	make_label("Weather");
 	weather = memnew(OptionButton);
 	weather->add_item("Follow the planet's climate");
-	Ref<Script> weather_script = ResourceLoader::get_singleton()->load("res://systems/world_gen/world_weather.gd");
-	Dictionary states = weather_script->get_script_constant_map()["State"];
-	Array names = states.keys();
-	for (int i = 0; i < names.size(); i++) {
-		weather->add_item("Force " + String(names[i]).to_lower());
+	for (int i = 0; i < 6; i++) {
+		weather->add_item("Force " + WorldWeather::state_name_of(i).to_lower());
 	}
 	weather->connect("item_selected", Callable(this, "weather_picked"));
 	add_child(weather);

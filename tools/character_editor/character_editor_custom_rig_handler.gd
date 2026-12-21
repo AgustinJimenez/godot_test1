@@ -22,7 +22,6 @@ extends RefCounted
 ## _rebuild_custom_rig_skeleton().
 
 const AUTORIGGER := preload("res://tools/character_editor/character_editor_autorigger.gd")
-const CATALOG := preload("res://characters/character_catalog.gd")
 
 var editor: CharacterEditor
 var active := false
@@ -445,7 +444,7 @@ func _on_finish_custom_rig_pressed() -> void:
 	if source_path.is_empty():
 		editor.rig_summary.text = "The imported character has no source model path"
 		return
-	var output_path := CATALOG.generated_output_path(CATALOG.ensure_id(info), source_path)
+	var output_path := CharacterCatalog.generated_output_path(CharacterCatalog.ensure_id(info), source_path)
 	_custom_rig_finish_button.disabled = true
 	editor.status_label.text = "Weighting mesh to the custom skeleton..."
 	await editor.get_tree().process_frame

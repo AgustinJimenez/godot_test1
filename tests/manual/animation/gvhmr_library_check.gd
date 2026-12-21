@@ -50,7 +50,7 @@ func _ready() -> void:
 ## With zero source motion, a different spine curve or collar slope must
 ## never bend the target out of its own rest pose.
 func _neutral_torso(skeleton: Skeleton3D, bone_map: Dictionary) -> bool:
-	var source := GvhmrPack.DIR + "json/HY_HangIdleA_s0.json"
+	var source := GvhmrPack.dir() + "json/HY_HangIdleA_s0.json"
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(source))
 	var zero: Array = []
 	zero.resize(22 * 3)

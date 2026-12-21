@@ -219,7 +219,7 @@ func _ready() -> void:
 		seed_label.text = "Seed: %d  (rooms %d/%d)" % [seed_used, rooms.size(), target_room_count]
 
 	if spawn_room_index >= 0 and spawn_room_index < rooms.size() and player != null:
-		var spawn_room: ProceduralRoomGenerator.RoomRecord = rooms[spawn_room_index]
+		var spawn_room: RoomRecord = rooms[spawn_room_index]
 		# rise * 0.5 estimates the floor height at a ramp's geometric center
 		# (exact for flat rooms, where rise is always 0) - the extra 1.5m
 		# clears any local floor variation (a ramp's ends, or any stair
@@ -263,14 +263,14 @@ func _ready() -> void:
 	# right next to each other rather than coincident, so there's nothing
 	# left to z-fight.
 	var openings_by_room: Dictionary = {} # room_index -> {side: Array[Vector3(min, max, height)]}
-	for connection: ProceduralRoomGenerator.ConnectionRecord in connections:
+	for connection: ConnectionRecord in connections:
 		_add_opening(openings_by_room, connection.room_a, connection.side,
 				connection.wall_axis_min, connection.wall_axis_max, connection.door_height)
 		_add_opening(openings_by_room, connection.room_b, (connection.side as int) ^ 1,
 				connection.wall_axis_min, connection.wall_axis_max, connection.door_height)
 
 	for room_index in rooms.size():
-		var room: ProceduralRoomGenerator.RoomRecord = rooms[room_index]
+		var room: RoomRecord = rooms[room_index]
 		var side_openings: Dictionary = openings_by_room.get(room_index, {})
 		if room.type_id == &"ramp":
 			_build_ramp_room(room, side_openings)
@@ -299,7 +299,7 @@ func _add_opening(
 	map[room_index][side].append(Vector3(min_v, max_v, height))
 
 
-func _build_floor(room: ProceduralRoomGenerator.RoomRecord) -> void:
+func _build_floor(room: RoomRecord) -> void:
 	var floor_box := CSGBox3D.new()
 	floor_box.size = Vector3(room.rect.size.x, FLOOR_THICKNESS, room.rect.size.y)
 	floor_box.position = Vector3(
@@ -316,7 +316,7 @@ func _build_floor(room: ProceduralRoomGenerator.RoomRecord) -> void:
 ## backrooms_level0.tscn's Ceiling + CeilingTiles pair. The tile grid's own
 ## thin backing plate fully covers the structural box's default-material
 ## underside, so that box never needs a material of its own.
-func _build_ceiling(room: ProceduralRoomGenerator.RoomRecord) -> void:
+func _build_ceiling(room: RoomRecord) -> void:
 	var center_x := room.rect.position.x + room.rect.size.x * 0.5
 	var center_z := room.rect.position.y + room.rect.size.y * 0.5
 	var ceiling_y := WALL_HEIGHT + room.elevation
@@ -422,7 +422,7 @@ func _tile_offset(index: int, dimension: float, size: float) -> float:
 ## is the room's own floor elevation for flat rooms, or the midpoint between
 ## a ramp's two ends for ramp rooms (see the main loop).
 func _build_room_label(
-		room: ProceduralRoomGenerator.RoomRecord, room_index: int, label_elevation: float) -> void:
+		room: RoomRecord, room_index: int, label_elevation: float) -> void:
 	var label := Label3D.new()
 	label.text = str(room_index)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -440,7 +440,7 @@ func _build_room_label(
 ## The world-space center and length of the wall on `room`'s given `side`,
 ## plus whether that wall runs along world X (true) or world Z (false).
 func _wall_geometry(
-		room: ProceduralRoomGenerator.RoomRecord, side: ProceduralRoomGenerator.Side) -> Dictionary:
+		room: RoomRecord, side: ProceduralRoomGenerator.Side) -> Dictionary:
 	var r := room.rect
 	match side:
 		ProceduralRoomGenerator.Side.NORTH:
@@ -474,7 +474,7 @@ func _wall_geometry(
 ## local floor height: uniform for a flat room, or the near/far end's own
 ## elevation for a ramp room's two end walls - see _build_ramp_room()).
 func _build_end_wall(
-		room: ProceduralRoomGenerator.RoomRecord, side: ProceduralRoomGenerator.Side,
+		room: RoomRecord, side: ProceduralRoomGenerator.Side,
 		elevation: float, side_openings: Dictionary) -> void:
 	if side_openings.has(side):
 		_build_wall_with_doors(room, side, side_openings[side], elevation)
@@ -483,14 +483,14 @@ func _build_end_wall(
 
 
 func _build_solid_wall(
-		room: ProceduralRoomGenerator.RoomRecord, side: ProceduralRoomGenerator.Side,
+		room: RoomRecord, side: ProceduralRoomGenerator.Side,
 		elevation: float) -> void:
 	var wall := _make_wall_box(room, side, elevation)
 	add_child(wall)
 
 
 func _build_wall_with_doors(
-		room: ProceduralRoomGenerator.RoomRecord, side: ProceduralRoomGenerator.Side,
+		room: RoomRecord, side: ProceduralRoomGenerator.Side,
 		openings: Array, elevation: float) -> void:
 	var geometry := _wall_geometry(room, side)
 	var wall := _make_wall_box(room, side, elevation)
@@ -523,7 +523,7 @@ func _build_wall_with_doors(
 ## comment on why every room draws its own wall unconditionally). `elevation`
 ## is that side's own local floor height - see _build_end_wall().
 func _make_wall_box(
-		room: ProceduralRoomGenerator.RoomRecord, side: ProceduralRoomGenerator.Side,
+		room: RoomRecord, side: ProceduralRoomGenerator.Side,
 		elevation: float) -> CSGBox3D:
 	var geometry := _wall_geometry(room, side)
 	var wall := CSGBox3D.new()
@@ -572,7 +572,7 @@ func _enable_debug_lighting() -> void:
 ## positioned via the flat CeilingTileGrid tile-snapping system, which
 ## doesn't apply to a sloped/stepped ceiling.
 func _build_ramp_room(
-		room: ProceduralRoomGenerator.RoomRecord, side_openings: Dictionary) -> void:
+		room: RoomRecord, side_openings: Dictionary) -> void:
 	var axes := _ramp_axes(room)
 	var profile := _ramp_profile(axes["run"], room.rise, room.has_stairs)
 	# The ceiling always stays a smooth incline, even over a staircase floor -
@@ -610,12 +610,12 @@ func _build_ramp_room(
 ## World-space layout info for a ramp room: which axis it runs along, its
 ## run (length) and width, the world (x,z) of its near/incoming end, and
 ## which direction (+1/-1) travel moves along that axis from there. The
-## room's own `outgoing_side` (see ProceduralRoomGenerator.RoomRecord) is
+## room's own `outgoing_side` (see RoomRecord) is
 ## both "the direction from this room's anchor toward this room" and "the
 ## direction from this room's own near wall toward its own far wall" - the
 ## same compass value serves both, by construction (see
 ## ProceduralRoomGenerator._try_place_room()).
-func _ramp_axes(room: ProceduralRoomGenerator.RoomRecord) -> Dictionary:
+func _ramp_axes(room: RoomRecord) -> Dictionary:
 	var elongated_x := room.rect.size.x >= room.rect.size.y
 	var far_side: int = room.outgoing_side
 	var near_side: int = far_side ^ 1

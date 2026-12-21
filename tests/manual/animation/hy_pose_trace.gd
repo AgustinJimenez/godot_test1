@@ -45,7 +45,7 @@ func _run() -> void:
 		player.get_animation(player.current_animation).loop_mode = Animation.LOOP_NONE
 		var bones: Array[int] = []
 		for joint: String in JOINTS:
-			var role: StringName = RetargetSmplx.ROLE_MAP[StringName(joint)]
+			var role: StringName = RetargetSmplx.role_map()[StringName(joint)]
 			var bone := skel.find_bone(joint if raw else String(reel._manifest.humanoid_map[role]))
 			if bone < 0:
 				push_error("Missing joint " + joint)

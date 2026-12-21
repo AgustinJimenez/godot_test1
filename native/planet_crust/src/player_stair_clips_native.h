@@ -4,14 +4,16 @@
 // collision layer), which walk clip that earns, and the playback rate of a walk clip on the stairs. Static, no state. The retargeting of the stair
 // clips onto the character stays in GDScript (it uses GDScript-only classes: PlayerBody, HumanoidRetargeter).
 
+#include <godot_cpp/classes/animation.hpp>
+#include <godot_cpp/classes/animation_library.hpp>
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/string_name.hpp>
 
 namespace godot {
 
-class PlayerStairClipsNative : public RefCounted {
-	GDCLASS(PlayerStairClipsNative, RefCounted)
+class PlayerStairClips : public RefCounted {
+	GDCLASS(PlayerStairClips, RefCounted)
 
 protected:
 	static void _bind_methods();
@@ -30,6 +32,14 @@ public:
 	// Final playback rate of a locomotion clip: on the stairs it is clamped into a band scaled by the body's `locomotion_playback_scale` and (for the
 	// flat walk clips) by the clip's loop length against the forward walk's, so every walk clip steps at the same rate.
 	static double clamp_rate(Object *p_body, const StringName &p_target, double p_rate);
+	// Adds the stair clips (retargeted onto the body's skeleton, else the shipped .res ones) to the library.
+	static void add_to(const Ref<AnimationLibrary> &p_library, Object *p_body = nullptr);
+	// Ground speed (m/s at 1x) the retargeted stair clip covers; the authored constant when it was not retargeted.
+	static double ref_speed(const StringName &p_target);
+	static int64_t stair_contact_layer() { return STAIR_CONTACT_LAYER; }
+
+private:
+	static Ref<Animation> retargeted(const Ref<AnimationLibrary> &p_library, Object *p_body, const StringName &p_name);
 };
 
 } // namespace godot

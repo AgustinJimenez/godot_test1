@@ -61,6 +61,8 @@ const double LEVEL_TOLERANCE = 0.03, SOFT_PELVIS_DROP = 0.10, STANCE_SHIFT_STEP 
 const double RISER_PENETRATION = 0.04, TOE_CLEAR_DEPTH = 0.06, TOE_CLEAR_STEP = 0.08, SOLE_GAP_TOLERANCE = 0.001, RISER_RETREAT_STEP = 0.012, JUMP_SPEED_EPSILON = 0.5;
 const double FOLD_START = 0.2, FOLD_FULL = 0.45;
 const double CLIP_SWING_FORWARD = 1.5, CLIP_SWING_MIN_BODY_SPEED = 0.3, CLIP_SWING_STEP = 0.04, CLIP_SWING_STEP_MAX = 0.15; // m/s forward of the body (and m of step) from which the animated ankle is the clip's swing
+const double PIVOT_RELEASE_DEG = 8.0; // the most the applied toe pitch lets go in one 1/60 s frame
+const double PIVOT_TOE_DROP = 0.015; // how far the front of a toe-down foot reaches under the tip point (the real shoe, measured with the lab's mesh clearance: 0 sank the toe 2.5 cm into the tread, 2.5 cm left it 2 cm above)
 const double PIVOT_MIN_FLOAT = 0.01, PIVOT_MAX_FLOAT = 0.14, PIVOT_MAX_DEG = 40.0, PIVOT_UP_DEG_PER_S = 360.0, PIVOT_DOWN_DEG_PER_S = 240.0; // a toe floating 1-14 cm above a flat tread is pitched down, at most 40 degrees
 const double LOOK_STEP = 0.02, LOOK_MAX = 0.36, LOOK_MAX_RISE = 0.30, LOOK_RISE_ALLOW = 0.6, LOOK_SWING_FORWARD = 0.3, LOOK_TOE_AHEAD = 0.20, LOOK_RISER_JUMP = 0.04, LOOK_LAND_MAX = 0.0, LOOK_RISE_RATE = 0.03, LOOK_FALL_RATE = 0.012; // the swing foot's look-ahead for a riser: probes every 2 cm up to 0.36 m past the toe, a step up to 0.30 m
 const double HOLD_STOP_SECONDS = 0.09; // how long the capsule must have been still before the walking pelvis cap and rate are lifted for a leg that cannot reach its ground
@@ -1336,15 +1338,18 @@ void FootIKV2CoreNative::pivot_on_toe(int p_leg, const Transform3D &p_to_world, 
 	const double step_off_here = std::abs((double)ground_here.y - (double)p_to_world.origin.y);
 	const bool flat_ground = get_vec(debug_ground_normal, side, up()).y >= 0.999f && step_off_here > CLIP_SWING_STEP && step_off_here < PIVOT_STEP_MAX; // (only a foot on a stair tread: on a ramp the sole is tilted on purpose, and on the floor a roll flipped the foot 114 degrees in a frame)
 	const bool support = enabled && flat_ground && is_moving && (double)plant_weight.get(side, 1.0) >= SUPPORT_MIN_PLANT;
-	if (!support && previous <= 0.0) {
+	const double applied_left = (double)pivot_applied.get(side, 0.0);
+	if (!support && previous <= 0.0 && applied_left <= 0.0005) {
+		pivot_applied[side] = 0.0;
 		return;
 	}
 	const Transform3D original = skel->get_bone_global_pose(leg.foot);
 	// The angle that puts the toe tip on the surface from the unpitched pose (found by trial pitches, then the pose is put back).
 	double contact = 0.0;
+	bool lift_off = false; // the toe is far above the tread (the toe-off of the step): the pitch is let go at its own rate, not cut
 	Vector3 axis_local;
 	bool have_axis = false;
-	if (support) {
+	if (support || previous > 0.0 || applied_left > 0.0005) { // (a foot that stops being a support with a pitch left still gets its contact angle: the pitch eases off at its own rate, bounded by the surface, instead of being cut)
 		for (int attempt = 0; attempt < 3; attempt++) {
 			Transform3D foot_pose = skel->get_bone_global_pose(leg.foot);
 			const Vector3 sole = foot_pose.basis.xform(leg.sole_local).normalized();
@@ -1365,10 +1370,11 @@ void FootIKV2CoreNative::pivot_on_toe(int p_leg, const Transform3D &p_to_world, 
 				contact = 0.0;
 				break;
 			}
-			const double floating = (double)tip.y - TOE_CAP_DROP - (double)((Vector3)hit["position"]).y; // (the pivot puts the toe cap's underside on the tread, not the toe-bone point)
+			const double floating = (double)tip.y - PIVOT_TOE_DROP - (double)((Vector3)hit["position"]).y; // (the pivot puts the front of the shoe, which reaches below the tip point once the foot pitches down, on the tread, not the toe-bone point)
 			if (floating < PIVOT_MIN_FLOAT || floating > PIVOT_MAX_FLOAT) { // (on the tread already, or over a drop, not a floating toe)
 				if (attempt == 0) {
 					contact = 0.0;
+					lift_off = floating > PIVOT_MAX_FLOAT;
 				}
 				break;
 			}
@@ -1392,8 +1398,16 @@ void FootIKV2CoreNative::pivot_on_toe(int p_leg, const Transform3D &p_to_world, 
 		angle = move_toward_d(angle, target, rate);
 		pivot_angle[side] = angle;
 		pivot_frame[side] = now;
+		pivot_applied_base[side] = pivot_applied.get(side, 0.0);
 	}
-	angle = std::min(angle, contact); // never past the toe tip on the surface (a foot that is not a support has contact 0: it lets go at once, its own release eases it)
+	if (!lift_off) {
+		angle = std::min(angle, contact); // never past the toe tip on the surface
+	}
+	// The contact angle is read off the unpitched pose, and that pose can drop by several centimetres in one frame (clear_toe gives its lift back, the clip's toe-off): the pitch fell from 17 degrees
+	// to 0 in a frame and the toe popped up 9 cm (the user's tick 96 of the stairs walk up). It lets go at PIVOT_RELEASE_DEG per frame at most.
+	const double released_floor = (double)pivot_applied_base.get(side, 0.0) - Math::deg_to_rad(PIVOT_RELEASE_DEG) * delta_physics * 60.0;
+	angle = std::max(angle, released_floor);
+	pivot_applied[side] = std::max(angle, 0.0);
 	if (angle <= 0.0005 || !have_axis) {
 		return;
 	}

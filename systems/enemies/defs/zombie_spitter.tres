@@ -1,10 +1,7 @@
-[gd_resource type="Resource" script_class="EnemyDef" format=3]
+[gd_resource type="EnemyDef" format=3]
 
-[ext_resource type="Script" path="res://systems/enemies/attack_def.gd" id="1_0bw1j"]
-[ext_resource type="Script" path="res://systems/enemies/enemy_def.gd" id="2_bnxx8"]
 
-[sub_resource type="Resource" id="Resource_1utnv"]
-script = ExtResource("1_0bw1j")
+[sub_resource type="AttackDef" id="Resource_1utnv"]
 attack_name = &"spit"
 kind = 2
 clip = &"attack_throw"
@@ -19,8 +16,7 @@ knockback = 3.0
 projectile_speed = 15.0
 noise_radius = 3.0
 
-[sub_resource type="Resource" id="Resource_cn4tb"]
-script = ExtResource("1_0bw1j")
+[sub_resource type="AttackDef" id="Resource_cn4tb"]
 attack_name = &"scratch"
 clip = &"attack_scratch"
 damage = 9.0
@@ -33,7 +29,6 @@ stagger = 0.2
 weight = 0.5
 
 [resource]
-script = ExtResource("2_bnxx8")
 id = &"zombie_spitter"
 display_name = "Spitter"
 clips = {
@@ -51,7 +46,7 @@ walk_speed = 0.9
 run_speed = 1.5
 vision_range = 18.0
 notice_time = 1.1
-attacks = Array[ExtResource("1_0bw1j")]([SubResource("Resource_1utnv"), SubResource("Resource_cn4tb")])
+attacks = Array[AttackDef]([SubResource("Resource_1utnv"), SubResource("Resource_cn4tb")])
 flinch_damage = 14.0
 alert_radius = 7.0
 sounds = {

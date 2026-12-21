@@ -1,28 +1,19 @@
-[gd_resource type="Resource" script_class="Item" load_steps=5 format=3]
+[gd_resource type="Item" format=3 uid="uid://co3cglpstd7u3"]
 
-[ext_resource type="Script" path="res://items/item.gd" id="1_item"]
-[ext_resource type="PackedScene" path="res://assets/models/items/stone.glb" id="2_model"]
-[ext_resource type="Script" path="res://items/grip_area.gd" id="3_grip"]
+[ext_resource type="PackedScene" uid="uid://btlh3mwbf36oa" path="res://assets/models/items/stone.glb" id="2_model"]
 
-[sub_resource type="Resource" id="GripArea_1"]
-script = ExtResource("3_grip")
+[sub_resource type="GripArea" id="GripArea_1"]
 kind = 0
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
 radius = 0.045
 
 [resource]
-script = ExtResource("1_item")
 id = &"stone"
 display_name = "Stone"
 description = "A palm-sized stone. Good for throwing."
-kind = 4
 max_stack = 5
-heal_amount = 0
 world_scene = ExtResource("2_model")
 world_offset = Vector3(0, 0.032, 0)
-held_bone = &"RightHand"
 held_position = Vector3(-0.052, 0.077, 0.032)
-held_rotation_degrees = Vector3(0, 0, 0)
 grip_area = SubResource("GripArea_1")
 grip_closure = 0.35
 melee_damage = 5.0

@@ -8,12 +8,18 @@ const REFERENCE := "HY_Walk_Masculine_v2"
 const NAME := "Procedural_Walk_Masculine_v2"
 const HANDS := "idle"
 const UNSET := -99.0
+const HandIk = preload("res://tests/manual/animation/hy_hand_ik.gd")
 ## The gaits the reel offers: the clip each is fitted to, the clip it makes, the hands, and the slider ranges (a jog is quicker and its feet pass closer).
 const GAITS := [
 	{"reference": REFERENCE, "name": NAME, "hands": HANDS, "title": "Procedural walk", "cadence": [60, 150], "width": [0.08, 0.40], "arms": 0.0, "tuck": 0.0, "traits": {"hip_sway": 1.0, "torso_twist": 1.0, "arm_swing": 1.0, "bounce": 1.0, "knee_drive": 1.0, "stride": 1.0}, "width_shift": 0.0, "lean": 0.0, "cadence_scale": 1.0},
+	{"kind": "crouch_idle", "reference": "Crouch_Idle_Tactical_H3", "name": "Procedural_Crouch_Idle", "hands": "relaxed", "title": "Procedural crouch idle", "cadence": [6, 24], "width": [0.20, 0.70], "arms": 0.0, "tuck": 0.0, "traits": {"hip_sway": 1.0, "torso_twist": 1.0, "arm_swing": 1.0, "bounce": 1.0, "knee_drive": 1.0, "stride": 1.0}, "width_shift": 0.0, "lean": 0.0, "cadence_scale": 1.0}, ## (made from numbers alone: `reference` is only the pack clip it can be compared with)
+	{"kind": "crouch_idle", "style": "low", "reference": "Crouch_Idle_Tactical_H3", "name": "Procedural_Crouch_Low", "hands": "relaxed", "title": "Procedural low squat", "cadence": [6, 24], "width": [0.20, 0.80], "arms": 0.0, "tuck": 0.0, "traits": {"hip_sway": 1.0, "torso_twist": 1.0, "arm_swing": 1.0, "bounce": 1.0, "knee_drive": 1.0, "stride": 1.0}, "width_shift": 0.0, "lean": 0.0, "cadence_scale": 1.0},
+	{"kind": "crouch_idle", "style": "rest", "reference": "Crouch_Idle_Tactical_H3", "name": "Procedural_Crouch_Rest", "hands": "idle", "title": "Procedural crouch, forearms on knees", "cadence": [6, 24], "width": [0.30, 0.90], "arms": 0.0, "tuck": 0.0, "traits": {"hip_sway": 1.0, "torso_twist": 1.0, "arm_swing": 1.0, "bounce": 1.0, "knee_drive": 1.0, "stride": 1.0}, "width_shift": 0.0, "lean": 0.0, "cadence_scale": 1.0},
+	{"kind": "crouch_idle", "style": "lunge", "reference": "Crouch_Idle_Tactical_H3", "name": "Procedural_Crouch_Lunge", "hands": "relaxed", "title": "Procedural low lunge, arms hanging", "cadence": [6, 24], "width": [0.20, 0.80], "arms": 0.0, "tuck": 0.0, "traits": {"hip_sway": 1.0, "torso_twist": 1.0, "arm_swing": 1.0, "bounce": 1.0, "knee_drive": 1.0, "stride": 1.0}, "width_shift": 0.0, "lean": 0.0, "cadence_scale": 1.0},
 	{"reference": "Run_Forward", "name": "Procedural_Jog", "hands": "jog", "title": "Procedural jog", "cadence": [110, 200], "width": [-0.30, 0.30], "arms": 14.0, "tuck": 16.0, "traits": {"hip_sway": 0.6, "torso_twist": 1.4, "arm_swing": 1.25, "bounce": 1.25, "knee_drive": 1.3, "stride": 1.1}, "width_shift": 0.06, "lean": 9.0, "cadence_scale": 1.05},
 ]
 
+var kind := "gait" ## "gait" (fitted to a reference clip) or "crouch_idle" (made from numbers)
 var reference := REFERENCE ## the clip the profile is fitted to
 var clip_name := NAME ## the clip generated from it
 var hands := HANDS
@@ -70,6 +76,12 @@ func setup(skeleton: Skeleton3D, map: Dictionary, player: AnimationPlayer, libra
 	tuck = gait.tuck
 	cadence_scale = gait.cadence_scale
 	_gait = gait
+	kind = String(gait.get("kind", "gait"))
+	if kind == "crouch_idle" and String(gait.get("style", "")) == "rest":
+		var hand_ik := HandIk.new() # (Godot's TwoBoneIK3D: the hands rest on the thighs, a lab helper)
+		hand_ik.name = "HandIk"
+		add_child(hand_ik)
+		hand_ik.setup(skeleton, map, player, String(gait.name))
 	_skeleton = skeleton
 	_map = map
 	_player = player
@@ -162,7 +174,10 @@ func prepare() -> bool:
 	if source == null:
 		failure = reference + " is not in the library"
 		return false
-	profile = ProceduralWalkNative.extract(source, _skeleton, _map, {})
+	if kind == "crouch_idle":
+		profile = ProceduralWalkNative.crouch_profile(_skeleton, _map, {"style": String(_gait.get("style", "tactical"))})
+	else:
+		profile = ProceduralWalkNative.extract(source, _skeleton, _map, {})
 	cadence = 0.0
 	step_width = UNSET
 	if not profile.get("ok", false):

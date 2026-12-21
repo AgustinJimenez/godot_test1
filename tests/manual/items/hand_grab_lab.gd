@@ -271,8 +271,8 @@ func _input(event: InputEvent) -> void:
 		elif key == KEY_K:
 			_finger_colors = not _finger_colors
 		elif key == KEY_X and hands.modifier != null: # (the relaxed pose of the empty hand: all of it, none of it = every finger straight, half)
-			var scale := hands.modifier.relax_scale
-			hands.modifier.relax_scale = 0.0 if absf(scale - PlayerHandHoldIKModifier.RELAX_SCALE_DEFAULT) < 0.05 else (1.0 if scale < 0.05 else PlayerHandHoldIKModifier.RELAX_SCALE_DEFAULT)
+			var scale: float = hands.modifier.relax_scale
+			hands.modifier.relax_scale = 0.0 if absf(scale - PlayerHandHoldIKModifier.relax_scale_default()) < 0.05 else (1.0 if scale < 0.05 else PlayerHandHoldIKModifier.relax_scale_default())
 		elif key == KEY_Z:
 			_grip_manual = false # (the grip goes back to what the lab does by itself)
 			hands.scrub_active = false # (and the pickup runs by itself again)
@@ -327,7 +327,7 @@ func _update_interactive(delta: float) -> void:
 		return
 	_label.visible = _show_text
 	var text := "G grab    R reset    1 apple  2 stone  3 bar  4 medikit    F grip %s    H hide    K finger colours %s    T torso %s    P small views    Z automatic grip and pickup    X relaxed pose %s (default %.1f, 0 = straight, 1 = full)\nmouse: drag = orbit, wheel = zoom\nitem: %s    hands: %s" % [
-			"ON" if hands.modifier == null or hands.modifier.grip_enabled else "OFF", "ON" if _finger_colors else "off", "HIDDEN" if _torso_hidden else "shown", ("%.1f" % hands.modifier.relax_scale) if hands.modifier != null else "-", PlayerHandHoldIKModifier.RELAX_SCALE_DEFAULT, _selected, "busy" if hands.is_busy() else ("carrying" if hands.carried != null else "free")]
+			"ON" if hands.modifier == null or hands.modifier.grip_enabled else "OFF", "ON" if _finger_colors else "off", "HIDDEN" if _torso_hidden else "shown", ("%.1f" % hands.modifier.relax_scale) if hands.modifier != null else "-", PlayerHandHoldIKModifier.relax_scale_default(), _selected, "busy" if hands.is_busy() else ("carrying" if hands.carried != null else "free")]
 	if hands.modifier != null and hands.carried != null and not hands.modifier.debug_grip.is_empty():
 		text += "\npalm %.1f mm" % (hands.modifier.debug_palm_gap * 1000.0)
 		for finger in hands.modifier.debug_grip:
@@ -493,7 +493,7 @@ const GAP_SMALL := 0.004 ## m: a gap up to this is yellow in the contact view, m
 func _contact_hud() -> String:
 	_ensure_contact_view()
 	var multi := _contact_view.multimesh
-	var modifier := player.item_hands.modifier if player != null and player.item_hands != null else null
+	var modifier = player.item_hands.modifier if player != null and player.item_hands != null else null
 	if not _show_contacts or modifier == null:
 		if modifier != null:
 			modifier.contact_view_touch = 0.0
@@ -629,7 +629,7 @@ func _auto_demo() -> void:
 		var hand_at: Vector3 = to_player * (player.skeleton.get_bone_global_pose(hand_bone).origin)
 		if _clip_last.has("hand"):
 			var jump := hand_at.distance_to(_clip_last["hand"] as Vector3)
-			print("CLIP_STEP item=", DEMO_ITEMS[step_index], " t=", t, " mode=", PlayerItemHands.Mode.keys()[hands.mode], " step_mm=", snappedf(jump * 1000.0, 1.0), " hand=", hand_at.snappedf(0.01), " hips=", (to_player * player.skeleton.get_bone_global_pose(player.skeleton.find_bone(player.body.resolve_bone_name(&"Hips"))).origin).snappedf(0.01), " body_pos=", player.body.position.snappedf(0.01), " body_yaw=", snappedf(player.body.rotation.y, 0.01))
+			print("CLIP_STEP item=", DEMO_ITEMS[step_index], " t=", t, " mode=", PlayerItemHands.mode_name(hands.mode), " step_mm=", snappedf(jump * 1000.0, 1.0), " hand=", hand_at.snappedf(0.01), " hips=", (to_player * player.skeleton.get_bone_global_pose(player.skeleton.find_bone(player.body.resolve_bone_name(&"Hips"))).origin).snappedf(0.01), " body_pos=", player.body.position.snappedf(0.01), " body_yaw=", snappedf(player.body.rotation.y, 0.01))
 		_clip_last["hand"] = hand_at
 	if t > 25 and hands.modifier != null:
 		hands.modifier.record_bones = true
@@ -693,13 +693,13 @@ func _hand_focus() -> Vector3:
 		var knuckle := player.skeleton.find_bone(player.body.resolve_bone_name(&"RightHandMiddle1"))
 		if knuckle >= 0 and _final_poses.has(knuckle):
 			return player.skeleton.global_transform * (_final_poses[knuckle] as Transform3D).origin
-	var held_modifier := player.item_hands.modifier if player != null and player.item_hands != null else null
+	var held_modifier = player.item_hands.modifier if player != null and player.item_hands != null else null
 	if held_modifier != null and held_modifier._grip_center != Vector3.ZERO and player.item_hands.carried != null: # (a long item: look at where the hand holds it, not at the middle of it)
 		return player.skeleton.global_transform * held_modifier._grip_center
 	var model: Node3D = player.body._equipped_model # (the item as drawn: the bones read from a script are the animation's, before the IK)
 	if model != null and is_instance_valid(model):
 		return model.global_position
-	var modifier := player.item_hands.modifier if player.item_hands != null else null
+	var modifier = player.item_hands.modifier if player.item_hands != null else null
 	var wrist = modifier.debug_wrist.get(&"right") if modifier != null else null
 	if wrist != null:
 		return wrist
@@ -724,7 +724,7 @@ func _frame_camera(view: int) -> void:
 	var focus := _hand_focus()
 	var scale := 1.0 if player.item_hands.carried == null or player.item_hands.carried.carry_pose == 0 else 1.7 # (a low carry: further back, the sleeve and the hip are in the way)
 	var offset: Vector3 = (VIEWS[keys[view]] as Vector3) * scale * _view_scale
-	var modifier := player.item_hands.modifier
+	var modifier = player.item_hands.modifier
 	if str(keys[view]).begins_with("profile") and modifier != null and not modifier.debug_palm_world.is_empty(): # (looking across the palm: the fingers' arcs round the item are seen from the side)
 		var palm_normal: Vector3 = modifier.debug_palm_world["normal"]
 		var finger_dir: Vector3 = modifier.debug_palm_world["fingers"]
@@ -935,7 +935,7 @@ func _save_ui_shot() -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(_ui_shot_path)
 	print("UI_SHOT saved ", _ui_shot_path, " ", _camera_text().strip_edges())
-	var modifier := player.item_hands.modifier
+	var modifier = player.item_hands.modifier
 	var gaps := ""
 	for finger in modifier.debug_grip:
 		gaps += " %s=%.1f" % [finger, (modifier.debug_grip[finger] as float) * 1000.0]
@@ -957,7 +957,7 @@ func _update_grip_slider(hands: PlayerItemHands) -> void:
 		modifier.grip_scale = 1.0
 		return
 	if _grip_manual:
-		modifier.close_amount = -1.0 if holding else _grip_slider.value * PlayerHandHoldIKModifier.CLOSE_LIMIT # (the slider at 1 is the most closed hand whose skin stays in range)
+		modifier.close_amount = -1.0 if holding else _grip_slider.value * PlayerHandHoldIKModifier.close_limit() # (the slider at 1 is the most closed hand whose skin stays in range)
 		modifier.grip_scale = _grip_slider.value if holding else 1.0
 	else:
 		modifier.close_amount = -1.0
@@ -1136,7 +1136,7 @@ func _build_body_mesh(body_mesh: MeshInstance3D, paint: bool, arm_only: bool) ->
 ## body plays now and for the clips of the animation packs that hold something in the hand (a pistol, a sword, a shield, a carry), with the hand modifiers off, so the poses can be compared with the relaxed hand.
 func _clip_fingers_report() -> void:
 	var skeleton := player.skeleton
-	var modifier := player.item_hands.modifier
+	var modifier = player.item_hands.modifier
 	modifier.relax_scale = 0.0 # (the extended hand first: the 1.0 the deformation of every clip is compared with)
 	for frame in 120:
 		await get_tree().physics_frame
@@ -1152,7 +1152,7 @@ func _clip_fingers_report() -> void:
 			for frame in 5:
 				await get_tree().physics_frame
 		var line := "CLIP_FINGERS %s" % ("(current idle)" if clip == &"" else String(clip))
-		var normal := modifier._palm_normal(skeleton, &"right")
+		var normal = modifier._palm_normal(skeleton, &"right")
 		var hand := skeleton.find_bone(player.body.resolve_bone_name(&"RightHand"))
 		for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
 			var chain: Array[int] = []
@@ -1173,9 +1173,9 @@ func _clip_fingers_report() -> void:
 		print(line)
 		print("   deformation: ", _deform_line(_deform_metrics()))
 	var relaxed := ""
-	for finger in PlayerHandHoldIKModifier.RELAX_FLEXION:
+	for finger in PlayerHandHoldIKModifier.relax_flexion_table():
 		relaxed += "  %s " % finger
-		for angle in PlayerHandHoldIKModifier.RELAX_FLEXION[finger]:
+		for angle in PlayerHandHoldIKModifier.relax_flexion_table()[finger]:
 			relaxed += "%.0f/" % rad_to_deg(angle as float)
 	print("CLIP_FINGERS (the relaxed hand's targets)", relaxed)
 	get_tree().quit()
@@ -1283,13 +1283,13 @@ func _deform_line(metrics: Dictionary) -> String:
 
 ## The deformation measure on screen (refreshed ten times a second). The first two seconds of the lab the hand is held fully extended and measured: that is the 1.0 the rest is compared with.
 func _deform_hud() -> String:
-	var modifier := player.item_hands.modifier if player != null and player.item_hands != null else null
+	var modifier = player.item_hands.modifier if player != null and player.item_hands != null else null
 	if modifier != null and _deform_baseline.is_empty() and _skin_ready and not "--deform-check" in OS.get_cmdline_user_args():
 		_straight_frames += 1
 		modifier.relax_scale = 0.0
 		if _straight_frames >= 100:
 			_deform_baseline = _deform_ratios()
-			modifier.relax_scale = PlayerHandHoldIKModifier.RELAX_SCALE_DEFAULT
+			modifier.relax_scale = PlayerHandHoldIKModifier.relax_scale_default()
 	if Engine.get_process_frames() % 6 == 0:
 		_deform_text = _deform_line(_deform_metrics()) if not _deform_baseline.is_empty() else "measuring the extended hand..."
 	return "\nhand deformation vs extended hand: " + _deform_text
@@ -1306,7 +1306,7 @@ func _fist_profile() -> void:
 	_grip_slider.value = 1.0
 	for frame in 240:
 		await get_tree().physics_frame
-	var modifier := player.item_hands.modifier
+	var modifier = player.item_hands.modifier
 	var frame_dict := _hand_frame()
 	var normal: Vector3 = frame_dict["normal"]
 	var fingers: Vector3 = frame_dict["fingers"]
@@ -1343,7 +1343,7 @@ func _fist_profile() -> void:
 ## `--palm-check`: how far the fingers' skin goes into the palm: the empty hand closed by hand to 0.5, 0.75 and 1 of a fist, then holding each item. One `PALM_CHECK` line each (per digit: deepest mm / vertices deeper
 ## than 1 mm / than 3 mm); the check fails when any digit goes deeper than `PALM_CLIP_LIMIT`.
 func _palm_check() -> void:
-	var modifier := player.item_hands.modifier
+	var modifier = player.item_hands.modifier
 	modifier.palm_check_on = true
 	var failures: Array[String] = []
 	var report := func(label: String) -> void:
@@ -1406,7 +1406,7 @@ func _palm_check() -> void:
 		if amount == 1.0: # (the joint angles the fist ends with: the fist's own, less what the palm took off)
 			var angle_text := ""
 			for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
-				var fist: Array = PlayerHandHoldIKModifier.FIST_FLEXION[finger]
+				var fist: Array = PlayerHandHoldIKModifier.fist_flexion_table()[finger]
 				var relief: Array = modifier._fist_relief.get(finger, [0.0, 0.0, 0.0])
 				angle_text += "  %s %.0f/%.0f/%.0f" % [finger, rad_to_deg((fist[0] as float) - (relief[0] as float)), rad_to_deg((fist[1] as float) - (relief[1] as float)), rad_to_deg((fist[2] as float) - (relief[2] as float))]
 			print("PALM_CHECK fist joint angles (knuckle/middle/end, degrees):", angle_text)
@@ -1432,7 +1432,7 @@ func _palm_check() -> void:
 ## `--clip-sweep` (headless ok): the hand's real skin against itself (`skin_clipping`: thumb in a finger, a finger in its neighbour, a finger in the palm) at every grip from extended to a fist (steps of
 ## `CLIP_SWEEP_STEP`) and all through picking up and holding each item. One `CLIP_SWEEP` line per step (the worst pair, then every pair deeper than 0.5 mm); fails when any pair goes deeper than `CLIP_SWEEP_LIMIT`.
 func _clip_sweep() -> void:
-	var modifier := player.item_hands.modifier
+	var modifier = player.item_hands.modifier
 	modifier.skin_clip_on = true
 	var failures: Array[String] = []
 	var worst_of := func(into: Dictionary) -> void:
@@ -1525,7 +1525,7 @@ const PALM_CLIP_LIMIT := 0.003 ## m: the deepest a finger's skin may go into the
 ## `--deform-check`: the extended hand is measured first (the 1.0), then the empty hand from fully extended to the relaxed pose (0.25, 0.5, 0.75, 1 of it) and the animation's own hand, one `DEFORM_CHECK`
 ## line each.
 func _deform_check() -> void:
-	var modifier := player.item_hands.modifier
+	var modifier = player.item_hands.modifier
 	modifier.relax_scale = 0.0
 	for frame in 120:
 		await get_tree().physics_frame
@@ -1543,34 +1543,6 @@ func _deform_check() -> void:
 		file.store_buffer(var_to_bytes(dump))
 		file.close()
 		print("NATIVEDUMP written: ", (dump["arrays"]["vertices"] as PackedVector3Array).size(), " vertices, ", (dump["poses"] as Array).size(), " bones")
-	if "--native-check" in OS.get_cmdline_user_args(): # (the native hand-contact class against the script, on this hand: the same positions, and how long each takes)
-		modifier._ensure_hand_skin(player.skeleton)
-		if not modifier.has_native_contact():
-			print("NATIVE_CHECK skipped: HandContactNative is not built or not loaded (scripts/build_native.sh, with the editor closed)")
-		else:
-			var worst := 0.0
-			var same_bones := true
-			for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
-				var native_skin: Array = modifier.skinned_finger(player.skeleton, finger)
-				var script_skin: Array = modifier.skinned_finger_script(player.skeleton, finger)
-				var native_positions: PackedVector3Array = native_skin[0]
-				var script_positions: PackedVector3Array = script_skin[0]
-				if native_positions.size() != script_positions.size() or native_skin[1] != script_skin[1]:
-					same_bones = false
-					continue
-				for i in native_positions.size():
-					worst = maxf(worst, native_positions[i].distance_to(script_positions[i]))
-			var t0 := Time.get_ticks_usec()
-			for round in 20:
-				for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
-					modifier.skinned_finger(player.skeleton, finger)
-			var native_us := (Time.get_ticks_usec() - t0) / 20
-			t0 = Time.get_ticks_usec()
-			for round in 20:
-				for finger in ["Index", "Middle", "Ring", "Pinky", "Thumb"]:
-					modifier.skinned_finger_script(player.skeleton, finger)
-			var script_us := (Time.get_ticks_usec() - t0) / 20
-			print("NATIVE_CHECK %s: the hand's skin, native against script: worst difference %.2f um, same vertices and bones %s; %d us native, %d us script" % ["PASS" if worst < 0.00001 and same_bones else "FAIL", worst * 1000000.0, str(same_bones), native_us, script_us])
 	if OS.get_environment("HANDPERF") != "": # (what one frame of the contact measure costs: skinning the hand vertices, and asking the item how far each is)
 		modifier._ensure_hand_skin(player.skeleton)
 		var skin_total := 0
@@ -1678,7 +1650,7 @@ func _deform_check() -> void:
 		for frame in 120:
 			await get_tree().physics_frame
 		print("DEFORM_CHECK relaxed pose %.2f: %s" % [scale, _deform_line(_deform_metrics())])
-	modifier.relax_scale = PlayerHandHoldIKModifier.RELAX_SCALE_DEFAULT
+	modifier.relax_scale = PlayerHandHoldIKModifier.relax_scale_default()
 	var hands := player.item_hands
 	for id in _items: # (the hand with each item taken and held: the same measure, the fingers closed on it)
 		_reset_item(id)
@@ -1711,7 +1683,7 @@ func _reach_check() -> void:
 		var item: Item = _pickup.item
 		hands.pick_up(_pickup)
 		hands.scrub_active = true
-		var reach_total := hands.pick_reach_duration()
+		var reach_total = hands.pick_reach_duration()
 		var collider: ItemCollider = null
 		var worst := INF
 		var worst_frame := -1
@@ -1735,7 +1707,7 @@ func _reach_check() -> void:
 			bend_flex_min = minf(bend_flex_min, wrist_bend.x)
 			if absf(wrist_bend.y) > absf(bend_side):
 				bend_side = wrist_bend.y
-			var model := hands.pickup_model(_pickup)
+			var model = hands.pickup_model(_pickup)
 			if collider == null or collider.get_parent() != model: # (the item as it lies in the world: its own triangles, on the grip layer)
 				collider = ItemCollider.build(model, StringName("world_" + id), item.grip_hull_inside, true)
 				model.add_child(collider)
@@ -1759,8 +1731,8 @@ func _reach_check() -> void:
 					worst_frame = f
 					worst_finger = entry[2]
 		print("REACH_CHECK %s: closest hand skin to the item %.1f mm (frame %d, %s)" % [id, worst * 1000.0, worst_frame, worst_finger])
-		print("REACH_CHECK %s: the upper arm over the reach: behind the chest up to %.0f deg (limit %.0f), above the horizontal up to %.0f deg (%.0f), out to the side up to %.0f deg (%.0f), across the chest up to %.0f deg (%.0f)" % [id, arm_worst.x, PlayerHandHoldIKModifier.ARM_BACK_MAX, arm_worst.y, PlayerHandHoldIKModifier.ARM_UP_MAX, arm_worst.z, PlayerHandHoldIKModifier.ARM_OUT_MAX, arm_worst.w, PlayerHandHoldIKModifier.ARM_ACROSS_MAX])
-		if arm_worst.x > PlayerHandHoldIKModifier.ARM_BACK_MAX + 10.0 or arm_worst.y > PlayerHandHoldIKModifier.ARM_UP_MAX + 10.0 or arm_worst.z > PlayerHandHoldIKModifier.ARM_OUT_MAX + 10.0 or arm_worst.w > PlayerHandHoldIKModifier.ARM_ACROSS_MAX + 10.0:
+		print("REACH_CHECK %s: the upper arm over the reach: behind the chest up to %.0f deg (limit %.0f), above the horizontal up to %.0f deg (%.0f), out to the side up to %.0f deg (%.0f), across the chest up to %.0f deg (%.0f)" % [id, arm_worst.x, PlayerHandHoldIKModifier.arm_back_max(), arm_worst.y, PlayerHandHoldIKModifier.arm_up_max(), arm_worst.z, PlayerHandHoldIKModifier.arm_out_max(), arm_worst.w, PlayerHandHoldIKModifier.arm_across_max()])
+		if arm_worst.x > PlayerHandHoldIKModifier.arm_back_max() + 10.0 or arm_worst.y > PlayerHandHoldIKModifier.arm_up_max() + 10.0 or arm_worst.z > PlayerHandHoldIKModifier.arm_out_max() + 10.0 or arm_worst.w > PlayerHandHoldIKModifier.arm_across_max() + 10.0:
 			failures.append("%s: the shoulder goes past what a shoulder does" % id)
 		print("REACH_CHECK %s: wrist bend over the reach: toward the palm up to %.0f deg, back of the hand up to %.0f deg, sideways up to %.0f deg" % [id, bend_flex, -bend_flex_min, absf(bend_side)])
 		if worst < -0.003:
@@ -1837,7 +1809,7 @@ func _walk_check() -> void:
 					var sk := player.skeleton
 					var xf := sk.global_transform
 					print("WBEND f=", frames, " flex=", snappedf(bend.x, 1.0), " side=", snappedf(bend.y, 1.0), " elbow=", xf * (_final_poses[sk.find_bone(player.body.resolve_bone_name(&"RightForeArm"))] as Transform3D).origin, " wrist=", xf * (_final_poses[sk.find_bone(player.body.resolve_bone_name(&"RightHand"))] as Transform3D).origin, " shoulder=", hands._shoulder(), " mode=", hands.mode, " t=", snappedf(hands._t, 0.01))
-				if hands._t >= 0.9 * PlayerItemHands.REACH_TIME * hands._slow(): # (the arm swings in from where it hung over the first part of the reach: the bend that counts is the one it takes the item with)
+				if hands._t >= 0.9 * PlayerItemHands.reach_time() * hands._slow(): # (the arm swings in from where it hung over the first part of the reach: the bend that counts is the one it takes the item with)
 					worst_side = maxf(worst_side, absf(bend.y))
 					worst_flex = maxf(worst_flex, absf(bend.x))
 		var taken := hands.carried != null
@@ -1845,7 +1817,7 @@ func _walk_check() -> void:
 			for held_frame in 360:
 				await get_tree().physics_frame
 				if held_frame % 60 == 0:
-					var mod := hands.modifier
+					var mod = hands.modifier
 					print("HOLD f=", held_frame, " grip=", mod._grip_amount, " relax=", mod._relax_amount, " closure=", mod.item_closure, " radius=", mod.grip_radius, " closures=", mod._closures, " thumb_grip=", mod.debug_grip.get("Thumb"), " clip=", mod.debug_clip.get("Thumb"), " thumb_flex=", mod._thumb_flex, " done=", mod._finger_done, " weight=", mod.grip_weight, " enabled=", mod.grip_enabled, " scale=", mod.grip_scale, " mode=", hands.mode)
 		print("WALK_CHECK start %d (%.1f, %.1f): took it %s after %d frames; wrist bend over the reach: sideways up to %.0f deg, toward the palm/back up to %.0f deg; player at %s" % [index, (offset as Vector3).x, (offset as Vector3).z, str(taken), frames, worst_side, worst_flex, str(player.global_position)])
 		if not taken or not reached:
@@ -1902,7 +1874,7 @@ func _slider_test() -> void:
 			await get_tree().physics_frame
 	for i in 20:
 		await get_tree().physics_frame
-	expect.call(hands.mode == PlayerItemHands.Mode.IDLE and hands.carried == null and not hands.scrub_active, "at the start: no pickup running, hand empty (mode %s)" % PlayerItemHands.Mode.keys()[hands.mode])
+	expect.call(hands.mode == PlayerItemHands.Mode.IDLE and hands.carried == null and not hands.scrub_active, "at the start: no pickup running, hand empty (mode %s)" % PlayerItemHands.mode_name(hands.mode))
 	var total := int(roundf(hands.pick_total_duration() * PICK_FPS))
 	var reach_end := int(roundf(hands.pick_reach_duration() * PICK_FPS))
 	expect.call(int(_pick_slider.max_value) == total and total > 40, "the slider covers the whole pickup (%d frames, the grab at %d)" % [total, reach_end])
@@ -1912,10 +1884,10 @@ func _slider_test() -> void:
 	for frame in [0, 8, 16, 24, reach_end - 3]:
 		await drag_to.call(frame)
 		var pickup_here := _pickup != null and is_instance_valid(_pickup)
-		expect.call(hands.scrub_active and hands.mode == PlayerItemHands.Mode.REACH and hands.carried == null and pickup_here, "frame %d: reaching, the item still on the pedestal (mode %s, carried %s)" % [frame, PlayerItemHands.Mode.keys()[hands.mode], str(hands.carried != null)])
+		expect.call(hands.scrub_active and hands.mode == PlayerItemHands.Mode.REACH and hands.carried == null and pickup_here, "frame %d: reaching, the item still on the pedestal (mode %s, carried %s)" % [frame, PlayerItemHands.mode_name(hands.mode), str(hands.carried != null)])
 		expect.call(absf(hands.pick_time() - float(frame) / PICK_FPS) < 0.03, "frame %d: the pickup clock is at %.3f s (wanted %.3f)" % [frame, hands.pick_time(), float(frame) / PICK_FPS])
 		var wrist: Vector3 = hands.modifier.debug_wrist.get(&"right", Vector3.ZERO)
-		var goal := hands._pickup_point() if pickup_here and hands._pickup != null else wrist
+		var goal = hands._pickup_point() if pickup_here and hands._pickup != null else wrist
 		var gap := wrist.distance_to(goal)
 		if frame >= 8 and gap > wrist_before + 0.02:
 			reached = false
@@ -1925,7 +1897,7 @@ func _slider_test() -> void:
 	# across the grab
 	for frame in [reach_end + 2, reach_end + 12, total - 1]:
 		await drag_to.call(frame)
-		expect.call(hands.scrub_active and hands.mode == PlayerItemHands.Mode.RETURN and hands.carried != null, "frame %d: returning with the item in the hand (mode %s, carried %s)" % [frame, PlayerItemHands.Mode.keys()[hands.mode], str(hands.carried != null)])
+		expect.call(hands.scrub_active and hands.mode == PlayerItemHands.Mode.RETURN and hands.carried != null, "frame %d: returning with the item in the hand (mode %s, carried %s)" % [frame, PlayerItemHands.mode_name(hands.mode), str(hands.carried != null)])
 		expect.call(absf(hands.pick_time() - float(frame) / PICK_FPS) < 0.03, "frame %d: the pickup clock is at %.3f s (wanted %.3f)" % [frame, hands.pick_time(), float(frame) / PICK_FPS])
 	# the fingers close on the item while the hand stays where it took it, then the hand lifts
 	await drag_to.call(reach_end + 1)
@@ -1945,7 +1917,7 @@ func _slider_test() -> void:
 	expect.call(wrist_b.distance_to(wrist_c) > 0.08, "then the hand lifts it (moved %.1f cm by the end)" % (wrist_b.distance_to(wrist_c) * 100.0))
 	# backwards across the grab: the item goes back on the pedestal and the pickup starts again
 	await drag_to.call(20)
-	expect.call(hands.scrub_active and hands.mode == PlayerItemHands.Mode.REACH and hands.carried == null and _pickup != null and is_instance_valid(_pickup), "dragged back to frame 20: the item is back on the pedestal and the hand reaches again (mode %s, carried %s)" % [PlayerItemHands.Mode.keys()[hands.mode], str(hands.carried != null)])
+	expect.call(hands.scrub_active and hands.mode == PlayerItemHands.Mode.REACH and hands.carried == null and _pickup != null and is_instance_valid(_pickup), "dragged back to frame 20: the item is back on the pedestal and the hand reaches again (mode %s, carried %s)" % [PlayerItemHands.mode_name(hands.mode), str(hands.carried != null)])
 	expect.call(player.inventory.count_of(load("res://items/%s.tres" % _selected)) == 0, "dragged back: the inventory has no %s (the pickup was undone)" % _selected)
 	await drag_to.call(total - 1)
 	expect.call(hands.mode == PlayerItemHands.Mode.RETURN and hands.carried != null, "forward again to the end: the item is in the hand")
@@ -1957,19 +1929,19 @@ func _slider_test() -> void:
 	_input(key)
 	for i in 4:
 		await get_tree().physics_frame
-	expect.call(not hands.scrub_active and hands.mode == PlayerItemHands.Mode.REACH and hands.carried == null and hands.pick_time() < 0.15, "G after the slider: the pickup starts again from the beginning (mode %s, clock %.2f s, scrubbing %s)" % [PlayerItemHands.Mode.keys()[hands.mode], hands.pick_time(), str(hands.scrub_active)])
+	expect.call(not hands.scrub_active and hands.mode == PlayerItemHands.Mode.REACH and hands.carried == null and hands.pick_time() < 0.15, "G after the slider: the pickup starts again from the beginning (mode %s, clock %.2f s, scrubbing %s)" % [PlayerItemHands.mode_name(hands.mode), hands.pick_time(), str(hands.scrub_active)])
 	for i in 600: # (a bar is walked round to first: longer than a plain pickup)
 		await get_tree().physics_frame
 		if hands.mode == PlayerItemHands.Mode.IDLE:
 			break
-	expect.call(hands.mode == PlayerItemHands.Mode.IDLE and hands.carried != null, "and it runs through to the item in the hand (mode %s)" % PlayerItemHands.Mode.keys()[hands.mode])
+	expect.call(hands.mode == PlayerItemHands.Mode.IDLE and hands.carried != null, "and it runs through to the item in the hand (mode %s)" % PlayerItemHands.mode_name(hands.mode))
 	await drag_to.call(total - 1)
 	# back to the clock
 	_grip_manual = false
 	hands.scrub_active = false
 	for i in 80:
 		await get_tree().physics_frame
-	expect.call(hands.mode == PlayerItemHands.Mode.IDLE and hands.carried != null, "Z: the pickup ends by itself, the item stays in the hand (mode %s)" % PlayerItemHands.Mode.keys()[hands.mode])
+	expect.call(hands.mode == PlayerItemHands.Mode.IDLE and hands.carried != null, "Z: the pickup ends by itself, the item stays in the hand (mode %s)" % PlayerItemHands.mode_name(hands.mode))
 	# the grip slider on the held item
 	var last_amount := -1.0
 	for value in [0.0, 0.5, 1.0]:
@@ -2233,8 +2205,8 @@ func _skin_radii() -> void:
 
 
 func _measure() -> void:
-	var modifier := player.item_hands.modifier
-	var item := player.item_hands.carried
+	var modifier = player.item_hands.modifier
+	var item = player.item_hands.carried
 	var line := "%s:" % _items[_item_index]
 	if item == null:
 		return

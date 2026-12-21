@@ -10,7 +10,6 @@ extends RefCounted
 var editor: CharacterEditor
 
 const RIG_HANDLER := preload("res://tools/character_editor/character_editor_rig_handler.gd")
-const CATALOG := preload("res://characters/character_catalog.gd")
 
 
 func _init(editor_ref: CharacterEditor) -> void:
@@ -92,9 +91,9 @@ func _on_import_file_selected(path: String) -> void:
 ## character for this session. See HumanoidRetargeter.detect_bone_prefix's
 ## doc comment for what "detects" covers and what it doesn't.
 func _import_character(source_path: String) -> void:
-	var character_id := CATALOG.generate_uuid_v4()
+	var character_id := CharacterCatalog.generate_uuid_v4()
 	var dest_path := "%s/%s/%s" % [
-		CATALOG.IMPORTED_DIRECTORY, character_id, _sanitize_filename(source_path.get_file()),
+		CharacterCatalog.imported_directory(), character_id, _sanitize_filename(source_path.get_file()),
 	]
 	var result := await editor._mcp_handler._request_import_asset(source_path, dest_path)
 	if not result.get("ok", false):
@@ -209,7 +208,7 @@ func retarget_animation_source(source_path: String) -> Animation:
 				+ "- ask your assistant to add support for this rig") % source_path.get_file()
 		return null
 
-	var config: HumanoidRetargeter.BoneMapConfig
+	var config: HumanoidBoneMapConfig
 	if source_prefix.begins_with("B-"):
 		config = RetargetedMixamoAdapter._bone_map_config(_current_bone_prefix())
 	else:

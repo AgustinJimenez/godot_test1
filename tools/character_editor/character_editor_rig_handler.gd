@@ -5,7 +5,6 @@ extends RefCounted
 ## a first-pass native rig for a neutral-pose static humanoid mesh.
 
 const AUTORIGGER := preload("res://tools/character_editor/character_editor_autorigger.gd")
-const CATALOG := preload("res://characters/character_catalog.gd")
 const T_POSE_REFERENCE := preload(
 		"res://tools/character_editor/reference/rig_reference_t_pose.png")
 const A_POSE_REFERENCE := preload(
@@ -15,35 +14,6 @@ const MENU_RENAME := 1
 const MENU_RESET_RIG := 2
 const MENU_REMOVE := 3
 const MENU_DELETE := 4
-
-const REQUIRED_ROLES: Array[Dictionary] = [
-	{"role": "Hips", "label": "Hips", "aliases": ["hips", "pelvis"]},
-	{"role": "Spine1", "label": "Chest", "aliases": ["spine1", "spine", "chest"]},
-	{"role": "Spine2", "label": "Upper chest",
-		"aliases": ["spine2", "upperchest", "chest2", "chest"]},
-	{"role": "Neck", "label": "Neck", "aliases": ["neck"]},
-	{"role": "Head", "label": "Head", "aliases": ["head"]},
-	{"role": "LeftShoulder", "label": "Left shoulder",
-		"aliases": ["leftshoulder", "shoulderl", "lshoulder"]},
-	{"role": "LeftArm", "label": "Left upper arm",
-		"aliases": ["leftarm", "upperarml", "lupperarm"]},
-	{"role": "LeftForeArm", "label": "Left lower arm",
-		"aliases": ["leftforearm", "forearml", "lowerarml", "lforearm"]},
-	{"role": "LeftHand", "label": "Left hand", "aliases": ["lefthand", "handl", "lhand"]},
-	{"role": "RightShoulder", "label": "Right shoulder",
-		"aliases": ["rightshoulder", "shoulderr", "rshoulder"]},
-	{"role": "RightArm", "label": "Right upper arm",
-		"aliases": ["rightarm", "upperarmr", "rupperarm"]},
-	{"role": "RightForeArm", "label": "Right lower arm",
-		"aliases": ["rightforearm", "forearmr", "lowerarmr", "rforearm"]},
-	{"role": "RightHand", "label": "Right hand", "aliases": ["righthand", "handr", "rhand"]},
-	{"role": "LeftUpLeg", "label": "Left upper leg", "aliases": ["leftupleg", "thighl", "lthigh"]},
-	{"role": "LeftLeg", "label": "Left lower leg", "aliases": ["leftleg", "shinl", "lshin"]},
-	{"role": "LeftFoot", "label": "Left foot", "aliases": ["leftfoot", "footl", "lfoot"]},
-	{"role": "RightUpLeg", "label": "Right upper leg", "aliases": ["rightupleg", "thighr", "rthigh"]},
-	{"role": "RightLeg", "label": "Right lower leg", "aliases": ["rightleg", "shinr", "rshin"]},
-	{"role": "RightFoot", "label": "Right foot", "aliases": ["rightfoot", "footr", "rfoot"]},
-]
 
 const MIXAMO_URL := "https://www.mixamo.com/"
 const BLENDER_URL := (
@@ -278,7 +248,7 @@ func _update_reference_resize_handle() -> void:
 
 
 func restore_generated_characters() -> void:
-	var found := CATALOG.list_all()
+	var found := CharacterCatalog.list_all()
 	for kind_id: String in found:
 		editor._custom_characters[kind_id] = found[kind_id]
 
@@ -309,7 +279,7 @@ func _populate() -> void:
 	var custom_info: Dictionary = editor._custom_characters.get(_resolved_custom_kind(), {})
 	var is_custom := not custom_info.is_empty()
 	var has_skin: bool = editor.body.has_skin if is_custom else true
-	var mapped_count := _mapped_required_count(editor.body.humanoid_map)
+	var mapped_count := HumanoidRigMap.mapped_required_count(editor.body.humanoid_map)
 	if not is_custom:
 		editor.rig_summary.text = (
 				"Ready · %d bones · skinned mesh · built-in humanoid mapping" % bone_count)
@@ -328,7 +298,7 @@ func _populate() -> void:
 	else:
 		editor.rig_summary.text = "%s · %d bones · %d/%d required roles mapped" % [
 				"Ready" if editor.body.humanoid_ready else "Mapping required",
-				bone_count, mapped_count, REQUIRED_ROLES.size()]
+				bone_count, mapped_count, HumanoidRigMap.required_count()]
 	editor.rig_mapping_scroll.visible = bone_count > 0
 	editor.rig_auto_map_button.visible = bone_count > 0
 	editor.rig_apply_button.visible = bone_count > 0 and has_skin
@@ -345,7 +315,7 @@ func _build_mapping_rows() -> void:
 	var bone_names := PackedStringArray()
 	for index in editor.body.skeleton.get_bone_count():
 		bone_names.append(editor.body.skeleton.get_bone_name(index))
-	for role_info: Dictionary in _all_roles():
+	for role_info: Dictionary in HumanoidRigMap.all_roles():
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override(&"separation", 8)
 		editor.rig_mapping_list.add_child(row)
@@ -383,7 +353,7 @@ func _on_auto_map_pressed() -> void:
 
 func _on_apply_pressed() -> void:
 	var mapping := _mapping_from_selectors()
-	if _mapped_required_count(mapping) != REQUIRED_ROLES.size():
+	if HumanoidRigMap.mapped_required_count(mapping) != HumanoidRigMap.required_count():
 		editor.rig_summary.text = "Mapping incomplete · assign every required humanoid role"
 		return
 	var resolved_kind := _resolved_custom_kind()
@@ -408,7 +378,7 @@ func _on_generate_rig_pressed() -> void:
 	if source_path.is_empty():
 		editor.rig_summary.text = "The imported character has no source model path"
 		return
-	var output_path := CATALOG.generated_output_path(CATALOG.ensure_id(info), source_path)
+	var output_path := CharacterCatalog.generated_output_path(CharacterCatalog.ensure_id(info), source_path)
 	editor.rig_generate_button.disabled = true
 	editor.rig_summary.text = "Generating skeleton and anatomical skin weights..."
 	await editor.get_tree().process_frame
@@ -544,7 +514,7 @@ func _on_save_rig_pressed() -> void:
 	var source_path: String = info.get("source_model_path", "")
 	if source_path.is_empty():
 		return
-	var output_path := CATALOG.generated_output_path(CATALOG.ensure_id(info), source_path)
+	var output_path := CharacterCatalog.generated_output_path(CharacterCatalog.ensure_id(info), source_path)
 	_save_button.disabled = true
 	editor.rig_summary.text = "Saving adjusted rig..."
 	await editor.get_tree().process_frame
@@ -575,7 +545,7 @@ func _save_generated_character(info: Dictionary) -> void:
 
 
 func persist_character(info: Dictionary, manifest_path: String) -> void:
-	if not CATALOG.persist_character(info, manifest_path):
+	if not CharacterCatalog.persist_character(info, manifest_path):
 		editor.rig_summary.text = "Rig saved, but its character manifest could not be written"
 
 
@@ -660,7 +630,7 @@ func _on_rename_confirmed() -> void:
 		return
 	info["display_name"] = new_name
 	editor._custom_characters[resolved_kind] = info
-	persist_character(info, info.get("manifest_path", CATALOG.manifest_path_for_info(info)))
+	persist_character(info, info.get("manifest_path", CharacterCatalog.manifest_path_for_info(info)))
 	editor.character_picker.set_item_text(editor.character_picker.selected, new_name)
 	editor.body.display_name = new_name
 	editor.status_label.text = "Renamed character to %s" % new_name
@@ -682,8 +652,8 @@ func _reset_generated_rig() -> void:
 	var info: Dictionary = editor._custom_characters.get(kind_id, {})
 	if info.is_empty() or not info.get("generated_rig", false):
 		return
-	CATALOG.delete_character_assets(info.get("model_path", ""), info.get("id", ""))
-	CATALOG.remove_file(info.get("manifest_path", ""))
+	CharacterCatalog.delete_character_assets(info.get("model_path", ""), info.get("id", ""))
+	CharacterCatalog.remove_file(info.get("manifest_path", ""))
 	var source_path: String = info.get("source_model_path", "")
 	info["model_path"] = source_path
 	info["has_skin"] = false
@@ -705,7 +675,7 @@ func _remove_character_registration() -> void:
 	var info: Dictionary = editor._custom_characters.get(kind_id, {})
 	if info.is_empty() or kind_id in editor.CHARACTER_KINDS:
 		return
-	CATALOG.remove_file(info.get("manifest_path", ""))
+	CharacterCatalog.remove_file(info.get("manifest_path", ""))
 	var selected_item := editor.character_picker.selected
 	editor._custom_characters.erase(kind_id)
 	editor.character_picker.remove_item(selected_item)
@@ -726,10 +696,10 @@ func _delete_character_permanently() -> void:
 		return
 	var display_name: String = info.get("display_name", kind_id)
 	var character_id: String = info.get("id", "")
-	CATALOG.delete_character_assets(info.get("source_model_path", ""), character_id)
+	CharacterCatalog.delete_character_assets(info.get("source_model_path", ""), character_id)
 	if info.get("generated_rig", false):
-		CATALOG.delete_character_assets(info.get("model_path", ""), character_id)
-	CATALOG.remove_file(info.get("manifest_path", ""))
+		CharacterCatalog.delete_character_assets(info.get("model_path", ""), character_id)
+	CharacterCatalog.remove_file(info.get("manifest_path", ""))
 	var selected_item := editor.character_picker.selected
 	editor._custom_characters.erase(kind_id)
 	editor.character_picker.remove_item(selected_item)
@@ -747,122 +717,25 @@ func _mapping_from_selectors() -> Dictionary:
 
 func _update_mapping_summary(mapping: Dictionary) -> void:
 	editor.rig_summary.text = "Auto-map suggestion · %d/%d required roles found" % [
-			_mapped_required_count(mapping), REQUIRED_ROLES.size()]
+			HumanoidRigMap.mapped_required_count(mapping), HumanoidRigMap.required_count()]
 
 
+## The mapping itself is native (HumanoidRigMap); these keep the names the editor tools use.
 static func auto_map(skeleton: Skeleton3D) -> Dictionary:
-	var result := {}
-	var used := {}
-	for role_info: Dictionary in _all_roles():
-		var best_name := ""
-		var best_score := -1
-		for bone_index in skeleton.get_bone_count():
-			var bone_name := String(skeleton.get_bone_name(bone_index))
-			if used.has(bone_name):
-				continue
-			var normalized := _normalize_bone_name(bone_name)
-			var score := _match_score(normalized, role_info["aliases"])
-			if score > best_score:
-				best_score = score
-				best_name = bone_name
-		if best_score >= 80:
-			result[role_info["role"]] = best_name
-			used[best_name] = true
-	return result
+	return HumanoidRigMap.auto_map(skeleton)
 
 
 static func full_map_from_prefix(skeleton: Skeleton3D, prefix: String) -> Dictionary:
-	var result := {}
-	for role_info: Dictionary in REQUIRED_ROLES:
-		var role: String = role_info["role"]
-		var candidate := prefix + role
-		if skeleton.find_bone(candidate) >= 0:
-			result[role] = candidate
-	for bone_index in skeleton.get_bone_count():
-		var bone_name := String(skeleton.get_bone_name(bone_index))
-		if bone_name.begins_with(prefix):
-			result[bone_name.trim_prefix(prefix)] = bone_name
-	return result
+	return HumanoidRigMap.full_map_from_prefix(skeleton, prefix)
 
 
 static func load_profile(model_path: String) -> Dictionary:
-	var profile_path := _profile_path(model_path)
-	if not FileAccess.file_exists(profile_path):
-		return {}
-	var file := FileAccess.open(profile_path, FileAccess.READ)
-	var parsed: Variant = JSON.parse_string(file.get_as_text()) if file != null else null
-	return parsed.get("humanoid_bones", {}) if parsed is Dictionary else {}
+	return HumanoidRigMap.load_profile(model_path)
 
 
 func _save_profile(model_path: String, mapping: Dictionary) -> void:
-	var file := FileAccess.open(_profile_path(model_path), FileAccess.WRITE)
+	var file := FileAccess.open(HumanoidRigMap.profile_path(model_path), FileAccess.WRITE)
 	if file == null:
 		editor.rig_summary.text = "Could not save rig profile"
 		return
 	file.store_string(JSON.stringify({"version": 1, "humanoid_bones": mapping}, "  "))
-
-
-static func _profile_path(model_path: String) -> String:
-	return model_path.get_basename() + ".rig.json"
-
-
-static func _mapped_required_count(mapping: Dictionary) -> int:
-	var count := 0
-	for role_info: Dictionary in REQUIRED_ROLES:
-		if not String(mapping.get(role_info["role"], "")).is_empty():
-			count += 1
-	return count
-
-
-static func _all_roles() -> Array[Dictionary]:
-	var roles: Array[Dictionary] = REQUIRED_ROLES.duplicate(true)
-	roles.append({
-		"role": "Spine",
-		"label": "Additional lower spine (optional)",
-		"aliases": ["spine", "spine0"],
-	})
-	for side: String in ["Left", "Right"]:
-		var side_short := "l" if side == "Left" else "r"
-		roles.append({
-			"role": side + "ToeBase",
-			"label": side + " toes (optional)",
-			"aliases": [side.to_lower() + "toebase", "toe" + side_short],
-		})
-		for finger: String in ["Thumb", "Index", "Middle", "Ring", "Pinky"]:
-			for joint in range(1, 5):
-				var finger_lower := finger.to_lower()
-				var hbm_finger := (
-						finger_lower + "finger"
-						if finger in ["Index", "Middle", "Ring"] else finger_lower)
-				roles.append({
-					"role": "%sHand%s%d" % [side, finger, joint],
-					"label": "%s %s %d (optional)" % [side, finger_lower, joint],
-					"aliases": [
-						"%shand%s%d" % [side.to_lower(), finger_lower, joint],
-						"%s%d%s" % [finger_lower, joint, side_short],
-						"%s%s%d" % [side_short, finger_lower, joint],
-						"%s0%d%s" % [hbm_finger, joint, side_short],
-					],
-				})
-	return roles
-
-
-static func _normalize_bone_name(value: String) -> String:
-	var normalized := value.to_lower()
-	for separator in ["mixamorig", "bone", "def", "bip", "_", "-", ".", ":", " "]:
-		normalized = normalized.replace(separator, "")
-	if normalized.begins_with("b"):
-		normalized = normalized.trim_prefix("b")
-	return normalized
-
-
-static func _match_score(value: String, aliases: Array) -> int:
-	var score := -1
-	for alias: String in aliases:
-		if value == alias:
-			score = maxi(score, 100)
-		elif value.ends_with(alias):
-			score = maxi(score, 90)
-		elif value.contains(alias):
-			score = maxi(score, 80)
-	return score

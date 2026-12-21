@@ -8,8 +8,6 @@ const RECORDER := preload("res://tests/manual/animation/skeleton_joint_recorder.
 const SNAP_TURN_MAX := 100.0 ## deg a joint of the final pose may turn in one frame during the climb
 const SNAP_BODY_MAX := 15 ## body-wide jumps (8 joints at once) the whole climb may have: mostly the fingers of a hand flicking 20-27 degrees as it lets go of an edge, and (since the hang variants, 2026-12-11) a few small ones where the body goes into or out of a generated hang clip during a long idle (it was 9; the climb itself has 8)
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")
-const INSTALL_V2 := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
-const INSTALL_CLIMB := preload("res://actors/player/climb/player_climb_install.gd")
 
 const WALL_HEIGHT := 14.0
 const WALL_HALF_WIDTH := 5.0
@@ -111,8 +109,8 @@ func _ready() -> void:
 	player.global_position = _world_root.transform * start
 	player.rotation.y = _yaw
 	player.floor_max_angle = deg_to_rad(60.0)
-	INSTALL_V2.install(player.body, player.skeleton)
-	climb = INSTALL_CLIMB.install(player)
+	FootIKV2InstallNative.install(player.body, player.skeleton)
+	climb = PlayerClimbInstall.install(player)
 	climb.shuffle.set_seed(11)
 	climb.hands.record_bones = true
 	_joint_log = RECORDER.new().setup(player.skeleton, "tall", "--joint-log=trace" in args, player.body.anim_player)
@@ -227,14 +225,14 @@ func _physics_process(_delta: float) -> void:
 			_set_move(Vector2(0.0, -1.0))
 			if false:
 				var res := ClimbProbe.find(player.get_world_3d(), player.global_position, Vector3(0.0, 0.0, -1.0), player.collision_mask, [player.get_rid()])
-				print("PROBE z ", snappedf(player.global_position.z, 0.01), " y ", snappedf(player.global_position.y, 0.01), " -> ", res, " last reason ", ClimbProbe.debug_reason)
+				print("PROBE z ", snappedf(player.global_position.z, 0.01), " y ", snappedf(player.global_position.y, 0.01), " -> ", res)
 			if (_world_root.global_transform.affine_inverse() * player.global_position).z < 1.9:
 				_press(&"jump")
 				_next("jump")
 		"jump":
 			if "--probe-debug" in OS.get_cmdline_user_args() and _phase_frame % 4 == 0:
 				var res := ClimbProbe.find(player.get_world_3d(), player.global_position, Vector3(0.0, 0.0, -1.0), player.collision_mask, [player.get_rid()])
-				print("PROBE z ", snappedf(player.global_position.z, 0.01), " y ", snappedf(player.global_position.y, 0.01), " vy ", snappedf(player.velocity.y, 0.1), " -> ", res.get("top", "none"), " reason ", ClimbProbe.debug_reason, " cooldown ", climb._cooldown, " on_floor ", player.is_on_floor())
+				print("PROBE z ", snappedf(player.global_position.z, 0.01), " y ", snappedf(player.global_position.y, 0.01), " vy ", snappedf(player.velocity.y, 0.1), " -> ", res.get("top", "none"), " cooldown ", climb._cooldown, " on_floor ", player.is_on_floor())
 			if climb.state == PlayerClimb.State.HANG:
 				_next("up" if _gaps else "hint")
 			elif _phase_frame > 150:
@@ -244,7 +242,6 @@ func _physics_process(_delta: float) -> void:
 				return
 			if _hint_stage == 0 and not _compared:
 				_compared = true
-				_compare_native()
 			if _hint_stage == 0:
 				_set_move(Vector2(0.0, -1.0))
 				_hint_frames += 1
@@ -724,46 +721,6 @@ func _diagonals() -> void:
 
 ## The direction the player holds. Normally through the player's input override; with `--real-input` through the real input actions (move_forward / move_back / move_left / move_right and jump
 ## pressed as a key would be), so that the whole climb is driven the way a player's keys drive it.
-## The native edge finder (ClimbProbeNative) and the script it ports, asked the same questions from the ledge the character hangs on: sixteen directions, then `find` from the ground and `follow`.
-func _compare_native() -> void:
-	if not ClassDB.class_exists(&"ClimbProbeNative"):
-		return
-	var world := player.get_world_3d()
-	var ex: Array[RID] = [player.get_rid()]
-	var ledge: Dictionary = climb._ledge
-	for i in 16:
-		var angle := TAU * float(i) / 16.0
-		var dir := Vector2(cos(angle), sin(angle))
-		ClimbProbe.use_native = true
-		var a := ClimbProbe.find_next(world, ledge, dir, player.collision_mask, ex)
-		ClimbProbe.use_native = false
-		var b := ClimbProbe.find_next(world, ledge, dir, player.collision_mask, ex)
-		ClimbProbe.use_native = true
-		_native_checked += 1
-		if not _same_ledge(a, b):
-			_native_diffs += 1
-	var feet := player.global_position
-	for dir3 in [Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 0, 1), -(ledge["normal"] as Vector3)]:
-		ClimbProbe.use_native = true
-		var a2 := ClimbProbe.find(world, feet, dir3, player.collision_mask, ex)
-		var a3 := ClimbProbe.follow(world, ledge, (ledge["point"] as Vector3) + Vector3(0.3, 0.0, 0.0), player.collision_mask, ex)
-		ClimbProbe.use_native = false
-		var b2 := ClimbProbe.find(world, feet, dir3, player.collision_mask, ex)
-		var b3 := ClimbProbe.follow(world, ledge, (ledge["point"] as Vector3) + Vector3(0.3, 0.0, 0.0), player.collision_mask, ex)
-		ClimbProbe.use_native = true
-		_native_checked += 2
-		if not _same_ledge(a2, b2):
-			_native_diffs += 1
-		if not _same_ledge(a3, b3):
-			_native_diffs += 1
-
-
-func _same_ledge(a: Dictionary, b: Dictionary) -> bool:
-	if a.is_empty() or b.is_empty():
-		return a.is_empty() and b.is_empty()
-	return (a["point"] as Vector3).distance_to(b["point"] as Vector3) < 0.001 and (a["normal"] as Vector3).distance_to(b["normal"] as Vector3) < 0.001 and absf(float(a["top"]) - float(b["top"])) < 0.001
-
-
 func _set_move(direction: Vector2) -> void:
 	if not _real_input:
 		player.movement_input_override = direction

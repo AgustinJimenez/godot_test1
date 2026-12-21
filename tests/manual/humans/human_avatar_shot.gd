@@ -111,7 +111,7 @@ func _apply_walk() -> void:
 		return
 	if _walk and _ual != "":
 		var player_constants: Dictionary = (load("res://actors/player/player_body.gd") as GDScript).get_script_constant_map()   # (loaded here, not named: the player script needs the game's autoloads to compile)
-		var ual_root: Node = (load(_ual if _ual.begins_with("res://") else player_constants["UAL_PATH"]) as PackedScene).instantiate()   # (--ual=res://...scn: a scene made by tools/uasset_anim)
+		var ual_root: Node = (load(_ual if _ual.begins_with("res://") else PlayerBody.ual_path()) as PackedScene).instantiate()   # (--ual=res://...scn: a scene made by tools/uasset_anim)
 		var ual_player := ual_root.find_child("AnimationPlayer", true, false) as AnimationPlayer
 		var ual_skeleton := ual_root.find_child("Skeleton3D", true, false) as Skeleton3D
 		var ual_source: Animation = null

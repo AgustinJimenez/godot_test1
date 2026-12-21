@@ -1,11 +1,8 @@
-[gd_resource type="Resource" script_class="EnemyDef" format=3]
+[gd_resource type="EnemyDef" format=3]
 
-[ext_resource type="Script" path="res://systems/enemies/attack_def.gd" id="1_fp7nf"]
-[ext_resource type="Script" path="res://systems/enemies/enemy_def.gd" id="2_q3s47"]
 [ext_resource type="PackedScene" path="res://assets/models/animals/wolf.glb" id="3_h5qvt"]
 
-[sub_resource type="Resource" id="Resource_ogp8u"]
-script = ExtResource("1_fp7nf")
+[sub_resource type="AttackDef" id="Resource_ogp8u"]
 attack_name = &"bite"
 clip = &"attack_bite"
 damage = 14.0
@@ -16,8 +13,7 @@ cooldown = 0.9
 knockback = 1.5
 stagger = 0.15
 
-[sub_resource type="Resource" id="Resource_a54jq"]
-script = ExtResource("1_fp7nf")
+[sub_resource type="AttackDef" id="Resource_a54jq"]
 attack_name = &"pounce"
 kind = 1
 clip = &"attack_pounce"
@@ -33,7 +29,6 @@ lunge_speed = 6.5
 weight = 0.6
 
 [resource]
-script = ExtResource("2_q3s47")
 id = &"wolf"
 display_name = "Wolf"
 archetype = 1
@@ -70,7 +65,7 @@ notice_time = 0.7
 hearing_scale = 1.3
 smell_range = 16.0
 lose_interest_time = 10.0
-attacks = Array[ExtResource("1_fp7nf")]([SubResource("Resource_ogp8u"), SubResource("Resource_a54jq")])
+attacks = Array[AttackDef]([SubResource("Resource_ogp8u"), SubResource("Resource_a54jq")])
 flinch_damage = 18.0
 flee_health_fraction = 0.3
 territory_radius = 7.0

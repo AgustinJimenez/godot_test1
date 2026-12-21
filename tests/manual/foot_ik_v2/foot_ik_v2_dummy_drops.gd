@@ -87,8 +87,8 @@ func _box(p_size: Vector3, p_position: Vector3, p_color: Color, p_rotation := Ve
 func _station(p_index: int, p_start: Vector3, p_push: float, p_name: String) -> void:
 	var origin := Vector3(float(p_index) * STATION_SPACING, 0.0, 0.0)
 	var profile_before: String = PlayerProfile.human_character
-	PlayerBody.share_clips = true # (the dummies of one character share their clips)
-	HumanAvatar.build_without_head_hair = true # (16 dummies with strand hair cost seconds per frame)
+	PlayerBody.set_share_clips(true) # (the dummies of one character share their clips)
+	HumanAvatar.set_build_without_head_hair(true) # (16 dummies with strand hair cost seconds per frame)
 	PlayerProfile.human_character = character # (the body builds its avatar from the profile when it is ready, i.e. when it is added below)
 	var dummy := PLAYER_SCENE.instantiate() as Player
 	dummy.get_node("Body").simulate_avatar_cloth = false # (four simulated cloths would cost more than the lab can spare)
@@ -97,8 +97,8 @@ func _station(p_index: int, p_start: Vector3, p_push: float, p_name: String) -> 
 	var view_camera := get_viewport().get_camera_3d() # (a dummy built later must not take the view from the lab character)
 	add_child(dummy)
 	PlayerProfile.human_character = profile_before
-	HumanAvatar.build_without_head_hair = false
-	PlayerBody.share_clips = false
+	HumanAvatar.set_build_without_head_hair(false)
+	PlayerBody.set_share_clips(false)
 	dummy.camera.current = false
 	dummy.debug_cam.current = false
 	if view_camera != null and is_instance_valid(view_camera):

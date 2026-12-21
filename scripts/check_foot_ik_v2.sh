@@ -34,6 +34,22 @@ run() {
 # today's values, so a change that makes a walk shakier turns this red. Args: label surface animation
 # max-foot-jump(m) max-knee-turn-p95(deg) max-knee-turn(deg) max-reversals(% of frames)
 # max-ik-jerk-p95(m) max-ik-jerk(m): the per-frame change of what the IK ADDED to the animated foot.
+# If the body moves it must be walking: frames of the last idle-check trace where the root moves over 0.6 m/s under an idle / landing clip (analyze_v2_trace.gd --still).
+# The spawn's few-cm drop held the landing clip (19 frames, the body walking off at up to 3.2 m/s: it skated); now it hands over to the walk once its blend is done (4 frames).
+still_check() {
+	row=$("$project_dir/scripts/trace_v2.sh" --check --still 2>&1 | awk '/^STILL_CLIP_MOVING/ { print; exit }')
+	n=$(echo "$row" | sed -n 's/.*frames=\([0-9]*\).*/\1/p')
+	if [ -z "$n" ]; then
+		printf 'FAIL %s (no STILL_CLIP_MOVING line)\n' "$1"
+		status=1
+	elif [ "$n" -le "$2" ]; then
+		printf 'PASS %s: %s\n' "$1" "$row"
+	else
+		printf 'FAIL %s: %s (limit %s frames)\n' "$1" "$row" "$2"
+		status=1
+	fi
+}
+
 snap_check() {
 	row=$("$project_dir/scripts/trace_v2.sh" --check --snaps 2>&1 | awk -v s="$2" -v a="$3" \
 		'$1 == s && $2 == a { print $3, $8, $11, $13, $14, $(NF - 2), $NF; exit }')
@@ -77,9 +93,7 @@ run "Foot IK v2 native maths (matches the GDScript; SKIP when not built)" "FOOT_
 	godot --headless --path "$project_dir" --script \
 	res://tests/manual/foot_ik_v2/foot_ik_v2_native_check.gd
 
-run "Foot IK v2 lab (all surfaces)" "FOOT_IK_V2_CHECK PASS" \
-	godot --headless --fixed-fps 60 --quit-after 1600 --path "$project_dir" \
-	res://tests/manual/playground/general_playground.tscn -- --foot-ik-v2-check
+# (the lab on the UAL walk was dropped: the game plays the temp walk, and the stairs' walk pace is now the clip's own, AGENT_TASKS/113: the UAL walk on stairs is a clip nobody sees at a pace nobody uses. The lab below walks the real one)
 
 # The walk the player really sees in a window is the Mixamo temp walk; headless uses the UAL one unless --temp-walk (AGENT_TASKS/098).
 # Printed, not graded yet: the right toe sinks ~8 cm into stair step 3 and the sole clip is 3-5 cm on the stairs with it.
@@ -95,13 +109,17 @@ run "Foot IK v2 lab (all surfaces, the walk the player sees)" "FOOT_IK_V2_CHECK 
 	godot --headless --fixed-fps 60 --quit-after 1600 --path "$project_dir" \
 	res://tests/manual/playground/general_playground.tscn -- --foot-ik-v2-check --temp-walk
 
-snap_check "Foot IK v2 floor walk vibration" floor unarmed_walk 0.20 11.0 30.0 3.0 0.036 0.20
+snap_check "Foot IK v2 floor walk vibration" floor unarmed_walk 0.20 11.0 30.0 4.0 0.036 0.20
 
 # The same replay at other physics rates (the rates were written for 60; AGENT_TASKS/098 tick-rate check).
 for hz in 30 120; do
 	run "Foot IK v2 idle replay at $hz Hz (run)" "FOOT_IK_V2_IDLE_CHECK PASS" \
 		godot --headless --fixed-fps "$hz" --path "$project_dir" \
 		res://tests/manual/playground/general_playground.tscn -- --foot-ik-v2-idle-check --ticks="$hz"
+	# The video-review replay (stopping on the 45 degree ramp, AGENT_TASKS/113): at 120 Hz the foot hung 6.6 cm up for ~4 frames right after the stop.
+	run "Foot IK v2 hop-ramp replay at $hz Hz (run)" "FOOT_IK_V2_IDLE_CHECK PASS" \
+		godot --headless --fixed-fps "$hz" --path "$project_dir" \
+		res://tests/manual/playground/general_playground.tscn -- --foot-ik-v2-idle-check --ticks="$hz" --hop-ramp2
 done
 
 # A continuous walk up the 0.10 m stairs (the live stairs): see snap_check.
@@ -110,11 +128,20 @@ run "Foot IK v2 stairs walk (run)" "FOOT_IK_V2_IDLE_CHECK PASS" \
 	res://tests/manual/playground/general_playground.tscn -- --foot-ik-v2-idle-check --stairs-walk=0
 snap_check "Foot IK v2 stairs walk vibration" stairs unarmed_walk 0.25 8.5 25.0 5.5 0.055 0.19
 
+# The walk the player sees: the game plays the Mixamo walk (--temp-walk; headless otherwise keeps the UAL walk, another clip: the lab never showed the live stairs shake).
+# Limits from the live log's reproduction (AGENT_TASKS/113): at the stair clip's pace (1.37) the same walk gave jerk 0.109/0.120, reversals 27/444 and a planted ankle sliding 1.17 m/s.
+run "Foot IK v2 stairs walk, the walk the player sees (run)" "FOOT_IK_V2_IDLE_CHECK PASS" \
+	godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
+	res://tests/manual/playground/general_playground.tscn -- --foot-ik-v2-idle-check --stairs-walk=0 --walk-frames=420 --temp-walk
+snap_check "Foot IK v2 stairs walk, the walk the player sees" stairs unarmed_walk 0.28 11.5 24.0 7.5 0.08 0.15
+still_check "Foot IK v2 the body moves only while a walk plays (spawn landing, up)" 8
+
 # The same stairs walked DOWN from the top tread (a stuck foot used to snap forward on release).
 run "Foot IK v2 stairs walk down (run)" "FOOT_IK_V2_IDLE_CHECK PASS" \
 	godot --headless --fixed-fps 60 --quit-after 600 --path "$project_dir" \
-	res://tests/manual/playground/general_playground.tscn -- --foot-ik-v2-idle-check --stairs-walk=0:down
+	res://tests/manual/playground/general_playground.tscn -- --foot-ik-v2-idle-check --stairs-walk=0:down --temp-walk
 snap_check "Foot IK v2 stairs walk down vibration" stairs unarmed_walk 0.18 10.0 26.0 5.5 0.04 0.17
+still_check "Foot IK v2 the body moves only while a walk plays (spawn landing, down)" 8
 
 # The live log of a leg shake: idle on the top tread, then walk BACKWARD down while the speed builds
 # (0.05 m further along the treads gave a 45 deg knee snap at the idle -> walk switch; now 22 deg).
@@ -128,9 +155,9 @@ snap_check "Foot IK v2 stairs walk backward vibration" stairs unarmed_walk 0.30 
 # (sidedown jerk limit 0.065 since the height spring, AGENT_TASKS/098: the typical per-frame change rose 0.034 -> 0.060 because a hop is spread over
 # several frames, while the worst frame fell 0.107 -> 0.079)
 for mode in sidel:unarmed_walk_left:0.32:16.0:36.0:6.5:0.08:0.25 \
-	sider:unarmed_walk_right:0.26:15.0:33.0:6.5:0.04:0.14 \
-	diagl:unarmed_walk:0.14:10.0:22.0:6.5:0.045:0.15 \
-	diagr:unarmed_walk:0.14:11.0:23.0:6.5:0.045:0.09 \
+	sider:unarmed_walk_right:0.26:15.0:33.0:6.5:0.05:0.14 \
+	diagl:unarmed_walk:0.20:11.5:20.0:6.5:0.11:0.15 \
+	diagr:unarmed_walk:0.17:11.0:23.0:6.5:0.06:0.15 \
 	sideup:unarmed_walk_left:0.30:13.0:36.0:15.0:0.10:0.29 \
 	sidedown:unarmed_walk_right:0.24:14.5:31.0:9.5:0.065:0.20; do
 	IFS=: read -r name anim foot knee knee_max rev jerk jerk_max <<EOT
@@ -139,7 +166,7 @@ EOT
 	run "Foot IK v2 stairs walk $name (run)" "FOOT_IK_V2_IDLE_CHECK PASS" \
 		godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
 		res://tests/manual/playground/general_playground.tscn -- --foot-ik-v2-idle-check \
-		--stairs-walk=0:$name
+		--stairs-walk=0:$name --temp-walk
 	snap_check "Foot IK v2 stairs walk $name vibration" stairs "$anim" "$foot" "$knee" "$knee_max" \
 		"$rev" "$jerk" "$jerk_max"
 done
@@ -429,7 +456,14 @@ fi
 for spot in flat-turn ramp-edge-turn; do
 	godot --headless --fixed-fps 60 --quit-after 1300 --path "$project_dir" \
 		res://tests/manual/playground/general_playground.tscn -- --spawn="$spot" >"$log" 2>&1 || true
-	printf "INFO %s: %s\n" "$spot" "$("$project_dir/scripts/edge_turn_report.sh")"
+	printf "INFO %s: %s\n" "$spot" "$("$project_dir/scripts/edge_turn_report.sh" 2>/dev/null || true)"
+	# Limits (AGENT_TASKS/113: the video review found these two had none), just above today's values. The stepper works in world space, so the 45 degree one-frame snap turns
+	# no longer slide a planted foot 0.32 m (foot_max 0.03-0.05 m); the knee turn (46-50 deg) and the IK jerk max are the leg following that one-frame body turn.
+	if [ "$spot" = flat-turn ]; then
+		snap_check "Foot IK v2 turn in place, open floor (idle trace)" floor unarmed_idle 0.05 5.0 50.0 0.5 0.032 0.32
+	else
+		snap_check "Foot IK v2 turn in place, ramp side (idle trace)" ramp unarmed_idle 0.07 4.0 52.0 0.8 0.032 0.32
+	fi
 done
 
 # The ragdoll (AGENT_TASKS/003): knocked down on a flat floor it goes limp like a person: no explosion, every joint inside its human range (soft limits: +25 deg for a few

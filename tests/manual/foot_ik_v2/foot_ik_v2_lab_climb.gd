@@ -4,7 +4,6 @@ extends Node
 ## a 6 m wall of generated holds, and a 0.3 m beam on a 1 m platform. Not built headless, so the
 ## regression suite is unaffected. In a window it also switches climbing on (F8 toggles it).
 
-const INSTALL_CLIMB := preload("res://actors/player/climb/player_climb_install.gd")
 const AREA := Vector3(0.0, 0.0, 150.0) ## where the climb area stands in the playground (the course's own origin): this course is in it, z 19..44 south of its stations
 const WALL_Z := 20.0 + 150.0 # centre of the walls, in the world (AREA.z + 20); their faces (toward the stations) are at z - 1
 const GALS_CLIPS := preload("res://tests/manual/ledge_anim/gals_ledge_clips.gd")
@@ -35,7 +34,7 @@ func _ready() -> void:
 	_beam(area)
 	var player := lab.get_node_or_null("Player") as Player
 	if player != null and player.climb == null:
-		INSTALL_CLIMB.install(player)
+		PlayerClimbInstall.install(player)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--climb-demo="):
 			_demo_dir = arg.substr(13)

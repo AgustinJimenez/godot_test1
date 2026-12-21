@@ -23,6 +23,8 @@ protected:
 public:
 	static Dictionary extract(const Ref<Animation> &p_reference, Skeleton3D *p_rig, const Dictionary &p_map, const Dictionary &p_options);
 	static Ref<Animation> generate(const Dictionary &p_profile, Skeleton3D *p_rig, const Dictionary &p_map, const Dictionary &p_params);
+	// A profile for `generate` made from numbers alone (no reference clip): a crouched idle with a staggered stance, the torso leaning forward, the arms held ready, breathing, a slow weight shift and a slow look about.
+	static Dictionary crouch_profile(Skeleton3D *p_rig, const Dictionary &p_map, const Dictionary &p_params);
 };
 
 } // namespace godot

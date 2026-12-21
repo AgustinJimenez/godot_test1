@@ -6,6 +6,7 @@
 
 #include <godot_cpp/classes/animation.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/classes/skeleton3d.hpp>
 #include <godot_cpp/variant/vector3.hpp>
 
 namespace godot {
@@ -17,6 +18,7 @@ protected:
 	static void _bind_methods();
 
 public:
+	static void align_walk_knees(const Ref<Animation> &p_animation, Skeleton3D *p_rig, const Dictionary &p_map, double p_strength);
 	static void damp_rotations(const Ref<Animation> &p_animation, double p_share);
 	static void lock_hips(const Ref<Animation> &p_animation, const String &p_hips);
 	static void lock_hips_horizontal(const Ref<Animation> &p_animation, const String &p_hips, const Vector3 &p_rest);

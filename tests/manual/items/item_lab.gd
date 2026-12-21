@@ -155,7 +155,7 @@ func _physics_process(_delta: float) -> void:
 		0: # the apple: take it, hurt the player, eat it
 			_pick("apple")
 		99: # (apple only: held for 5 s)
-			var md := hands.modifier
+			var md = hands.modifier
 			print("HOLD_DBG wrist=", md.debug_wrist.get(&"right"), " carry_point=", hands._carry_point(), " stand_eye=", hands._stand_eye(), " cam_eye=", hands._eye(), " hips=", md.debug_bones.get(&"Hips"), " chest=", md.debug_bones.get(&"Spine2"), " elbow=", md.debug_bones.get(&"RightForeArm"), " player=", player.global_position, " yaw=", player.rotation.y, " weight=", md.weight, " lean=", md.lean)
 			_finish()
 		1:
@@ -365,7 +365,7 @@ func _on_skeleton_final() -> void:
 	if _final_last.has("hand"):
 		var jump := maxf(hand_at.distance_to(_final_last["hand"] as Vector3), forearm_at.distance_to(_final_last["forearm"] as Vector3))
 		if jump > 0.06 and _frame > 60:
-			_final_jumps.append([snappedf(jump * 1000.0, 1.0), _step, PlayerItemHands.Mode.keys()[player.item_hands.mode], _frame])
+			_final_jumps.append([snappedf(jump * 1000.0, 1.0), _step, PlayerItemHands.mode_name(player.item_hands.mode), _frame])
 	if _frame >= 232 and _frame <= 240:
 		print("HANDPOS frame=", _frame, " hand=", hand_at.snappedf(0.01), " forearm=", forearm_at.snappedf(0.01), " player=", player.global_position.snappedf(0.01), " skel_origin=", skeleton.global_position.snappedf(0.01), " mode=", player.item_hands.mode, " ikw=", snappedf(player.item_hands.modifier.weight if player.item_hands.modifier != null else -1.0, 0.01))
 	_final_last = {"hand": hand_at, "forearm": forearm_at}
@@ -376,7 +376,7 @@ var _arm_jumps: Array = [] ## [mm, step, mode, frame]: the frame-to-frame moves 
 func _measure_arm_jumps() -> void:
 	if player == null or player.item_hands == null or player.item_hands.modifier == null:
 		return
-	var modifier := player.item_hands.modifier
+	var modifier = player.item_hands.modifier
 	modifier.record_bones = true
 	if modifier.weight <= 0.05 or not modifier.debug_wrist.has(&"right") or not modifier.debug_bones.has(&"RightForeArm"):
 		_arm_last = {}
@@ -389,14 +389,14 @@ func _measure_arm_jumps() -> void:
 	if _arm_last.has("wrist"):
 		var jump := maxf(wrist.distance_to(_arm_last["wrist"] as Vector3), elbow.distance_to(_arm_last["elbow"] as Vector3))
 		if jump > 0.04:
-			_arm_jumps.append([snappedf(jump * 1000.0, 1.0), _step, PlayerItemHands.Mode.keys()[player.item_hands.mode], _frame])
+			_arm_jumps.append([snappedf(jump * 1000.0, 1.0), _step, PlayerItemHands.mode_name(player.item_hands.mode), _frame])
 	_arm_last = {"wrist": wrist, "elbow": elbow}
 
 
 func _measure_clipping() -> void:
 	if player == null or player.item_hands == null or player.item_hands.modifier == null:
 		return
-	var modifier := player.item_hands.modifier
+	var modifier = player.item_hands.modifier
 	modifier.record_bones = true
 	if player.item_hands.mode == PlayerItemHands.Mode.CLIP_SWING or player.item_hands.mode == PlayerItemHands.Mode.CLIP_THROW or player.item_hands.mode == PlayerItemHands.Mode.CLIP_EAT or player.item_hands.mode == PlayerItemHands.Mode.EAT:
 		return # (an authored clip's own arm, the IK only follows it; and eating: the hand is at the face, inside the torso line that ends at the head)
@@ -411,7 +411,7 @@ func _measure_clipping() -> void:
 	var elbow := modifier.debug_bones[&"RightForeArm"] as Vector3
 	var torso_points := [hips, chest, head]
 	# the hand, the middle of the forearm and the held item (about a hand's length past the wrist) must stay out of the torso line (hips - chest - head) by the torso's half thickness
-	var held_item := wrist + (wrist - elbow).normalized() * 0.075 # (the palm's middle, where the item is held: PlayerItemHands.WRIST_BACK)
+	var held_item := wrist + (wrist - elbow).normalized() * 0.075 # (the palm's middle, where the item is held: PlayerItemHands.wrist_back())
 	var shoulder := modifier.debug_bones[&"RightArm"] as Vector3
 	var probes := {"wrist": wrist, "forearm": elbow.lerp(wrist, 0.6), "item": held_item}
 	for fraction in [0.25, 0.5, 0.75]: # the whole arm: points along the upper arm and the forearm
@@ -428,7 +428,7 @@ func _measure_clipping() -> void:
 		var near := minf(Geometry3D.get_closest_point_to_segment(at, hips, chest).distance_to(at), Geometry3D.get_closest_point_to_segment(at, chest, head).distance_to(at))
 		if near < TORSO_HALF_THICKNESS:
 			_hand_body_frames += 1
-			print("TORSO_IN step=", _step, " frame=", _frame, " ", key, " depth_mm=", snappedf((TORSO_HALF_THICKNESS - near) * 1000.0, 1.0), " mode=", PlayerItemHands.Mode.keys()[player.item_hands.mode])
+			print("TORSO_IN step=", _step, " frame=", _frame, " ", key, " depth_mm=", snappedf((TORSO_HALF_THICKNESS - near) * 1000.0, 1.0), " mode=", PlayerItemHands.mode_name(player.item_hands.mode))
 			_hand_body_worst = maxf(_hand_body_worst, TORSO_HALF_THICKNESS - near)
 			_hand_body_what[key] = true
 

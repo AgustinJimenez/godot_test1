@@ -3,8 +3,6 @@ extends Node3D
 ## and come off it still moving). A kick-off with the action key leaves it away from the wall. `-- --wallrun-check [--video]` prints one WALLRUN_CHECK line.
 
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")
-const INSTALL_V2 := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
-const INSTALL_CLIMB := preload("res://actors/player/climb/player_climb_install.gd")
 
 var player: Player
 var climb: PlayerClimb
@@ -35,8 +33,8 @@ func _ready() -> void:
 	_box(Vector3(-2.0, 4.0, -15.0), Vector3(1.0, 8.0, 40.0)) # and one on the -x side (face at x = -1.5)
 	player = PLAYER_SCENE.instantiate() as Player
 	add_child(player)
-	INSTALL_V2.install(player.body, player.skeleton)
-	climb = INSTALL_CLIMB.install(player)
+	FootIKV2InstallNative.install(player.body, player.skeleton)
+	climb = PlayerClimbInstall.install(player)
 	_begin()
 	if _video:
 		_camera = Camera3D.new()

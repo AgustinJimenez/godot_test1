@@ -25,6 +25,7 @@ int hips_position_track(const Ref<Animation> &p_animation, const String &p_hips)
 } // namespace
 
 void GvhmrClipOpsNative::_bind_methods() {
+	ClassDB::bind_static_method("GvhmrClipOpsNative", D_METHOD("align_walk_knees", "animation", "rig", "map", "strength"), &GvhmrClipOpsNative::align_walk_knees);
 	ClassDB::bind_static_method("GvhmrClipOpsNative", D_METHOD("damp_rotations", "animation", "share"), &GvhmrClipOpsNative::damp_rotations);
 	ClassDB::bind_static_method("GvhmrClipOpsNative", D_METHOD("lock_hips", "animation", "hips"), &GvhmrClipOpsNative::lock_hips);
 	ClassDB::bind_static_method("GvhmrClipOpsNative", D_METHOD("lock_hips_horizontal", "animation", "hips", "rest"), &GvhmrClipOpsNative::lock_hips_horizontal);
@@ -33,6 +34,73 @@ void GvhmrClipOpsNative::_bind_methods() {
 	ClassDB::bind_static_method("GvhmrClipOpsNative", D_METHOD("remove_vertical_trend", "animation", "hips"), &GvhmrClipOpsNative::remove_vertical_trend);
 	ClassDB::bind_static_method("GvhmrClipOpsNative", D_METHOD("hips_speed", "animation"), &GvhmrClipOpsNative::hips_speed);
 	ClassDB::bind_static_method("GvhmrClipOpsNative", D_METHOD("scale_source_travel", "animation", "factor"), &GvhmrClipOpsNative::scale_source_travel);
+}
+
+// The retargeter samples all rotations together. Work on those keys without
+// posing the live skeleton. A forward walk uses the rig's rest facing, not
+// the yaw of the pelvis, which changes with every step.
+void GvhmrClipOpsNative::align_walk_knees(const Ref<Animation> &anim, Skeleton3D *rig, const Dictionary &map, double strength) {
+	if (!rig || anim.is_null() || strength <= 0.0) {
+		return;
+	}
+	const String roles[] = { "Hips", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot" };
+	int bones[7], tracks[7];
+	for (int i = 0; i < 7; ++i) {
+		const String name = map.get(roles[i], "");
+		bones[i] = rig->find_bone(name);
+		tracks[i] = -1;
+		for (int t = 0; t < anim->get_track_count(); ++t) {
+			if (anim->track_get_type(t) == Animation::TYPE_ROTATION_3D && String(anim->track_get_path(t).get_concatenated_subnames()) == name) {
+				tracks[i] = t;
+				break;
+			}
+		}
+		if (bones[i] < 0 || tracks[i] < 0 || anim->track_get_key_count(tracks[i]) != anim->track_get_key_count(tracks[0])) {
+			return;
+		}
+		if (i > 0 && rig->get_bone_parent(bones[i]) != bones[i == 4 ? 0 : i - 1]) {
+			return; // Only direct hips -> thigh -> shin -> foot chains.
+		}
+	}
+	const Vector3 up(0, 1, 0);
+	const Vector3 across = rig->get_bone_global_rest(bones[1]).origin - rig->get_bone_global_rest(bones[4]).origin;
+	const Vector3 forward = across.cross(up).normalized();
+	const Vector3 left = up.cross(forward);
+	const int parent = rig->get_bone_parent(bones[0]);
+	const Quaternion root = parent < 0 ? Quaternion() : rig->get_bone_global_rest(parent).basis.get_rotation_quaternion();
+	const real_t retain = real_t(1.0 - std::min(strength, 1.0));
+	for (int i : { 1, 4 }) {
+		const Vector3 thigh = rig->get_bone_rest(bones[i + 1]).origin;
+		const Vector3 shin = rig->get_bone_rest(bones[i + 2]).origin;
+		for (int k = 0; k < anim->track_get_key_count(tracks[0]); ++k) {
+			auto rotation = [&](int j) -> Quaternion { return anim->track_get_key_value(tracks[j], k); };
+			const Quaternion hips = root * rotation(0);
+			const Quaternion upper = hips * rotation(i);
+			const Quaternion lower = upper * rotation(i + 1);
+			const Quaternion foot = lower * rotation(i + 2);
+			const Vector3 knee = upper.xform(thigh);
+			const Vector3 ankle = knee + lower.xform(shin);
+			// With both endpoints fixed the knee lies on a circle around
+			// the hip-ankle line. Reduce only its lateral component.
+			const Vector3 axis = ankle.normalized();
+			const Vector3 straight = axis * axis.dot(knee);
+			const Vector3 radial = knee - straight;
+			const Vector3 front = axis.cross(left).normalized();
+			if (radial.is_zero_approx() || front.is_zero_approx()) {
+				continue;
+			}
+			const Vector3 lateral = front.cross(axis);
+			const real_t offset = radial.dot(lateral) * retain;
+			const Vector3 target = straight + lateral * offset + front * Math::sqrt(std::max(real_t(0), radial.length_squared() - offset * offset));
+			// Minimal swings keep the original twist. Undo the shin's
+			// rotation at the ankle so the whole shoe retains its pose.
+			const Quaternion a = Quaternion(knee.normalized(), target.normalized()) * upper;
+			const Quaternion b = Quaternion((ankle - knee).normalized(), (ankle - target).normalized()) * lower;
+			anim->track_set_key_value(tracks[i], k, (hips.inverse() * a).normalized());
+			anim->track_set_key_value(tracks[i + 1], k, (a.inverse() * b).normalized());
+			anim->track_set_key_value(tracks[i + 2], k, (b.inverse() * foot).normalized());
+		}
+	}
 }
 
 // Every joint's rotation moved `share` of the way from its first key's rotation (1 = the clip as it is, 0 = the first pose held).

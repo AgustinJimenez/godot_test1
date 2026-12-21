@@ -78,7 +78,7 @@ func _ready() -> void:
 	world.realism = _realism
 	add_child(world)
 	if weather_name != "":
-		world.weather.snap(WorldWeather.State[weather_name.to_upper()])
+		world.weather.snap(["CLEAR", "CLOUDY", "RAIN", "STORM", "FOG", "SNOW"].find(weather_name.to_upper()))
 	player = PLAYER_SCENE.instantiate() as Player
 	add_child(player)
 	world.set_target(player)
@@ -122,7 +122,7 @@ func _physics_process(_delta: float) -> void:
 	if _tower_test:
 		_run_tower_test()
 	if _swim_test and _frame == 300:
-		var float_y := world.settings.sea_level - WorldSwim.FLOAT_DEPTH
+		var float_y := world.settings.sea_level - WorldSwim.float_depth()
 		var swims := world.swim.swimming and absf(player.global_position.y - float_y) < 0.6
 		print("SWIM_CHECK %s swimming=%s y=%.2f (floats at %.2f) ground=%.1f" % [
 				"PASS" if swims else "FAIL", world.swim.swimming, player.global_position.y, float_y,
@@ -146,7 +146,7 @@ func _process(delta: float) -> void:
 		_special_view()
 		return
 	if _fauna_view:
-		var animal: WorldFauna.Animal = world.fauna._animals[_shot_index % 2 * 9]
+		var animal: Node3D = world.fauna.get_animals()[_shot_index % 2 * 9]
 		var at := animal.global_position
 		_camera.look_at_from_position(at + Vector3(5.0, 2.2, 5.0), at + Vector3(0.0, 1.0, 0.0))
 	elif _ground_views:
@@ -197,7 +197,7 @@ func _print_flora() -> void:
 ## or the other is a regression. Only water texels (at least 1 m under the sea) are counted.
 func _print_calm() -> void:
 	var terrain := world.generator.noise
-	var calm := WaterCalmMap.new(ShaderMaterial.new())
+	var calm := WaterCalmMap.create(ShaderMaterial.new())
 	calm.terrain = terrain
 	calm.sea_level = world.settings.sea_level
 	var lively := 0
@@ -206,11 +206,11 @@ func _print_calm() -> void:
 	for dz in range(-3, 4):
 		for dx in range(-3, 4):
 			var middle := Vector2(dx, dz) * 900.0
-			var cells := calm._cells(middle, terrain)
-			var corner := middle - Vector2.ONE * WaterCalmMap.CELLS * WaterCalmMap.CELL * 0.5
+			var cells := calm.cells(middle, terrain)
+			var corner := middle - Vector2.ONE * WaterCalmMap.cell_count() * WaterCalmMap.cell_size() * 0.5
 			for index in cells.size():
-				var x := corner.x + (float(index % WaterCalmMap.CELLS) + 0.5) * WaterCalmMap.CELL
-				var z := corner.y + (float(index / WaterCalmMap.CELLS) + 0.5) * WaterCalmMap.CELL
+				var x := corner.x + (float(index % WaterCalmMap.cell_count()) + 0.5) * WaterCalmMap.cell_size()
+				var z := corner.y + (float(index / WaterCalmMap.cell_count()) + 0.5) * WaterCalmMap.cell_size()
 				if terrain.base_height(x, z) > calm.sea_level - 1.0:
 					continue
 				if cells[index] >= 230:
@@ -236,8 +236,8 @@ func _print_biomes() -> void:
 			var ground := world.ground_height(x, z)
 			lowest = minf(lowest, ground)
 			highest = maxf(highest, ground)
-			var name: String = TerrainNoise.Biome.keys()[world.generator.noise.biome(
-					x, z, ground, world.generator.noise.slope(x, z))]
+			var name: String = TerrainNoise.biome_name(world.generator.noise.biome(
+					x, z, ground, world.generator.noise.slope(x, z)))
 			counts[name] = int(counts.get(name, 0)) + 1
 			if world.generator.noise.slope(x, z) < 0.25 and ground > world.settings.sea_level + 2.0:
 				examples[name] = Vector2(snappedf(x, 1.0), snappedf(z, 1.0))
@@ -301,7 +301,7 @@ func _print_structures() -> void:
 				var plan := WorldStructures.plan(Vector2i(dx, dz), world.generator.noise)
 				if plan.is_empty():
 					continue
-				var name: String = WorldStructures.Kind.keys()[plan["kind"]]
+				var name: String = WorldStructures.kind_name(plan["kind"])
 				if not found.has(name):
 					var at: Vector3 = plan["position"]
 					found[name] = at
@@ -427,10 +427,10 @@ func _find_structure(kind: WorldStructures.Kind) -> Vector2:
 func _special_view() -> void:
 	if _prints_view:
 		if _frame == 21:
-			world.weather.snap(WorldWeather.State.SNOW)
+			world.weather.snap(WorldWeather.SNOW)
 		player.movement_input_override = Vector2(0.0, -1.0) if _frame < 380 else Vector2.ZERO
 		# from above the tree tops, looking down at the trail just walked
-		var last: Decal = world.footprints._decals[(world.footprints._next + 59) % 60]
+		var last: Decal = world.footprints.get_decals()[(world.footprints.get_next() + 59) % 60]
 		var trail := last.global_position - Vector3(0.0, 0.5, 0.0) + player.global_basis.z * 1.6
 		_camera.look_at_from_position(trail + Vector3(0.0, 3.2, 1.2), trail, Vector3.UP)
 		if _frame == 395:
@@ -439,7 +439,7 @@ func _special_view() -> void:
 			_capture_special(_frame)
 		if _frame == 430:
 			var shown := 0
-			for decal: Decal in world.footprints._decals:
+			for decal: Decal in world.footprints.get_decals():
 				shown += 1 if decal.visible else 0
 			print("PRINTS visible=%d" % shown)
 	else:

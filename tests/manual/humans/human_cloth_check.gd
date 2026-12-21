@@ -42,7 +42,7 @@ func _ready() -> void:
 	_lab.call("_on_clothes_selected", clothes_list.find("villager"))
 	await _settle()
 	# an outfit listed before its garments are built: a warning and the underwear, not a script error
-	var unbuilt := ClothSetup.OUTFITS_DIR + "zz_unbuilt_check.json"
+	var unbuilt := ClothSetup.outfits_dir() + "zz_unbuilt_check.json"
 	var file := FileAccess.open(unbuilt, FileAccess.WRITE)
 	file.store_string('{"name": "zz_unbuilt_check", "garments": ["shirt"]}')
 	file.close()

@@ -1,9 +1,7 @@
-[gd_resource type="Resource" script_class="WeaponStats" format=3]
+[gd_resource type="WeaponStats" format=3]
 
-[ext_resource type="Script" path="res://components/weapon_stats.gd" id="1_ngtw6"]
 
 [resource]
-script = ExtResource("1_ngtw6")
 display_name = "Hardwood stick"
 damage = 24.0
 damage_type = 0

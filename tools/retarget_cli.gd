@@ -7,7 +7,7 @@ extends SceneTree
 ## resources under res:// (e.g. via `godot --headless --import`).
 ##
 ## For a UE-Mannequin/ALS-style source (pelvis, clavicle_l, hand_r, ...),
-## PlayerBody.BONE_MAP already is the source-role-map HumanoidRetargeter
+## PlayerBody.bone_map() already is the source-role-map HumanoidRetargeter
 ## expects - reused directly rather than re-derived. A source using a
 ## different convention would need its own role map built via
 ## HumanoidRetargeter.detect_bone_prefix()/prefix_role_map() instead.
@@ -60,7 +60,7 @@ func _initialize() -> void:
 
 	var force_loop: bool = String(options.get("force_loop", "false")) == "true"
 	var additive: bool = String(options.get("additive", "false")) == "true"
-	# Source convention: PlayerBody.BONE_MAP is the UE/ALS (pelvis, clavicle_l, ...) source map.
+	# Source convention: PlayerBody.bone_map() is the UE/ALS (pelvis, clavicle_l, ...) source map.
 	# A Mixamo-style source ("<prefix>Hips", e.g. mixamorig10_Hips) uses prefix+canonical-role names
 	# instead, so derive its role map from the detected prefix (HumanoidRetargeter's own Mixamo path).
 	var source_role_map: Dictionary = ALS_SOURCE_ROLE_MAP
@@ -248,19 +248,19 @@ const SMPLX_SOURCE_ROLE_MAP: Dictionary = {
 	&"right_foot": &"RightToeBase",
 }
 
-## Deliberate duplicate of PlayerBody.BONE_MAP's non-finger-leaf entries,
+## Deliberate duplicate of PlayerBody.bone_map()'s non-finger-leaf entries,
 ## not a reference to it - matches HumanoidRetargeter's own stated policy
 ## ("Duplicated on purpose; do not merge back into player_body.gd") so this
 ## standalone tool never has to load player_body.gd's class at all (that
 ## script requires the PlayerProfile autoload, which --script mode does not
 ## initialize, and referencing it here previously produced a noisy
 ## "Identifier not found: PlayerProfile" compile error on every run even
-## though PlayerBody.BONE_MAP's own data still resolved correctly).
+## though PlayerBody.bone_map()'s own data still resolved correctly).
 ##
-## Two differences from PlayerBody.BONE_MAP, confirmed by diffing every key
+## Two differences from PlayerBody.bone_map(), confirmed by diffing every key
 ## against this project's own exported ALS skeleton (assets/models/
 ## als_mannequin_standalone/AnimMan.fbx):
-## - "head" is lowercase here (PlayerBody.BONE_MAP has "Head" capitalized,
+## - "head" is lowercase here (PlayerBody.bone_map() has "Head" capitalized,
 ##   which resolves to no bone at all on this rig and hard-crashes
 ##   retarget_clip's required head/facing computation with a -1 bone index -
 ##   unlike a missing hand/finger entry, which that function's per-bone loop

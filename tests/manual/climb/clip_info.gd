@@ -19,7 +19,7 @@ func _physics_process(_delta: float) -> void:
 	var idle := library.get_animation(&"unarmed_idle")
 	print("CLIP idle hips track ", ClimbClips.hips_track(idle), " tracks ", idle.get_track_count(), " first path ", idle.track_get_path(0), " ", idle.track_get_path(1))
 	var installed := PlayerClimbInstall.install(player)
-	print("CLIP clips_ok ", installed.clips_ok, " library has ", library.has_animation(ClimbClips.GRAB))
+	print("CLIP clips_ok ", installed.clips_ok, " library has ", library.has_animation(ClimbClips.grab()))
 	if "--list" in OS.get_cmdline_user_args():
 		var names := []
 		for n in library.get_animation_list():
@@ -30,7 +30,7 @@ func _physics_process(_delta: float) -> void:
 		if arg.begins_with("--file="):
 			files = [arg.get_slice("=", 1)]
 	for file in files:
-		var anim: Animation = ClimbClips._retarget(ClimbClips.DIR + file + ".fbx", player.skeleton, player.body._target_humanoid_map, false)
+		var anim: Animation = ClimbClips.retarget(ClimbClips.dir() + file + ".fbx", player.skeleton, player.body._target_humanoid_map, false)
 		if anim == null:
 			print("CLIP ", file, " not loaded")
 			continue

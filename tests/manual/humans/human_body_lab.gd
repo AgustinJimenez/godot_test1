@@ -2927,7 +2927,7 @@ func _apply_bump_debug() -> void:
 			var texture := ClothSetup.bump_texture(_garment_meshes[i].mesh, _bump_passes)
 			material.set_meta(&"bump_tex", texture)
 			material.set_shader_parameter(&"bump_debug_tex", texture)
-			material.set_shader_parameter(&"bump_debug_width", ClothSetup.COVERED_TEX_WIDTH)
+			material.set_shader_parameter(&"bump_debug_width", ClothSetup.covered_tex_width())
 		material.set_shader_parameter(&"bump_debug", 1.0 if _bump_debug else 0.0)
 		material.set_shader_parameter(&"bump_debug_range", _bump_range)
 	if _cloth_rig != null:

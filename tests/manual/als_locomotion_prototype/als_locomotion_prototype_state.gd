@@ -127,7 +127,7 @@ const SPRINT_BLEND_SPEED := 8.0
 ## Every clip added this session (the 5 crouch clips and this one) came out
 ## with the arms thrown behind the back and mirrored, while the pre-existing
 ## walk/run clips were fine. The common factor was not the clips: it was that
-## I retargeted these six myself, passing `PlayerBody.BONE_MAP` as the source
+## I retargeted these six myself, passing `PlayerBody.bone_map()` as the source
 ## role map instead of `retarget_cli.gd`'s own `ALS_SOURCE_ROLE_MAP`, on the
 ## strength of a comment saying the two were interchangeable.
 ##
@@ -451,7 +451,6 @@ const ALS_CAM_PITCH_MAX_DEG := 60.0
 ## face travel.
 enum RotationMode { VELOCITY_DIRECTION, LOOKING_DIRECTION }
 
-const FOOT_IK_V2_INSTALL := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
 const SPINE_TWIST_MODIFIER := preload(
 		"res://tests/manual/als_locomotion_prototype/prototype_spine_twist_modifier.gd")
 const MANTLE_HAND_IK_MODIFIER := preload(

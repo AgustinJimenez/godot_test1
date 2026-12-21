@@ -4,7 +4,6 @@ extends Node3D
 ## Run: godot --headless --fixed-fps 60 --path . res://tests/manual/ragdoll/ragdoll_lab.tscn -- [--scenario=fall|push|jump] [--no-fetal]
 ## Prints RAGDOLL_RESULT PASS / FAIL with the numbers.
 
-const RAGDOLL := preload("res://actors/player/player_ragdoll.gd")
 const PLAYER := preload("res://actors/player/player.tscn")
 const SETTLE_FRAMES := 40
 const SIM_FRAMES := 540
@@ -144,7 +143,7 @@ func _physics_process(_delta: float) -> void:
 			print("RAGDOLL_STARTED real scenario=%s" % _scenario)
 			return
 		player.set_physics_process(false)
-		ragdoll = RAGDOLL.new()
+		ragdoll = PlayerRagdoll.new()
 		var exceptions: Array[CollisionObject3D] = [player as CollisionObject3D]
 		if not ragdoll.build(skeleton, exceptions):
 			print("RAGDOLL_RESULT FAIL build")

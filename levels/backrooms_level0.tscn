@@ -1,13 +1,11 @@
-[gd_scene load_steps=23 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="Shader" path="res://shaders/damask_wallpaper.gdshader" id="1_damask"]
-[ext_resource type="Script" path="res://components/flicker_light.gd" id="2_flicker"]
 [ext_resource type="PackedScene" path="res://levels/props/item_pickup.tscn" id="3_pickup"]
 [ext_resource type="Resource" path="res://items/battery.tres" id="4_battery"]
 [ext_resource type="Texture2D" path="res://assets/textures/backrooms_wallpaper.png" id="6_wallpaper_tex"]
 [ext_resource type="Texture2D" path="res://assets/textures/backrooms_light_fixture.png" id="8_light_fixture_tex"]
 [ext_resource type="PackedScene" path="res://levels/props/ceiling_vent.tscn" id="9_vent"]
-[ext_resource type="Script" path="res://components/ceiling_tile_grid.gd" id="10_tile_grid"]
 [ext_resource type="Shader" path="res://shaders/ceiling_tile_grid.gdshader" id="11_old_ceiling_shader"]
 [ext_resource type="Texture2D" path="res://assets/textures/backrooms_ceiling_tile.png" id="13_ceiling_tile_tex"]
 [ext_resource type="Texture2D" path="res://assets/textures/backrooms_carpet.png" id="14_carpet_tex"]
@@ -121,9 +119,8 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.85, 0)
 use_collision = true
 size = Vector3(36, 0.5, 36)
 
-[node name="CeilingTiles" type="Node3D" parent="Geometry"]
+[node name="CeilingTiles" type="CeilingTileGrid" parent="Geometry"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.6, 0)
-script = ExtResource("10_tile_grid")
 width = 36.0
 depth = 36.0
 tile_material = SubResource("Material_ceiling_tile")
@@ -342,9 +339,8 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.85, -21.6)
 use_collision = true
 size = Vector3(6, 0.5, 7.2)
 
-[node name="CeilingTiles" type="Node3D" parent="SideRoom"]
+[node name="CeilingTiles" type="CeilingTileGrid" parent="SideRoom"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.6, -21.6)
-script = ExtResource("10_tile_grid")
 width = 6.0
 depth = 7.2
 tile_material = SubResource("Material_ceiling_tile")
@@ -388,13 +384,12 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.62, -22.2)
 size = Vector3(1.16, 0.08, 1.16)
 material = SubResource("Material_light_panel")
 
-[node name="OmniLight3D" type="OmniLight3D" parent="SideRoom"]
+[node name="OmniLight3D" type="FlickerOmniLight" parent="SideRoom"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.50, -22.2)
 light_color = Color(1, 0.9, 0.85, 1)
 light_energy = 1.4
 shadow_enabled = true
 omni_range = 7.0
-script = ExtResource("2_flicker")
 base_energy = 1.4
 flicker_amount = 0.25
 flicker_speed = 6.0
@@ -412,9 +407,8 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 24, 3.85, 6)
 use_collision = true
 size = Vector3(12, 0.5, 3.6)
 
-[node name="CeilingTiles" type="Node3D" parent="EastWing"]
+[node name="CeilingTiles" type="CeilingTileGrid" parent="EastWing"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 24, 3.6, 6)
-script = ExtResource("10_tile_grid")
 width = 12.0
 depth = 3.6
 tile_material = SubResource("Material_ceiling_tile")
@@ -529,13 +523,12 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 3.62, -9)
 size = Vector3(1.16, 0.08, 1.16)
 material = SubResource("Material_light_panel")
 
-[node name="Omni_1_n1" type="OmniLight3D" parent="Lights"]
+[node name="Omni_1_n1" type="FlickerOmniLight" parent="Lights"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9, 3.50, -9)
 light_color = Color(1, 0.95, 0.78, 1)
 light_energy = 1.8
 shadow_enabled = true
 omni_range = 9.0
-script = ExtResource("2_flicker")
 base_energy = 1.8
 flicker_amount = 0.4
 flicker_speed = 9.0

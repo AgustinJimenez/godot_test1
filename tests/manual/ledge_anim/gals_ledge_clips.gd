@@ -8,10 +8,10 @@ const BVH_RETARGET := preload("res://tests/manual/ledge_anim/bvh_retarget.gd")
 ## is where the chest and feet are (feet 0.5 m past the wrists).
 const HANG_TILT := deg_to_rad(5.0)
 ## clip -> [BVH file, frame lined up with the wrists (0 first, 1 last), tilt at the start, tilt after the span, span (fraction of the clip)]
-const CLIPS := {
-	ClimbClips.IDLE: ["ledge-hang-idle-base", 0, HANG_TILT, HANG_TILT, 1.0],
-	ClimbClips.GRAB: ["ledge-land-waist-contact_to_ledge-grab-idle", 1, 0.0, HANG_TILT, 1.0],
-	ClimbClips.UP: ["ledge-grab-idle_to_ledge-facing-idle-full", 0, HANG_TILT, 0.0, 0.3],
+static var CLIPS := {
+	ClimbClips.idle(): ["ledge-hang-idle-base", 0, HANG_TILT, HANG_TILT, 1.0],
+	ClimbClips.grab(): ["ledge-land-waist-contact_to_ledge-grab-idle", 1, 0.0, HANG_TILT, 1.0],
+	ClimbClips.up(): ["ledge-grab-idle_to_ledge-facing-idle-full", 0, HANG_TILT, 0.0, 0.3],
 }
 ## Each hand this far from the body: between the player's grip (0.22, the clip's arms cross over the head when pulled
 ## in to it) and the clip's own (0.33, the wrists then fall short of the hold).
@@ -39,8 +39,8 @@ static func apply(player: Player, on: bool) -> bool:
 		var prefix := String(idle.track_get_path(ClimbClips.hips_track(idle))).get_slice(":", 0)
 		for clip: StringName in CLIPS:
 			var spec: Array = CLIPS[clip]
-			var anim: Animation = BVH_BAKE.bake(spec[0], retarget, prefix, WRIST, WRIST, spec[1], clip == ClimbClips.IDLE, PlayerClimb.HAND_BACK - HANDS_OUT, spec[2], spec[3], spec[4],
-					overrides.get(ClimbClips.IDLE) if clip != ClimbClips.IDLE else null)
+			var anim: Animation = BVH_BAKE.bake(spec[0], retarget, prefix, WRIST, WRIST, spec[1], clip == ClimbClips.idle(), PlayerClimb.hand_back() - HANDS_OUT, spec[2], spec[3], spec[4],
+					overrides.get(ClimbClips.idle()) if clip != ClimbClips.idle() else null)
 			if anim == null:
 				push_warning("GALS ledge clips: could not bake %s" % spec[0])
 				return false
@@ -48,7 +48,7 @@ static func apply(player: Player, on: bool) -> bool:
 	if not ClimbClips.add_to(library, player.skeleton, player.body._target_humanoid_map, stand_hips, player, overrides):
 		return false
 	if on:
-		player.climb.use_clips(WRIST, WRIST, PlayerClimb.HANG_BACK, HAND_HOME)
+		player.climb.use_clips(WRIST, WRIST, PlayerClimb.hang_back_const(), HAND_HOME)
 	else:
 		player.climb.use_clips()
 	print("CLIMB_LAB clips: ", "GALS (BVH)" if on else "Mixamo")

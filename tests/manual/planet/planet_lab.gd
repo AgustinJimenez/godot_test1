@@ -1221,10 +1221,10 @@ func _physics_process(_delta: float) -> void:
 			get_tree().quit()
 		return
 	if _weather_name != "" and _frame == 30:
-		var state: int = WorldWeather.State.keys().find(_weather_name)
+		var state: int = ["CLEAR", "CLOUDY", "RAIN", "STORM", "FOG", "SNOW"].find(_weather_name.to_upper())
 		if state >= 0:
 			planet.weather_override = state
-			planet.weather.snap(state as WorldWeather.State)
+			planet.weather.snap(state)
 	if _report_fps and _frame % 60 == 0: # no cap, to see what the frames cost
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		Engine.max_fps = 0

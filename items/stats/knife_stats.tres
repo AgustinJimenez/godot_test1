@@ -1,9 +1,7 @@
-[gd_resource type="Resource" script_class="WeaponStats" format=3]
+[gd_resource type="WeaponStats" format=3]
 
-[ext_resource type="Script" path="res://components/weapon_stats.gd" id="1_000yc"]
 
 [resource]
-script = ExtResource("1_000yc")
 display_name = "Rusty knife"
 damage = 12.0
 damage_type = 1

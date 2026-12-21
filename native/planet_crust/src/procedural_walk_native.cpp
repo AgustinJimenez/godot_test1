@@ -8,6 +8,7 @@
 #include <godot_cpp/variant/transform3d.hpp>
 
 #include <algorithm>
+#include <map>
 #include <cmath>
 #include <vector>
 
@@ -16,6 +17,7 @@ using namespace godot;
 void ProceduralWalkNative::_bind_methods() {
 	ClassDB::bind_static_method("ProceduralWalkNative", D_METHOD("extract", "reference", "rig", "map", "options"), &ProceduralWalkNative::extract, DEFVAL(Dictionary()));
 	ClassDB::bind_static_method("ProceduralWalkNative", D_METHOD("generate", "profile", "rig", "map", "params"), &ProceduralWalkNative::generate, DEFVAL(Dictionary()));
+	ClassDB::bind_static_method("ProceduralWalkNative", D_METHOD("crouch_profile", "rig", "map", "params"), &ProceduralWalkNative::crouch_profile, DEFVAL(Dictionary()));
 }
 
 namespace {
@@ -187,6 +189,8 @@ struct Clip {
 	double length = 0.0;
 	bool cyclic = false;
 	bool wraps = false; // the last key is a step before the end: the lap closes through the first key
+	Quaternion unturn; // the whole pose turned about the up axis by this (identity unless `face_forward` found the clip facing another way)
+	bool turned = false;
 
 	void load(const Ref<Animation> &a, const Rig &rig) {
 		rot.assign(rig.n, Track());
@@ -284,6 +288,36 @@ struct Clip {
 			const Transform3D local(Basis(q.normalized()), p);
 			g[b] = rig.parent[b] < 0 ? local : g[rig.parent[b]] * local;
 		}
+		if (turned) {
+			const Basis turn(unturn);
+			for (Transform3D &t_g : g) {
+				t_g = Transform3D(turn * t_g.basis, turn.xform(t_g.origin));
+			}
+		}
+	}
+
+	// A clip made facing another way (a pack clip faces the way its source video did) is turned about the up axis so the pelvis's mean heading is the rig's forward:
+	// the generated walk then faces the same way whatever the reference faced.
+	void face_forward(const Rig &rig, const std::vector<double> &times) {
+		double side = 0.0, ahead = 0.0;
+		std::vector<Transform3D> pose_g;
+		turned = false;
+		for (double t : times) {
+			pose(rig, t, pose_g);
+			const Quaternion delta = pose_g[rig.role_bone[HIPS]].basis.get_rotation_quaternion() * rig.rest_global_q(rig.role_bone[HIPS]).inverse();
+			const Vector3 f = delta.xform(rig.fwd);
+			side += f.dot(rig.left);
+			ahead += f.dot(rig.fwd);
+		}
+		if (std::abs(side) + std::abs(ahead) < 1e-9) {
+			return;
+		}
+		const double heading = std::atan2(side, ahead);
+		if (std::abs(heading) < Math::deg_to_rad(2.0)) {
+			return;
+		}
+		unturn = Quaternion(rig.up, -heading);
+		turned = true;
 	}
 };
 
@@ -423,6 +457,7 @@ Dictionary ProceduralWalkNative::extract(const Ref<Animation> &p_reference, Skel
 	if (duplicate_end) {
 		times.pop_back();
 	}
+	clip.face_forward(rig, times);
 	const int frames = (int)times.size();
 	const double dt = (clock.time.back() - clock.time.front()) / (double)(clock.time.size() - 1);
 	if (dt < 1e-5) {
@@ -1005,4 +1040,131 @@ Ref<Animation> ProceduralWalkNative::generate(const Dictionary &p_profile, Skele
 		}
 	}
 	return anim;
+}
+
+// A crouched idle as a profile (the channels `generate` evaluates), made from the rig's own proportions and a few numbers. The channel layout is the walk's: two harmonics of the
+// loop (period seconds): harmonic 1 is the slow weight shift and look about, harmonic 2 is the breath. Feet are planted all through (the legs are solved to them).
+Dictionary ProceduralWalkNative::crouch_profile(Skeleton3D *p_rig, const Dictionary &p_map, const Dictionary &p_params) {
+	Dictionary result;
+	result["ok"] = false;
+	Rig rig;
+	String error;
+	if (!rig.load(p_rig, p_map, error)) {
+		result["messages"] = Array::make(error);
+		return result;
+	}
+	const double period = std::max(2.0, (double)p_params.get("period", 8.0));
+	// The styles: every number a crouch needs. "tactical": the arms held ready in front; "low": a deep, wide squat with one foot back, the head down, the hands hanging by the knees;
+	// "rest": a wide deep squat with the torso well forward, the forearms resting on the knees and the hands draped over them (an idle between moves).
+	struct Style {
+		double drop, back, lean, stance_l, stagger_l, stance_r, stagger_r, toe_l, toe_r, hips_x, neck, head, head_yaw, breath;
+		Vector3 knee_l, knee_r, upper_l, upper_r, fore_l, fore_r;
+	};
+	const String style_name = p_params.get("style", "tactical");
+	Style st = { 0.22, 0.06, 16.0, 0.05, 0.10, 0.05, 0.10, 12.0, 12.0, 0.0, 7.0, 1.0, 0.0, 1.2,
+			Vector3(0.25, 0, 1), Vector3(-0.25, 0, 1), Vector3(0.38, -0.80, 0.45), Vector3(-0.38, -0.80, 0.45), Vector3(-0.04, 0.12, 0.95), Vector3(0.04, 0.12, 0.95) };
+	if (style_name == "low") {
+		st = { 0.40, -0.04, 9.0, 0.02, 0.32, 0.09, 0.26, 8.0, 30.0, -0.01, 20.0, 34.0, 0.0, 1.2,
+				Vector3(0.10, 0, 1), Vector3(-0.85, 0, 0.50), Vector3(0.30, -0.94, 0.04), Vector3(-0.30, -0.94, 0.10), Vector3(0.32, -0.88, 0.30), Vector3(-0.42, -0.68, 0.55) };
+	} else if (style_name == "rest") {
+		st = { 0.62, 0.27, 36.0, 0.20, 0.085, 0.20, 0.055, 22.0, 22.0, 0.0, 30.0, 16.0, 18.0, 1.6,
+				Vector3(0.60, 0.30, 1), Vector3(-0.60, 0.30, 1), Vector3(0.45, -0.55, 0.70), Vector3(-0.45, -0.55, 0.70), Vector3(-0.05, -0.75, 0.65), Vector3(0.05, -0.75, 0.65) };
+	} else if (style_name == "lunge") {
+		// a low lunge: left foot forward and flat, the right knee dropped toward the floor, the torso pitched forward, the arms hanging loose ahead of the body, the head forward
+		st = { 0.50, 0.02, 30.0, 0.05, 0.42, 0.07, 0.38, 8.0, 18.0, 0.0, 22.0, 18.0, 0.0, 1.4,
+				Vector3(0.10, 0, 1), Vector3(-0.30, -0.35, 1), Vector3(0.22, -0.86, 0.38), Vector3(-0.30, -0.80, 0.50), Vector3(0.05, -0.55, 0.83), Vector3(-0.15, -0.75, 0.64) };
+	}
+	const double drop = p_params.get("drop", st.drop); // (the pelvis's drop, in leg lengths)
+	const double back = p_params.get("back", st.back); // (the pelvis behind where the feet stand, in leg lengths)
+	const double lean = Math::deg_to_rad((double)p_params.get("lean", st.lean)); // (the torso's forward pitch at the top)
+	const double stance = p_params.get("stance", st.stance_l); // (each foot's lateral move outward from the rest stance, in leg lengths)
+	const double breath = Math::deg_to_rad((double)p_params.get("breath", st.breath));
+	const double sway = p_params.get("sway", 1.0);
+	const double scan = Math::deg_to_rad((double)p_params.get("scan", 6.0));
+	const int harmonics = 2;
+	struct Series {
+		double c[5] = { 0, 0, 0, 0, 0 };
+	};
+	std::map<String, Series> series;
+	auto put = [&](const String &name, const Vector3 &mean) {
+		series[name + String(".x")].c[0] = mean.x;
+		series[name + String(".y")].c[0] = mean.y;
+		series[name + String(".z")].c[0] = mean.z;
+	};
+	// a harmonic k of one axis: amplitude of cos and of sin
+	auto wave = [&](const String &name, char axis, int k, double cos_amp, double sin_amp) {
+		Series &s = series[name + String(".") + String::chr(axis)];
+		s.c[2 * k - 1] += cos_amp;
+		s.c[2 * k] += sin_amp;
+	};
+	auto frame_rot = [&](double pitch, double yaw, double roll) { return Vector3(pitch, yaw, roll); }; // (about the left axis: forward pitch; about up: yaw; about forward: roll)
+	// pelvis
+	put("Hips.p", Vector3(st.hips_x, -drop, -back));
+	wave("Hips.p", 'x', 1, 0.0, 0.012 * sway);
+	wave("Hips.p", 'y', 2, 0.0, 0.0015 * sway);
+	put("Hips.r", frame_rot(lean * 0.35, 0.0, 0.0));
+	wave("Hips.r", 'z', 1, 0.0, Math::deg_to_rad(1.4) * sway);
+	// the torso: the pitch adds along the chain; the breath lifts the chest
+	put("Spine.r", frame_rot(lean * 0.6, 0.0, 0.0));
+	wave("Spine.r", 'z', 1, 0.0, -Math::deg_to_rad(0.9) * sway);
+	put("Spine1.r", frame_rot(lean * 0.8, 0.0, 0.0));
+	wave("Spine1.r", 'x', 2, 0.0, -breath * 0.5);
+	put("Spine2.r", frame_rot(lean, 0.0, 0.0));
+	wave("Spine2.r", 'x', 2, 0.0, -breath);
+	// the neck and the head: how far down they look, where they face, and the slow look about
+	const double yaw = Math::deg_to_rad(st.head_yaw);
+	put("Neck.r", frame_rot(Math::deg_to_rad(st.neck), yaw * 0.5, 0.0));
+	wave("Neck.r", 'y', 1, scan * 0.4, scan * 0.2);
+	put("Head.r", frame_rot(Math::deg_to_rad(st.head), yaw, 0.0));
+	wave("Head.r", 'y', 1, scan * 0.6, scan * 0.3);
+	wave("Head.r", 'x', 2, 0.0, breath * 0.4);
+	// the feet: planted, apart, one forward, toes out
+	const int lf = rig.role_bone[L_FOOT], rf = rig.role_bone[R_FOOT];
+	put("L.foot.p", Vector3(stance, 0.0, st.stagger_l));
+	put("R.foot.p", Vector3(-st.stance_r - (stance - st.stance_l), 0.0, -st.stagger_r));
+	put("LeftFoot.r", frame_rot(0.0, Math::deg_to_rad(st.toe_l), 0.0));
+	put("RightFoot.r", frame_rot(0.0, -Math::deg_to_rad(st.toe_r), 0.0));
+	put("L.knee.d", st.knee_l);
+	put("R.knee.d", st.knee_r);
+	// the arms: each bone aimed (the direction of the bone toward its child, in the character's frame: x left, y up, z forward)
+	auto aim = [&](int bone, int child, const Vector3 &target_frame) {
+		const Vector3 rest_dir = (rig.rest_global[child].origin - rig.rest_global[bone].origin).normalized();
+		return rig.to_frame(rotation_vector(swing_to(rest_dir, rig.from_frame(target_frame.normalized()))));
+	};
+	for (int s = 0; s < 2; ++s) {
+		const int arm = s == 0 ? L_ARM : R_ARM, fore = s == 0 ? L_FOREARM : R_FOREARM, hand = s == 0 ? L_HAND : R_HAND;
+		const Vector3 upper = aim(rig.role_bone[arm], rig.role_bone[fore], s == 0 ? st.upper_l : st.upper_r);
+		const Vector3 lower = aim(rig.role_bone[fore], rig.role_bone[hand], s == 0 ? st.fore_l : st.fore_r);
+		put(String(ROLE_NAMES[arm]) + ".r", upper);
+		put(String(ROLE_NAMES[fore]) + ".r", lower);
+		put(String(ROLE_NAMES[hand]) + ".r", lower);
+		wave(String(ROLE_NAMES[fore]) + ".r", 'x', 2, 0.0, breath * 0.3);
+	}
+	Dictionary channels;
+	for (const std::pair<const String, Series> &entry : series) {
+		PackedFloat64Array a;
+		a.resize(1 + 2 * harmonics);
+		for (int i = 0; i < 1 + 2 * harmonics; ++i) {
+			a[i] = entry.second.c[i];
+		}
+		channels[entry.first] = a;
+	}
+	const double rest_width = (rig.rest_global[lf].origin - rig.rest_global[rf].origin).dot(rig.left);
+	Dictionary contacts; // (both feet planted all through)
+	contacts["left_heel_strike"] = 0.0;
+	contacts["left_toe_off"] = 1.0;
+	contacts["right_heel_strike"] = 0.0;
+	contacts["right_toe_off"] = 1.0;
+	result["ok"] = true;
+	result["version"] = 1;
+	result["period"] = period;
+	result["cadence"] = 120.0 / period;
+	result["harmonics"] = harmonics;
+	result["leg_length"] = rig.leg_length;
+	result["step_width"] = rest_width + 2.0 * stance * rig.leg_length;
+	result["contacts"] = contacts;
+	result["channels"] = channels;
+	result["reference_start"] = 0.0;
+	result["reference_cyclic"] = true;
+	return result;
 }

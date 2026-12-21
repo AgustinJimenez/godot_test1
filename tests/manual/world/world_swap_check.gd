@@ -4,7 +4,6 @@ extends Node
 ## Prints WORLD_SWAP_CHECK PASS / FAIL.
 
 const LEVEL := preload("res://levels/procedural_world.tscn")
-const CATALOG := preload("res://characters/character_catalog.gd")
 
 
 func _ready() -> void:
@@ -28,7 +27,7 @@ func _run() -> void:
 	var before := _v2_count(player)
 	var swaps := 0
 	var after := before
-	for info: Dictionary in CATALOG.list_all().values():
+	for info: Dictionary in CharacterCatalog.list_all().values():
 		var path: String = info.get("model_path", "")
 		if not ResourceLoader.exists(path):
 			continue

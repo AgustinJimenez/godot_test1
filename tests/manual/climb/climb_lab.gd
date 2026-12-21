@@ -4,8 +4,6 @@ extends Node3D
 ## it prints one CLIMB_CHECK line. Interactive: walk and jump at the wall yourself.
 
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")
-const INSTALL_V2 := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
-const INSTALL_CLIMB := preload("res://actors/player/climb/player_climb_install.gd")
 
 const WALL_TOP := 2.5
 const WALL_HALF_WIDTH := 3.0
@@ -127,8 +125,8 @@ func _ready() -> void:
 	add_child(player)
 	player.global_position = START
 	player.floor_max_angle = deg_to_rad(60.0)
-	INSTALL_V2.install(player.body, player.skeleton)
-	climb = INSTALL_CLIMB.install(player)
+	FootIKV2InstallNative.install(player.body, player.skeleton)
+	climb = PlayerClimbInstall.install(player)
 	climb.motion_enabled = not ("--no-motion" in OS.get_cmdline_user_args())
 	if "--grab-key" in OS.get_cmdline_user_args() or "--grab-key-no-hold" in OS.get_cmdline_user_args(): # (the mid-air catch needs the jump key held: `--grab-key` holds it through the jump, `--grab-key-no-hold` taps it, so the ledge is never caught)
 		climb.grab_mode = PlayerClimb.GrabMode.KEY
@@ -512,7 +510,7 @@ func _finish() -> void:
 		_failures.append("the fingers on the ledge: %.3f..%.3f m from its top (limits %.3f..%.3f)" % [_finger_gap_min, _finger_gap_max, FINGER_GAP_MIN, FINGER_GAP_MAX])
 	if _twist_peak < TWIST_MIN or _bob_high - _bob_low < BOB_MIN:
 		_failures.append("the shimmy is a rail: torso twist %.3f rad (wanted %.2f), hip bounce %.3f m (wanted %.2f)" % [_twist_peak, TWIST_MIN, _bob_high - _bob_low, BOB_MIN])
-	var lengths := climb.feet.step_lengths
+	var lengths: Array = climb.feet.step_lengths
 	if lengths.size() < FOOT_STEPS_MIN or (lengths.max() - lengths.min()) < FOOT_SPREAD_MIN:
 		_failures.append("the feet step like clockwork: %d steps, lengths %.2f..%.2f m (wanted %d+ steps, a spread of %.2f m)" % [lengths.size(), lengths.min() if not lengths.is_empty() else 0.0, lengths.max() if not lengths.is_empty() else 0.0, FOOT_STEPS_MIN, FOOT_SPREAD_MIN])
 	if _antic_frames < ANTIC_FRAMES_MIN or _antic_weight < ANTIC_WEIGHT_MIN:
@@ -733,7 +731,7 @@ func _measure_knees() -> void:
 		print("  WRIST_L ", snappedf(climb.hands.debug_wrist[&"left"].y - 2.5, 0.001), " target ", snappedf(climb.hands.targets[&"left"].y - 2.5, 0.001), " palm_len ", climb.hands.palm_length(), " hook ", climb.ledge_hands.hook); print("LEDGE_HANDS amount ", climb.ledge_hands.amount, " plane ", climb.ledge_hands.plane_y, " gaps ", climb.ledge_hands.debug_gap)
 	if player == null or climb == null or climb.state != PlayerClimb.State.HANG or not _phase in ["hang", "shimmy"]:
 		return
-	var bones := climb.hands.debug_bones
+	var bones: Variant = climb.hands.debug_bones
 	for side in ["Left", "Right"]:
 		if not (bones.has(side + "UpLeg") and bones.has(side + "Leg") and bones.has(side + "Foot")):
 			continue

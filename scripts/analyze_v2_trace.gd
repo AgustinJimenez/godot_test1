@@ -64,6 +64,9 @@ func _init() -> void:
 	if opts.has("slide"):
 		_cmd_slide(frames)
 		ran = true
+	if opts.has("still"):
+		_cmd_still(frames)
+		ran = true
 	if opts.has("vertical"):
 		_cmd_vertical(frames)
 		ran = true
@@ -105,7 +108,7 @@ func _parse_args() -> Dictionary:
 				i += 1
 				opts["step"] = maxi(1, raw[i].to_int() if i < raw.size() else 20)
 			"--segments", "--tips", "--released", "--body", "--misses", "--snaps", "--vertical", \
-			"--slide", "--landing":
+			"--slide", "--landing", "--still":
 				opts[String(raw[i]).trim_prefix("--")] = true
 		i += 1
 	return opts
@@ -490,6 +493,50 @@ func _cmd_slide(frames: Array[Dictionary]) -> void:
 		print("%-8s %5d  %.3f / %.3f / %.3f     %5.0f                 %.2f (median)" % [key,
 				slides.size(), _median(slides), _percentile(slides, 0.95),
 				_percentile(slides, 1.0), _median(lengths), _median(speeds)])
+
+
+# ── --still ───────────────────────────────────────────────────────────────────────────
+## If the body moves, it must be walking: frames where the root travels over STILL_MOVE_SPEED
+## (horizontal, m/s) while a clip of a body that stands still plays (idle, a landing), longer than
+## STILL_GRACE_FRAMES in a row (the clip changes a few frames after the speed does). The spawn's
+## few-cm drop used to hold the landing clip while the body walked off at 3.2 m/s: it skated.
+## One line: `STILL_CLIP_MOVING frames=N worst_run=N clips=name:count ...` (the suite greps it).
+const STILL_MOVE_SPEED := 0.6
+const STILL_GRACE_FRAMES := 4
+
+func _cmd_still(frames: Array[Dictionary]) -> void:
+	var counts := {}
+	var total := 0
+	var worst := 0
+	var run := 0
+	var run_clip := ""
+	var previous: Dictionary = {}
+	for record: Dictionary in frames:
+		var clip := _anim(record)
+		var skating := false
+		if not previous.is_empty() and int(record.get("frame", 0)) == int(previous.get("frame", -9)) + 1:
+			var a: Array = record.get("root", [])
+			var b: Array = previous.get("root", [])
+			if a.size() == 3 and b.size() == 3:
+				var speed := Vector2(float(a[0]) - float(b[0]), float(a[2]) - float(b[2])).length() * 60.0
+				skating = speed > STILL_MOVE_SPEED and (clip.contains("idle") or clip.contains("land"))
+		previous = record
+		if skating and clip == run_clip:
+			run += 1
+		elif skating:
+			run = 1
+			run_clip = clip
+		else:
+			run = 0
+			run_clip = ""
+		if run > STILL_GRACE_FRAMES:
+			total += 1
+			counts[clip] = int(counts.get(clip, 0)) + 1
+		worst = maxi(worst, run)
+	var parts: PackedStringArray = []
+	for clip: String in counts:
+		parts.append("%s:%d" % [clip, int(counts[clip])])
+	print("STILL_CLIP_MOVING frames=%d worst_run=%d clips=%s" % [total, worst, " ".join(parts) if not parts.is_empty() else "-"])
 
 
 func _add_slide(groups: Dictionary, kind: String, slide: float, length: int) -> void:

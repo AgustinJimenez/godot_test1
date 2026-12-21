@@ -1,11 +1,6 @@
-[gd_scene load_steps=22 format=3]
+[gd_scene load_steps=19 format=3]
 
-[ext_resource type="Script" path="res://actors/player/player.gd" id="1_player"]
-[ext_resource type="Script" path="res://actors/player/player_body.gd" id="1_body"]
 [ext_resource type="PackedScene" path="res://ui/hud.tscn" id="2_hud"]
-[ext_resource type="Script" path="res://components/inventory.gd" id="3_inventory"]
-[ext_resource type="Script" path="res://components/health.gd" id="4_health"]
-[ext_resource type="Script" path="res://actors/player/weapon_pistol.gd" id="5_weapon"]
 [ext_resource type="PackedScene" path="res://assets/models/weapons/pistol.glb" id="6_pistol_model"]
 [ext_resource type="PackedScene" path="res://assets/models/weapons/machine_gun.glb" id="20_mg_model"]
 [ext_resource type="Resource" path="res://items/machine_gun.tres" id="21_mg_item"]
@@ -14,9 +9,6 @@
 [ext_resource type="AudioStream" path="res://assets/sfx/pistol_fire.wav" id="9_fire_sfx"]
 [ext_resource type="AudioStream" path="res://assets/sfx/pistol_dry.wav" id="10_dry_sfx"]
 [ext_resource type="AudioStream" path="res://assets/sfx/pistol_reload.wav" id="11_reload_sfx"]
-[ext_resource type="Script" path="res://components/melee_weapon.gd" id="12_melee"]
-[ext_resource type="Script" path="res://actors/player/climb/climb_toggle.gd" id="13_climb_toggle"]
-[ext_resource type="Script" path="res://actors/player/foot_ik/foot_ik_recorder.gd" id="14_foot_ik_recorder"]
 [ext_resource type="Resource" path="res://items/stats/pistol_9mm_stats.tres" id="97_pistol_stats"]
 [ext_resource type="Resource" path="res://items/stats/machine_gun_stats.tres" id="98_mg_stats"]
 
@@ -27,18 +19,16 @@ height = 1.8
 [sub_resource type="SphereShape3D" id="Sphere_uncrouch"]
 radius = 0.3
 
-[node name="Player" type="CharacterBody3D"]
+[node name="Player" type="Player"]
 collision_layer = 2
 collision_mask = 1
-script = ExtResource("1_player")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
 shape = SubResource("Capsule_player")
 
-[node name="Body" type="Node3D" parent="."]
+[node name="Body" type="PlayerBody" parent="."]
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0.05)
-script = ExtResource("1_body")
 
 [node name="HeadPivot" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.7, 0)
@@ -64,9 +54,8 @@ target_position = Vector3(0, 0, -2.2)
 collision_mask = 9
 collide_with_areas = true
 
-[node name="WeaponRig" type="Node3D" parent="HeadPivot/Camera3D"]
+[node name="WeaponRig" type="PistolWeapon" parent="HeadPivot/Camera3D"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.2, -0.19, -0.42)
-script = ExtResource("5_weapon")
 weapon_item = ExtResource("7_pistol_item")
 ammo_item = ExtResource("8_ammo_item")
 hip_position = Vector3(0.2, -0.19, -0.42)
@@ -95,9 +84,8 @@ volume_db = -8.0
 stream = ExtResource("11_reload_sfx")
 volume_db = -8.0
 
-[node name="MachineGunRig" type="Node3D" parent="HeadPivot/Camera3D"]
+[node name="MachineGunRig" type="PistolWeapon" parent="HeadPivot/Camera3D"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.22, -0.2, -0.5)
-script = ExtResource("5_weapon")
 weapon_item = ExtResource("21_mg_item")
 ammo_item = ExtResource("8_ammo_item")
 damage = 14.0
@@ -152,20 +140,15 @@ shape = SubResource("Sphere_uncrouch")
 target_position = Vector3(0, 0.65, 0)
 collision_mask = 1
 
-[node name="Inventory" type="Node" parent="."]
-script = ExtResource("3_inventory")
+[node name="Inventory" type="Inventory" parent="."]
 
-[node name="MeleeWeapon" type="Node" parent="."]
-script = ExtResource("12_melee")
+[node name="MeleeWeapon" type="MeleeWeapon" parent="."]
 
-[node name="ClimbToggle" type="Node" parent="."]
-script = ExtResource("13_climb_toggle")
+[node name="ClimbToggle" type="ClimbToggle" parent="."]
 
-[node name="FootIkRecorder" type="Node" parent="."]
-script = ExtResource("14_foot_ik_recorder")
+[node name="FootIkRecorder" type="FootIkRecorder" parent="."]
 
-[node name="Health" type="Node" parent="."]
-script = ExtResource("4_health")
+[node name="Health" type="Health" parent="."]
 max_health = 100.0
 
 [node name="HUD" parent="." instance=ExtResource("2_hud")]

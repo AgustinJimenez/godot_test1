@@ -5,7 +5,6 @@ extends RefCounted
 ## The editor owns preview state and interaction. This helper mutates only the supplied automatic
 ## offset arrays and asks the editor to rebuild geometry between dependent solver stages.
 
-const FIT_GEOMETRY := preload("res://ui/outfit_fit/geometry.gd")
 const OUTFIT_LAYERS := preload("res://ui/outfit_fit/layers.gd")
 const OUTFIT_COMPONENTS := preload("res://ui/outfit_fit/components.gd")
 
@@ -83,10 +82,10 @@ static func run(
 						surface, filter_component if filter_enabled else -1)
 				var vertices: PackedVector3Array = surface["vertices"]
 				var arrays: Array = surface["arrays"]
-				var world_vertices := FIT_GEOMETRY.skin_vertices_world(mesh_instance, arrays)
-				var regions := FIT_GEOMETRY.vertex_regions(mesh_instance, arrays)
-				var smooth_surface := FIT_GEOMETRY.is_leg_surface(regions)
-				var intersections := FIT_GEOMETRY.find_intersections(
+				var world_vertices := OutfitFitGeometry.skin_vertices_world(mesh_instance, arrays)
+				var regions := OutfitFitGeometry.vertex_regions(mesh_instance, arrays)
+				var smooth_surface := OutfitFitGeometry.is_leg_surface(regions)
+				var intersections := OutfitFitGeometry.find_intersections(
 						world_vertices,
 						arrays[Mesh.ARRAY_INDEX] as PackedInt32Array,
 						body_triangles,
@@ -124,7 +123,7 @@ static func run(
 					if error <= 0.0:
 						continue
 					if smooth_surface:
-						projection = FIT_GEOMETRY.outer_body_projection(
+						projection = OutfitFitGeometry.outer_body_projection(
 								current_world, body_triangles, body_grid,
 								body_cell_size, search_radius, body_normal_sign,
 								regions[vertex_index])
@@ -150,7 +149,7 @@ static func run(
 					if iteration == 0:
 						adjusted += 1
 				if smooth_surface:
-					corrections = FIT_GEOMETRY.smooth_offsets(
+					corrections = OutfitFitGeometry.smooth_offsets(
 							vertices,
 							arrays[Mesh.ARRAY_INDEX] as PackedInt32Array,
 							corrections,
@@ -202,7 +201,7 @@ static func _contact_error(
 ) -> float:
 	if enforce_clearance and not intersects:
 		return maxf(clearance + RIGID_CLEARANCE_MARGIN - signed_distance, 0.0)
-	return FIT_GEOMETRY.clipping_error(
+	return OutfitFitGeometry.clipping_error(
 			signed_distance, clearance, intersects, COLLISION_STEP)
 
 
@@ -253,8 +252,8 @@ static func _resolve_body_intersections(
 				var allowed_vertices := OUTFIT_COMPONENTS.vertex_set(
 						surface, filter_component if filter_enabled else -1)
 				var arrays: Array = surface["arrays"]
-				var world_vertices := FIT_GEOMETRY.skin_vertices_world(mesh_instance, arrays)
-				var intersections := FIT_GEOMETRY.find_intersections(
+				var world_vertices := OutfitFitGeometry.skin_vertices_world(mesh_instance, arrays)
+				var intersections := OutfitFitGeometry.find_intersections(
 						world_vertices,
 						arrays[Mesh.ARRAY_INDEX] as PackedInt32Array,
 						body_triangles,

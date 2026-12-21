@@ -1,5 +1,5 @@
 extends PanelContainer
-## Session settings shared by both V2 takes.
+## The reel builds separate panels so each group keeps its own session settings.
 
 signal edited(key: String)
 signal glance_requested
@@ -20,13 +20,16 @@ const CONTROLS := {
 	"glance": ["Gesture blend", 0, 100, 5, 80, "%d%%"],
 }
 
+var _controls: Dictionary
 var values := {}
 var _sliders := {}
 var _labels := {}
 var glance_button := Button.new()
 
 
-func build(style: StyleBoxFlat) -> void:
+func build(style: StyleBoxFlat, walk_controls: Dictionary = {}) -> void:
+	var walking := not walk_controls.is_empty()
+	_controls = walk_controls if walking else CONTROLS
 	position = Vector2(20, 144)
 	custom_minimum_size.x = 404
 	add_theme_stylebox_override("panel", style)
@@ -36,19 +39,19 @@ func build(style: StyleBoxFlat) -> void:
 	var header := HBoxContainer.new()
 	rows.add_child(header)
 	var title := Label.new()
-	title.text = "Idle tuning"
+	title.text = "Walk tuning" if walking else "Idle tuning"
 	title.add_theme_color_override("font_color", Color("9ce4db"))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
-	glance_button.text = "Look over shoulder"
+	glance_button.text = "Glance now" if walking else "Look over shoulder"
 	glance_button.pressed.connect(func() -> void: glance_requested.emit())
 	header.add_child(glance_button)
 	var reset := Button.new()
 	reset.text = "Reset"
 	reset.pressed.connect(_reset)
 	header.add_child(reset)
-	for key: String in CONTROLS:
-		var spec: Array = CONTROLS[key]
+	for key: String in _controls:
+		var spec: Array = _controls[key]
 		var row := HBoxContainer.new()
 		rows.add_child(row)
 		var caption := Label.new()
@@ -70,7 +73,8 @@ func build(style: StyleBoxFlat) -> void:
 		row.add_child(label)
 		_labels[key] = label
 	var note := Label.new()
-	note.text = "Intervals count breaths. Sway uses free cycles."
+	note.text = ("Angles add to the recorded walk." if walking else
+			"Intervals count breaths. Sway uses free cycles.")
 	note.add_theme_font_size_override("font_size", 14)
 	rows.add_child(note)
 	_reset()
@@ -78,7 +82,7 @@ func build(style: StyleBoxFlat) -> void:
 
 func _change(value: float, key: String, notify: bool = true) -> void:
 	values[key] = value
-	var fmt: String = CONTROLS[key][5]
+	var fmt: String = _controls[key][5]
 	if key.ends_with("_gap"):
 		_labels[key].text = fmt % [value, value + (3 if key == "deep_gap" else 4)]
 	else:
@@ -88,8 +92,8 @@ func _change(value: float, key: String, notify: bool = true) -> void:
 
 
 func _reset() -> void:
-	for key: String in CONTROLS:
-		var value: float = CONTROLS[key][4]
+	for key: String in _controls:
+		var value: float = _controls[key][4]
 		_sliders[key].set_value_no_signal(value)
 		_change(value, key, false)
 	edited.emit("reset")

@@ -1,11 +1,8 @@
-[gd_resource type="Resource" script_class="EnemyDef" format=3]
+[gd_resource type="EnemyDef" format=3]
 
-[ext_resource type="Script" path="res://systems/enemies/attack_def.gd" id="1_oeig1"]
-[ext_resource type="Script" path="res://systems/enemies/enemy_def.gd" id="2_2pgvj"]
 [ext_resource type="PackedScene" path="res://assets/models/animals/bear.glb" id="3_cpomy"]
 
-[sub_resource type="Resource" id="Resource_dwqi4"]
-script = ExtResource("1_oeig1")
+[sub_resource type="AttackDef" id="Resource_dwqi4"]
 attack_name = &"swipe"
 clip = &"attack_swipe"
 damage = 36.0
@@ -17,8 +14,7 @@ cooldown = 2.2
 knockback = 6.0
 stagger = 0.6
 
-[sub_resource type="Resource" id="Resource_fiph8"]
-script = ExtResource("1_oeig1")
+[sub_resource type="AttackDef" id="Resource_fiph8"]
 attack_name = &"bite"
 clip = &"attack_bite"
 damage = 28.0
@@ -32,7 +28,6 @@ stagger = 0.4
 weight = 0.5
 
 [resource]
-script = ExtResource("2_2pgvj")
 id = &"bear"
 display_name = "Brown bear"
 archetype = 1
@@ -69,7 +64,7 @@ vision_angle_deg = 120.0
 notice_time = 1.0
 smell_range = 22.0
 lose_interest_time = 12.0
-attacks = Array[ExtResource("1_oeig1")]([SubResource("Resource_dwqi4"), SubResource("Resource_fiph8")])
+attacks = Array[AttackDef]([SubResource("Resource_dwqi4"), SubResource("Resource_fiph8")])
 flinch_damage = 60.0
 territory_radius = 9.0
 sounds = {

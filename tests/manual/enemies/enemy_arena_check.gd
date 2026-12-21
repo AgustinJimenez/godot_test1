@@ -92,7 +92,7 @@ func _run() -> void:
 	add_child(biter)
 	biter.global_position = Vector3(0, 0, -2.2)
 	biter.rotation_degrees.y = 180.0  # faces the player (+Z)
-	var player_hp := player.health.current
+	var player_hp: float = player.health.current
 	var staggered := [false]
 	player.staggered.connect(func(_v: Vector3) -> void: staggered[0] = true)
 	await _frames(240)

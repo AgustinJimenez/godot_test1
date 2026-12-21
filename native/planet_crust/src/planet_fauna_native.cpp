@@ -1,4 +1,5 @@
 #include "planet_fauna_native.h"
+#include "mesh_builder_native.h"
 
 #include "flora_meshes_native.h"
 #include "planet_world_native.h"
@@ -16,13 +17,11 @@ using namespace godot;
 static const double TAU_D = 6.283185307179586476925286766559;
 static const double PI_D = 3.14159265358979323846;
 
-// MeshBuilder (GDScript, the world's mesh maker): made through its script
-static Ref<RefCounted> new_builder() {
-	static Ref<Script> script;
-	if (script.is_null()) {
-		script = ResourceLoader::get_singleton()->load("res://systems/world_gen/mesh_builder.gd");
-	}
-	return script->call("new");
+// MeshBuilder (the world's mesh maker, native)
+static Ref<MeshBuilder> new_builder() {
+	Ref<MeshBuilder> builder;
+	builder.instantiate();
+	return builder;
 }
 
 static Color rgb(double p_r, double p_g, double p_b) {
@@ -42,7 +41,7 @@ void PlanetFauna::_bind_methods() {
 }
 
 Ref<ArrayMesh> PlanetFauna::make_deer() const {
-	Ref<RefCounted> builder = new_builder();
+	Ref<MeshBuilder> builder = new_builder();
 	Ref<RandomNumberGenerator> r = seeded(7);
 	const Color fur = rgb(0.55, 0.38, 0.22);
 	const Color belly = rgb(0.82, 0.72, 0.55);
@@ -63,13 +62,13 @@ Ref<ArrayMesh> PlanetFauna::make_deer() const {
 }
 
 Ref<ArrayMesh> PlanetFauna::make_leg() const {
-	Ref<RefCounted> builder = new_builder();
+	Ref<MeshBuilder> builder = new_builder();
 	builder->call("add_frustum", Vector3(0.0, -0.95, 0.0), 0.95, 0.04, 0.07, 5, rgb(0.2, 0.15, 0.1), rgb(0.45, 0.31, 0.18));
 	return builder->call("commit");
 }
 
 Ref<ArrayMesh> PlanetFauna::make_rabbit() const {
-	Ref<RefCounted> builder = new_builder();
+	Ref<MeshBuilder> builder = new_builder();
 	Ref<RandomNumberGenerator> r = seeded(11);
 	const Color fur = rgb(0.62, 0.55, 0.45);
 	builder->call("add_blob", Vector3(0.0, 0.17, 0.0), Vector3(0.2, 0.15, 0.13), fur.darkened(0.1f), fur, r, 0.05);

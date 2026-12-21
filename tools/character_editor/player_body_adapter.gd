@@ -20,15 +20,13 @@ extends CharacterAdapter
 
 const _MODEL_PATH := (
 		"res://assets/models/pistol_starter/Animation/In-Place/W1_Stand_Aim_Idle_IPC.fbx")
-const _SCRIPT_PATH := "res://actors/player/player_body.gd"
 const _BONE_PREFIX := ""
 
 
 static func create(parent: Node3D, at_position: Vector3) -> PlayerBodyAdapter:
-	var instance := Node3D.new()
+	var instance := PlayerBody.new()
 	instance.name = &"Body"
 	instance.position = at_position
-	instance.set_script(load(_SCRIPT_PATH))
 	# Already player_body.gd's own default - set explicitly anyway so this
 	# tool's behavior stays pinned to MotusMan specifically even if that
 	# script's default is ever repointed at a different character.

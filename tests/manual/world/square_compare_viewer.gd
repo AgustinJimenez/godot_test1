@@ -119,9 +119,9 @@ func _ready() -> void:
 			_save_bake = argument.substr(12)
 		elif argument.begins_with("--param="):
 			var pair := argument.substr(8).split(":")
-			for index in BoulderParams.LIST.size():
-				if BoulderParams.LIST[index][0] == pair[0]:
-					BoulderParams.values[index] = float(pair[1])
+			for index in BoulderParams.list().size():
+				if BoulderParams.list()[index][0] == pair[0]:
+					BoulderParams.set_value(index, float(pair[1]))
 		elif argument == "--object":
 			_object_mode = true
 		elif argument.begins_with("--seed="):
@@ -129,7 +129,7 @@ func _ready() -> void:
 		elif argument.begins_with("--res="):
 			_resolution = int(argument.get_slice("=", 1))
 		elif argument == "--no-match":
-			ColourMatch.enabled = false
+			ColourMatch.set_enabled(false)
 		elif argument == "--no-turn":
 			_turn = false
 		elif argument == "--no-pom":
@@ -225,11 +225,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			await _show()
 		KEY_C:
 			var text := ""
-			for index in BoulderParams.LIST.size():
-				text += "%s=%.4f " % [BoulderParams.LIST[index][0], BoulderParams.values[index]]
+			for index in BoulderParams.list().size():
+				text += "%s=%.4f " % [BoulderParams.list()[index][0], BoulderParams.get_value(index)]
 			DisplayServer.clipboard_set(text)
 		KEY_R:
-			BoulderParams.values = BoulderParams.defaults()
+			BoulderParams.set_values(BoulderParams.defaults())
 			_sync_sliders()
 			await _rebake()
 		KEY_ESCAPE:
@@ -258,7 +258,7 @@ func _show() -> void:
 
 
 func _build_panel() -> void:
-	## The boulder's numbers as sliders (BoulderParams.LIST); the bake is redone when one is let go.
+	## The boulder's numbers as sliders (BoulderParams.list()); the bake is redone when one is let go.
 	_panel = PanelContainer.new()
 	_panel.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
 	_panel.offset_left = -270.0
@@ -275,10 +275,10 @@ func _build_panel() -> void:
 	var hint := Label.new()
 	hint.text = "boulder numbers (R reset, C copy): only those that change the bake"
 	box.add_child(hint)
-	for index in BoulderParams.LIST.size():
-		var entry: Array = BoulderParams.LIST[index]
+	for index in BoulderParams.list().size():
+		var entry: Array = BoulderParams.list()[index]
 		var label := Label.new()
-		label.text = "%s  %.3f" % [entry[0], BoulderParams.values[index]]
+		label.text = "%s  %.3f" % [entry[0], BoulderParams.get_value(index)]
 		label.add_theme_font_size_override(&"font_size", 12)
 		box.add_child(label)
 		label.visible = BoulderParams.is_live(entry[0])
@@ -287,7 +287,7 @@ func _build_panel() -> void:
 		slider.min_value = entry[2]
 		slider.max_value = entry[3]
 		var span := float(entry[3]) - float(entry[2])
-		slider.step = 1.0 if BoulderParams.SWITCHES.has(entry[0]) else span / 200.0
+		slider.step = 1.0 if BoulderParams.switches().has(entry[0]) else span / 200.0
 		slider.value_changed.connect(_on_slider.bind(index, label))
 		slider.drag_ended.connect(func(_changed: bool) -> void: _rebake())
 		slider.visible = BoulderParams.is_live(entry[0])
@@ -297,15 +297,15 @@ func _build_panel() -> void:
 
 
 func _on_slider(value: float, index: int, label: Label) -> void:
-	BoulderParams.values[index] = value
-	label.text = "%s  %.3f" % [BoulderParams.LIST[index][0], value]
+	BoulderParams.set_value(index, value)
+	label.text = "%s  %.3f" % [BoulderParams.list()[index][0], value]
 	if index == BoulderParams.traced_index():
 		_show_live_sliders()
 
 
 func _sync_sliders() -> void:
 	for index in _sliders.size():
-		_sliders[index].value = BoulderParams.values[index]
+		_sliders[index].value = BoulderParams.get_value(index)
 
 
 func _rebake() -> void:
@@ -407,7 +407,7 @@ func _bake(kind: String, surface: String) -> Image:
 
 func _show_live_sliders() -> void:
 	for i in _sliders.size():
-		var live := BoulderParams.is_live(BoulderParams.LIST[i][0])
+		var live := BoulderParams.is_live(BoulderParams.list()[i][0])
 		_sliders[i].visible = live
 		_labels[i].visible = live
 
@@ -502,7 +502,7 @@ func _show_rock(slot: int) -> void:
 	WorldWind.set_realism(1.0)
 	if _atlas == null:
 		_atlas = Image.load_from_file("res://assets/textures/rock/rock_atlas.png")
-	var size := RockBaker.SIZE
+	var size := 1024 # a tile of the rock atlas (RockBaker bakes at this size)
 	var photo := _atlas.get_region(Rect2i((slot % 3) * size, (slot / 3) * size, size, size))
 	var ours: Image = _baked.get_image() if _baked != null else photo
 	var variants := FloraMeshes.variant_count(FloraMeshes.Kind.ROCK)

@@ -4,8 +4,6 @@ extends Node3D
 ## sideways, diagonally and back down; it prints one WALL_CHECK line.
 
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")
-const INSTALL_V2 := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
-const INSTALL_CLIMB := preload("res://actors/player/climb/player_climb_install.gd")
 
 const WALL_X := 8.0
 const WALL_TOP := 6.0
@@ -56,8 +54,8 @@ func _ready() -> void:
 	player = PLAYER_SCENE.instantiate() as Player
 	add_child(player)
 	player.global_position = START
-	INSTALL_V2.install(player.body, player.skeleton)
-	climb = INSTALL_CLIMB.install(player)
+	FootIKV2InstallNative.install(player.body, player.skeleton)
+	climb = PlayerClimbInstall.install(player)
 	if "--wall-shots" in OS.get_cmdline_user_args():
 		var camera := Camera3D.new()
 		add_child(camera)

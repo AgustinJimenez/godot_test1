@@ -4,7 +4,6 @@ extends Node
 ## godot --headless --fixed-fps 60 --path . res://tests/manual/locomotion/direction_change_lab.tscn -- --direction-check [--no-lean] [--joint-log]
 
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")
-const INSTALL_V2 := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
 const RECORDER := preload("res://tests/manual/animation/skeleton_joint_recorder.gd")
 ## Each leg of the run: [name, input (x right, y back: -1 is forward), sprint, frames].
 const LEGS := [
@@ -58,7 +57,7 @@ func _ready() -> void:
 	player.third_person_start = true
 	add_child(player)
 	player.global_position = Vector3(0.0, 0.05, 0.0)
-	INSTALL_V2.install(player.body, player.skeleton)
+	FootIKV2InstallNative.install(player.body, player.skeleton)
 	player.inertia_lean_enabled = not _no_lean
 	player.run_stop_enabled = not _no_stop
 	_log = RECORDER.new().setup(player.skeleton, "direction", "--joint-log=trace" in args, player.body.anim_player)

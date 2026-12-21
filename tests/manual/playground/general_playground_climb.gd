@@ -5,7 +5,6 @@ extends Node
 ## Flags: `--old-idle` (the imported idle instead of the generated one), `--climb-start` (start in the course).
 
 const TELEPORT_PAD := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_teleport_pad.gd")
-const INSTALL_CLIMB := preload("res://actors/player/climb/player_climb_install.gd")
 const ORIGIN := Vector3(0.0, 0.0, 150.0) ## the climb area's origin: its floor starts at the edge of the lab's 340 x 240 m floor (z 120) and goes on south, one walkable ground
 const ENTRY_PAD := Vector3(-3.0, 0.0, 9.0) ## in the main area, beside the ragdoll pad (3, 0, 9)
 const OWN_FLAGS := ["--smoke", "--pool-check", "--idle-check", "--perf", "--climb-start"]
@@ -43,7 +42,7 @@ func _ready() -> void:
 	if player == null:
 		return
 	if player.climb == null:
-		INSTALL_CLIMB.install(player)
+		PlayerClimbInstall.install(player)
 	player.body.generated_idle_enabled = not "--old-idle" in _args # (the generated idle with its breaths, head turns, sways and weight shifts)
 	course.attach_player(player)
 	_area_signs(lab)

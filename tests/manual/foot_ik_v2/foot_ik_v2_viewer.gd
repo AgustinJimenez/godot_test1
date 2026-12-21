@@ -6,7 +6,6 @@ extends Node3D
 ## Headless: 240 frames, then per animation the IK passes and the worst ON-vs-OFF pose
 ## difference per bone (frames 120+, the OFF twin is a disabled v2 that publishes the raw pose).
 
-const INSTALL := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
 const SPACING := 2.2
 const LABEL_HEIGHT := 2.25
 const SETTLE_FRAMES := 120 # the worst-case run ignores the start-up
@@ -46,7 +45,7 @@ var _speeds: Array[float] = []
 
 
 func _ready() -> void:
-	PlayerTempWalk.use_in_headless = "--temp-walk" in OS.get_cmdline_user_args()
+	PlayerTempWalk.set_use_in_headless("--temp-walk" in OS.get_cmdline_user_args())
 	var count := ANIMATIONS.size() * 2
 	if embedded:
 		_camera.free() # never added to the tree: would leak at exit
@@ -238,7 +237,7 @@ func _build_dummy(index: int, data: Array, ik_on: bool, count: int) -> void:
 	body.name = &"Body"
 	root.add_child(body)
 	body.play_debug_anim(data[1] as StringName, 0.0)
-	var v2 := INSTALL.install(body, body.skeleton)
+	var v2 := FootIKV2InstallNative.install(body, body.skeleton)
 	if ik_on:
 		_modifiers.append(v2)
 		_off_mods.append(_pending_off)

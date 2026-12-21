@@ -629,15 +629,17 @@ func _dump_ticks() -> void: ## per recorded tick: the left foot bone and the tip
 		var tops: Array = f["tops"]
 		var detail_lines := str(f["detail"]).split("\n")
 		var left_line := ""
+		var mesh_text := ""
 		for line: String in detail_lines:
 			if line.begins_with("L(blue)" if _dump_side() == &"left" else "R(orange)"):
 				left_line = line.substr(0, 150)
+				mesh_text = line.substr(line.find("| mesh ")) if line.contains("| mesh ") else ""
 		var d: Dictionary = f["debug"][_dump_side()]
 		var tp: Vector3 = d["target"]
 		var an: Vector3 = d["ankle"]
 		var tip_pos: Vector3 = (tops[0][0] as Transform3D).origin
 		print("IK_DUMP t%d foot(%.3f,%.3f,%.3f) target(%.3f,%.3f,%.3f) clipankle(%.3f,%.3f,%.3f) ground %s look %.3f plant %.2f toe %.3f %s shift %s stshift %s surf %s" % [t, foot.x, foot.y, foot.z, tp.x, tp.y, tp.z, an.x, an.y, an.z, d["ground"], d["look"], d["plant"], d["toe"], d["state"], d["shift"], d["stshift"], d["surface"]])
-		print("      ", left_line.substr(0, 110))
+		print("      ", left_line.substr(0, 110), " ", mesh_text)
 
 
 func _dump_summary() -> void: ## over the recorded walk: per foot, the CLIP / FLOAT ticks and the one-tick jumps of the foot bone (> 4 cm up, > 6 cm in all)

@@ -1,4 +1,5 @@
 #include "planet_tile_native.h"
+#include "mesh_builder_native.h"
 
 #include "planet_scatter_script_native.h"
 
@@ -24,13 +25,11 @@ static Ref<Resource> load_res(const String &p_path) {
 	return ResourceLoader::get_singleton()->load(p_path);
 }
 
-// MeshBuilder (GDScript, the world's mesh maker): made through its script
-static Ref<RefCounted> new_builder() {
-	static Ref<Script> script;
-	if (script.is_null()) {
-		script = load_res("res://systems/world_gen/mesh_builder.gd");
-	}
-	return script->call("new");
+// MeshBuilder (the world's mesh maker, native)
+static Ref<MeshBuilder> new_builder() {
+	Ref<MeshBuilder> builder;
+	builder.instantiate();
+	return builder;
 }
 
 void PlanetTile::_bind_methods() {
@@ -186,7 +185,7 @@ PlanetTile *PlanetTile::build(int64_t p_f, int64_t p_lvl, int64_t p_x, int64_t p
 	if (!voxel) {
 		PackedVector3Array packed_normals = crust->grid_normals(packed_positions, cells);
 		PackedColorArray packed_colours = crust->ground_colours(packed_dirs, heights, packed_normals, cells);
-		Ref<RefCounted> builder = new_builder();
+		Ref<MeshBuilder> builder = new_builder();
 		PackedByteArray materials = crust->ground_materials(packed_dirs, heights, packed_normals, cells);
 		Dictionary made = crust->triangles(packed_positions, packed_normals, packed_colours, cells, p_collide ? 0.0 : skirt_drop(), materials);
 		builder->call("append_smooth", made["vertices"], made["normals"], made["colours"], made["custom"], made.get("custom1", PackedByteArray()),
@@ -301,7 +300,7 @@ void PlanetTile::add_water_mesh(Object *p_builder, const Ref<ShaderMaterial> &p_
 // The sea over this tile: a coarse patch at sea level, bent like the ground.
 void PlanetTile::add_sea(const PackedVector3Array &p_dirs, int p_cells, const PackedFloat32Array &p_heights) {
 	Dictionary made = noise_->get_water_native()->sea_mesh(p_dirs, p_cells, size, settings_->get_radius(), settings_->get_sea_level(), origin, e1, centre, e3, p_heights);
-	Ref<RefCounted> builder = new_builder();
+	Ref<MeshBuilder> builder = new_builder();
 	builder->call("append_water", made["vertices"], made["normals"], made["colours"]);
 	add_water_mesh(builder.ptr(), water_material());
 }
@@ -315,7 +314,7 @@ void PlanetTile::add_crust_rivers(const PackedVector3Array &p_dirs, const Packed
 	PackedVector3Array samples = noise_->get_native()->river_waters(p_dirs);
 	int cells = (int)settings_->get_tile_cells();
 	Dictionary made = noise_->get_water_native()->river_mesh(p_dirs, p_heights, samples, cells, settings_->get_radius(), settings_->get_sea_level(), origin, e1, centre, e3);
-	Ref<RefCounted> builder = new_builder();
+	Ref<MeshBuilder> builder = new_builder();
 	builder->call("append_water", made["vertices"], made["normals"], made["colours"], made.get("uvs", PackedVector2Array()));
 	add_water_mesh(builder.ptr(), river_material());
 }

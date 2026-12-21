@@ -1,9 +1,7 @@
-[gd_scene load_steps=27 format=3]
+[gd_scene load_steps=23 format=3]
 
 [ext_resource type="PackedScene" path="res://levels/props/door.tscn" id="1_door"]
 [ext_resource type="PackedScene" path="res://levels/props/item_pickup.tscn" id="2_item_pickup"]
-[ext_resource type="Script" path="res://components/note.gd" id="3_note"]
-[ext_resource type="Script" path="res://components/interactable.gd" id="4_interactable"]
 [ext_resource type="Resource" path="res://items/battery.tres" id="5_battery"]
 [ext_resource type="Resource" path="res://items/keycard_maintenance.tres" id="6_keycard"]
 [ext_resource type="Resource" path="res://items/bandage.tres" id="7_bandage"]
@@ -13,9 +11,6 @@
 [ext_resource type="Resource" path="res://items/stick.tres" id="40_stick"]
 [ext_resource type="Resource" path="res://items/wayfarer_staff.tres" id="42_staff"]
 [ext_resource type="Resource" path="res://items/machine_gun.tres" id="41_machine_gun"]
-[ext_resource type="Script" path="res://levels/debug_mirror.gd" id="11_mirror_debug"]
-[ext_resource type="Script" path="res://actors/player/player_body.gd" id="13_body_script"]
-[ext_resource type="Script" path="res://levels/nav_bake.gd" id="14_nav_bake"]
 [ext_resource type="PackedScene" path="res://actors/npcs/humanoid_actor/humanoid_actor.tscn" id="15_npc"]
 [ext_resource type="PackedScene" path="res://levels/props/animation_station.tscn" id="16_animation_station"]
 
@@ -312,9 +307,8 @@ transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 8, 0, 0.2)
 [node name="Dummy3" parent="." instance=ExtResource("8_dummy")]
 transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 7.2, 0, 2.6)
 
-[node name="NavigationRegion3D" type="NavigationRegion3D" parent="."]
+[node name="NavigationRegion3D" type="NavBake" parent="."]
 navigation_mesh = SubResource("NavigationMesh_room")
-script = ExtResource("14_nav_bake")
 
 [node name="PatrolPoints" type="Node3D" parent="."]
 
@@ -335,11 +329,10 @@ collision_layer = 0
 collision_mask = 0
 patrol_points = [NodePath("../PatrolPoints/Point1"), NodePath("../PatrolPoints/Point2"), NodePath("../PatrolPoints/Point3")]
 
-[node name="NotePaper" type="Area3D" parent="."]
+[node name="NotePaper" type="Note" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 1.5, -18.7)
 collision_layer = 8
 collision_mask = 0
-script = ExtResource("3_note")
 text = "MAINTENANCE ROTA — WEEK 47
 
 Reyes hasn't shown since Tuesday. His cart is still in the corridor by B-wing.
@@ -354,20 +347,17 @@ mesh = SubResource("Mesh_paper")
 [node name="Collision" type="CollisionShape3D" parent="NotePaper"]
 shape = SubResource("Shape_paper")
 
-[node name="Interactable" type="Node" parent="NotePaper"]
-script = ExtResource("4_interactable")
+[node name="Interactable" type="Interactable" parent="NotePaper"]
 prompt = "Read note"
 
-[node name="Mirror" type="Node3D" parent="."]
+[node name="Mirror" type="DebugMirror" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, -4)
-script = ExtResource("11_mirror_debug")
 
 [node name="Screen" type="MeshInstance3D" parent="Mirror"]
 mesh = SubResource("Mesh_mirror")
 surface_material_override/0 = SubResource("Material_mirror_glass")
 
-[node name="MirrorBody" type="Node3D" parent="Mirror"]
-script = ExtResource("13_body_script")
+[node name="MirrorBody" type="PlayerBody" parent="Mirror"]
 
 [node name="PlaceholderCamera" type="Camera3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.7, 8.5)

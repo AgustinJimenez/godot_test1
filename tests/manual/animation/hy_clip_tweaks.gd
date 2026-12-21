@@ -10,8 +10,8 @@ signal changed
 signal variation_changed(on: bool, amount: float)
 
 const STORE := "res://assets/animation/gvhmr_pack/tweaks.json"
-const JOINTS := ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "Shoulder", "Arm", "ForeArm", "Hand", "UpLeg", "Leg", "Foot"]
-const SIDED := ["Shoulder", "Arm", "ForeArm", "Hand", "UpLeg", "Leg", "Foot"]
+const JOINTS := ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "Shoulder", "Arm", "ForeArm", "Hand", "HandThumb1", "HandThumb2", "UpLeg", "Leg", "Foot"] ## (HandThumb1 / 2: the thumb's base and middle joints; the clip needs a hand preset's thumb track)
+const SIDED := ["Shoulder", "Arm", "ForeArm", "Hand", "HandThumb1", "HandThumb2", "UpLeg", "Leg", "Foot"]
 const SIDES := ["Both", "Left", "Right"]
 
 var _skeleton: Skeleton3D
@@ -259,6 +259,10 @@ func _apply_role(clip: Animation, role: String, values: Array, axes: Dictionary)
 	var limb_local := Vector3.UP
 	if not children.is_empty():
 		limb_local = _skeleton.get_bone_rest(children[0]).origin.normalized()
+	if role.ends_with("Hand"): # (the hand's first child is the thumb: the hand's own axis is the way to the middle finger)
+		var middle := _skeleton.find_bone(String(_map.get(role + "Middle1", "")))
+		if middle >= 0 and _skeleton.get_bone_parent(middle) == bone:
+			limb_local = _skeleton.get_bone_rest(middle).origin.normalized()
 	var limb := _skeleton.get_bone_global_rest(bone).basis * limb_local
 	var outward := left if role.begins_with("Left") else (-left if role.begins_with("Right") else left)
 	var forward_target := fwd if absf(limb.dot(fwd)) < 0.99 else up

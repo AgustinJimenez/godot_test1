@@ -1,4 +1,4 @@
-[gd_scene load_steps=43 format=3]
+[gd_scene load_steps=42 format=3]
 
 [ext_resource type="PackedScene" path="res://assets/models/stylized_nature_megakit/CommonTree_1.gltf" id="1_common_1"]
 [ext_resource type="PackedScene" path="res://assets/models/stylized_nature_megakit/CommonTree_2.gltf" id="2_common_2"]
@@ -31,7 +31,6 @@
 [ext_resource type="Resource" path="res://items/pistol_9mm.tres" id="41_pistol"]
 [ext_resource type="Resource" path="res://items/machine_gun.tres" id="42_machine_gun"]
 [ext_resource type="Resource" path="res://items/ammo_9mm.tres" id="43_ammo"]
-[ext_resource type="Script" path="res://levels/nav_bake.gd" id="27_nav_bake"]
 [ext_resource type="PackedScene" path="res://actors/npcs/humanoid_actor/humanoid_actor.tscn" id="28_npc"]
 [ext_resource type="PackedScene" path="res://assets/models/mixamo_characters/Y Bot.fbx" id="29_y_bot"]
 
@@ -446,9 +445,8 @@ position = Vector3(2.9, 0.03, -3.9)
 item = ExtResource("43_ammo")
 count = 15
 
-[node name="NavigationRegion3D" type="NavigationRegion3D" parent="."]
+[node name="NavigationRegion3D" type="NavBake" parent="."]
 navigation_mesh = SubResource("NavigationMesh_nature")
-script = ExtResource("27_nav_bake")
 source_paths = [NodePath("Geometry"), NodePath("TreeCollisions")]
 
 [node name="NPCPatrols" type="Node3D" parent="."]

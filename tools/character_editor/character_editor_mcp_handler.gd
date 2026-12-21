@@ -478,9 +478,8 @@ func _mcp_test_retarget_parity(
 		result["error"] = "%s not found in %s" % [source_clip, source_glb_path]
 		EngineDebugger.send_message("mcp:command_result", [JSON.stringify(result)])
 		return
-	const HUMANOID_RETARGETER := preload("res://tools/character_editor/humanoid_retargeter.gd")
-	var config := HUMANOID_RETARGETER.build_bone_map_config(PlayerBody.BONE_MAP, humanoid_map)
-	var new_anim: Animation = HUMANOID_RETARGETER.retarget_clip(
+	var config := HumanoidRetargeter.build_bone_map_config(PlayerBody.bone_map(), humanoid_map)
+	var new_anim: Animation = HumanoidRetargeter.retarget_clip(
 			src_skeleton, src_animation, editor.body.skeleton, config, false)
 	source_instance.free()
 	var diff := _diff_animations(reference_anim, new_anim)

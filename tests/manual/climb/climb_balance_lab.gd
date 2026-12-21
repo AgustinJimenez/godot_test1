@@ -6,8 +6,6 @@ extends Node3D
 ## length, not off the beam) and walk back to the start platform.
 
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")
-const INSTALL_V2 := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
-const INSTALL_CLIMB := preload("res://actors/player/climb/player_climb_install.gd")
 
 const HEIGHT := 1.0
 const BEAM_WIDTH := 0.3
@@ -62,8 +60,8 @@ func _ready() -> void:
 	player = PLAYER_SCENE.instantiate() as Player
 	add_child(player)
 	player.global_position = Vector3(0.0, HEIGHT + 0.05, 2.5)
-	INSTALL_V2.install(player.body, player.skeleton)
-	climb = INSTALL_CLIMB.install(player)
+	FootIKV2InstallNative.install(player.body, player.skeleton)
+	climb = PlayerClimbInstall.install(player)
 	if "--balance-shots" in OS.get_cmdline_user_args():
 		var camera := Camera3D.new()
 		add_child(camera)
@@ -203,8 +201,8 @@ func _finish_turn() -> void:
 		failures.append("turned only %.0f deg" % rad_to_deg(_turn_yaw_total))
 	if _turn_yaw_total > deg_to_rad(260.0):
 		failures.append("turned %.0f deg for a half turn (it wobbled)" % rad_to_deg(_turn_yaw_total))
-	if _turn_yaw_rate > PlayerBalance.TURN_RATE * 1.15:
-		failures.append("turn rate %.0f deg/s (limit %.0f)" % [rad_to_deg(_turn_yaw_rate), rad_to_deg(PlayerBalance.TURN_RATE)])
+	if _turn_yaw_rate > PlayerBalance.turn_rate() * 1.15:
+		failures.append("turn rate %.0f deg/s (limit %.0f)" % [rad_to_deg(_turn_yaw_rate), rad_to_deg(PlayerBalance.turn_rate())])
 	if seconds > 2.5:
 		failures.append("the pivot took %.1f s" % seconds)
 	if _turn_drift > 0.6:

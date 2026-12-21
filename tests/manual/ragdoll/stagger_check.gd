@@ -53,7 +53,7 @@ func _begin_case() -> void:
 	_staggered_at = -1
 	_max_tilt = 0.0
 	var speed: float = CASES[_case]["speed"]
-	player.hit(Vector3(0.0, 0.0, -speed * Player.BODY_MASS), 3.0)
+	player.hit(Vector3(0.0, 0.0, -speed * Player.body_mass()), 3.0)
 
 
 func _end_case() -> void:

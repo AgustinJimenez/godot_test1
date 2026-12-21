@@ -18,8 +18,8 @@ config/icon="res://icon.svg"
 
 [autoload]
 
-GraphicsSettings="*res://components/graphics_settings.gd"
-PlayerProfile="*res://components/player_profile.gd"
+GraphicsSettings="*res://components/graphics_settings.tscn"
+PlayerProfile="*res://components/player_profile.tscn"
 _mcp_game_helper="*res://addons/godot_ai/runtime/game_helper.gd"
 
 [display]

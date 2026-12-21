@@ -2,7 +2,6 @@ class_name OutfitFitComponents
 extends RefCounted
 ## Catalogs disconnected topology pieces contained inside imported mesh surfaces.
 
-const FIT_GEOMETRY := preload("res://ui/outfit_fit/geometry.gd")
 const SKIN_MATERIAL_PATTERNS := ["regular_male", "regular_female"]
 const THICK_SHAPE_SMOOTH_PASSES := 8
 const THICK_SHAPE_SMOOTH_BLEND := 0.35
@@ -803,7 +802,7 @@ static func center(
 		return Vector3.ZERO
 	var state: Dictionary = mesh_states[mesh_key]
 	var mesh_instance := state["node"] as MeshInstance3D
-	var world_vertices := FIT_GEOMETRY.skin_vertices_world(
+	var world_vertices := OutfitFitGeometry.skin_vertices_world(
 			mesh_instance, surface["arrays"])
 	var selected_indices := vertex_indices(
 			mesh_states, mesh_key, surface_index, component_index)

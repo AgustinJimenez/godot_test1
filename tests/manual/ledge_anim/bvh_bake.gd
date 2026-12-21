@@ -32,7 +32,7 @@ static func bake(file: String, retarget: BvhRetarget, track_prefix: String, wris
 	retarget.yaw = retarget.facing_yaw(clip, anchor_time)
 	var source: Array[Transform3D] = clip.pose(anchor_time, false)
 	var wrists := (source[clip.names.find("l_wrist")].origin + source[clip.names.find("r_wrist")].origin) * 0.5
-	# the wrists `hands_in` past the capsule toward the wall (PlayerClimb.HAND_BACK plus how far the capsule hangs out)
+	# the wrists `hands_in` past the capsule toward the wall (PlayerClimb.hand_back() plus how far the capsule hangs out)
 	var forward: Vector3 = retarget.yaw.inverse() * retarget.target_forward()
 	var hands_at := wrists - forward * hands_in / retarget.scale
 	retarget.origin = Vector3(hands_at.x, wrists.y - wrist_height / retarget.scale, hands_at.z)

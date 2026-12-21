@@ -1,33 +1,25 @@
-[gd_resource type="Resource" script_class="Item" load_steps=5 format=3]
+[gd_resource type="Item" format=3 uid="uid://dt7jce482k2wd"]
 
-[ext_resource type="Script" path="res://items/item.gd" id="1_item"]
-[ext_resource type="PackedScene" path="res://assets/models/items/metal_bar.glb" id="2_model"]
-[ext_resource type="Script" path="res://items/grip_area.gd" id="3_grip"]
+[ext_resource type="PackedScene" uid="uid://c6mc63gyry882" path="res://assets/models/items/metal_bar.glb" id="2_model"]
 
-[sub_resource type="Resource" id="GripArea_1"]
-script = ExtResource("3_grip")
-kind = 1
+[sub_resource type="GripArea" id="GripArea_1"]
 transform = Transform3D(-1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0.12)
-hand_shift = -0.012
 radius = 0.012
 height = 0.624
+hand_shift = -0.012
 
 [resource]
-script = ExtResource("1_item")
 id = &"metal_bar"
 display_name = "Metal Bar"
 description = "A heavy steel bar. A poor tool but a decent club."
 kind = 3
-max_stack = 1
-heal_amount = 0
 world_scene = ExtResource("2_model")
 world_offset = Vector3(0, 0.012, 0)
-held_bone = &"RightHand"
 held_position = Vector3(0, 0.2, -0.07)
-held_rotation_degrees = Vector3(90, 0, 0)
-held_fit = 3
 grip_area = SubResource("GripArea_1")
 grip_closure = 0.5
+held_rotation_degrees = Vector3(90, 0, 0)
+held_fit = 3
 grip_tilt_degrees = 28
 carry_pose = 2
 melee_damage = 20.0

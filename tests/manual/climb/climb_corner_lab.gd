@@ -3,8 +3,6 @@ extends Node3D
 ## goes round it. `-- --corner-check [--corner=out|in] [--video]` prints one CORNER_CHECK line (PASS / FAIL and the numbers).
 
 const PLAYER_SCENE := preload("res://actors/player/player.tscn")
-const INSTALL_V2 := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
-const INSTALL_CLIMB := preload("res://actors/player/climb/player_climb_install.gd")
 const LEDGE_Y := 3.6 ## the ring's top
 const TIMEOUT_FRAMES := 7000
 
@@ -50,8 +48,8 @@ func _ready() -> void:
 	_build()
 	player = PLAYER_SCENE.instantiate() as Player
 	add_child(player)
-	INSTALL_V2.install(player.body, player.skeleton)
-	climb = INSTALL_CLIMB.install(player)
+	FootIKV2InstallNative.install(player.body, player.skeleton)
+	climb = PlayerClimbInstall.install(player)
 	var seed_value := 11
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--seed="):
@@ -192,7 +190,7 @@ func _grip_step() -> void:
 		climb.grip.set_recover(0.5)
 	match _grip_phase:
 		"hang":
-			if climb._slip_age < climb.SLIP_TIME and climb.hands != null and climb.hands.weight > 0.9: # (a slip: how far the wrists are from their holds)
+			if climb._slip_age < PlayerClimb.slip_time() and climb.hands != null and climb.hands.weight > 0.9: # (a slip: how far the wrists are from their holds)
 				for side: StringName in [&"left", &"right"]:
 					if climb.hands.targets.has(side) and climb.hands.debug_wrist.has(side) and not climb._regrip.has(side):
 						_slip_hand_error = maxf(_slip_hand_error, (climb.hands.debug_wrist[side] as Vector3).distance_to(climb.hands.targets[side] as Vector3))

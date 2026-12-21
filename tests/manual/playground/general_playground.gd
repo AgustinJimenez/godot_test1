@@ -14,7 +14,6 @@ const TELEPORT_PAD := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_teleport
 const STAIRS_WALK := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_stairs_walk.gd")
 const PERF_PROBE := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_perf_probe.gd")
 const JOINT_FLASH := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_joint_flash.gd")
-const INSTALL := preload("res://actors/player/foot_ik_v2/foot_ik_v2_install.gd")
 const TRACE_WRITER := preload("res://tests/manual/foot_ik/foot_ik_trace_writer.gd")
 const TRACE_PATH := "user://foot_ik_v2.jsonl"
 ## Headless checks write here so they can never overwrite a live session's trace.
@@ -309,7 +308,7 @@ var _worst_step_spot := ""
 ## The game plays the experiment walk (PlayerTempWalk, the Mixamo clip) in a window but the real UAL walk headless; `--temp-walk` makes a headless run use
 ## the walk the player actually sees (found by recording the suite in a window: the left leg shook there and every headless check passed).
 func _enter_tree() -> void:
-	PlayerTempWalk.use_in_headless = "--temp-walk" in SESSION.user_args()
+	PlayerTempWalk.set_use_in_headless("--temp-walk" in SESSION.user_args())
 	_use_parametric_human()
 
 
@@ -578,7 +577,7 @@ func _ready() -> void:
 			print("[modifier] %s %s active=%s" % [child.name, child.get_class(), child.active])
 			if ("--disable-modifier=%s" % child.name) in SESSION.user_args():
 				child.active = false
-	_v2 = INSTALL.install(player.body, player.skeleton)
+	_v2 = FootIKV2InstallNative.install(player.body, player.skeleton)
 	add_child(JOINT_FLASH.new().setup(_v2, player.skeleton)) # red flash on a joint snap
 	for arg: String in SESSION.user_args(): # (`--joint-log`: every joint of the final pose watched for a snap, `--joint-log=trace` also writes user://skeleton_joints.jsonl: tests/manual/animation/skeleton_joint_recorder.gd)
 		if arg == "--joint-log" or arg == "--joint-log=trace":
@@ -762,6 +761,9 @@ func _foot_overlay_line(side: StringName) -> String:
 	if not is_nan(edge_b):
 		edge_b = _rel(side, "edge1", edge_b)
 	var low := minf(float(tip_c) if tip_c != null else 9.0, float(heel_c) if heel_c != null else 9.0)
+	var mesh_c := _mesh_clearance(side) # (the lowest real shoe vertex over the surface under it: the markers above sit on the sole's plane line, the rounded toe of a toe-down foot goes below it)
+	if not is_nan(mesh_c):
+		low = minf(low, mesh_c)
 	for edge_c: float in [edge_a, edge_b]:
 		if not is_nan(edge_c):
 			low = minf(low, edge_c)
@@ -772,14 +774,14 @@ func _foot_overlay_line(side: StringName) -> String:
 			("L(blue)" if side == &"left" else "R(orange)"), tag,
 			("%+.3f" % float(tip_c)) if tip_c != null else "  --  ", ("%+.3f" % float(heel_c)) if heel_c != null else "  --  ",
 			"%+.3f" % edge_a if not is_nan(edge_a) else " -- ", "%+.3f" % edge_b if not is_nan(edge_b) else " -- ", sole_c, float((_mid_ray.get(side, {"distance": 0.3}) as Dictionary)["distance"]),
-			plant, float(_v2.debug_toe_lift.get(side, 0.0)), knee_deg, foot.y - _overlay_prev_y, String(_v2.debug_state.get(side, ""))]
+			plant, float(_v2.debug_toe_lift.get(side, 0.0)), knee_deg, foot.y - _overlay_prev_y, String(_v2.debug_state.get(side, ""))] + (" | mesh %+.3f" % mesh_c if not is_nan(mesh_c) else "")
 
 
 ## Sphere on each toe tip (v1's definition: toe bone + TOE_TIP_MARGIN forward). Interactive only.
 func _build_toe_spheres() -> void:
 	var mesh := SphereMesh.new()
-	mesh.radius = 0.015
-	mesh.height = 0.03
+	mesh.radius = 0.0075
+	mesh.height = 0.015
 	_tip_material_touch = _tip_material(Color(0.0, 0.9, 0.2))
 	_tip_material_air = _tip_material(Color(1.0, 0.0, 0.0))
 	for side: StringName in SIDES:
@@ -917,6 +919,47 @@ var _edge_spheres := {}
 
 
 ## The sole's two side edges around the ball of the foot (between 35% and 85% of the heel-to-tip length): the sole-level mesh vertices farthest to each side, in world space.
+## The lowest real shoe vertex over the surface under it (NAN without a sole; negative = in the surface). The sole's vertices at rest (within 10 cm of the sole, the toe cap included), the part ahead of the
+## toe bone carried by the PUBLISHED toe pose and the rest by the published foot pose; about 400 of them (every n-th) are checked.
+func _mesh_clearance(side: StringName) -> float:
+	var sole: Object = _v2._sole.get(side)
+	if sole == null:
+		return NAN
+	var rest_points: PackedVector3Array = sole.call("points", player.skeleton, false)
+	if rest_points.is_empty():
+		return NAN
+	var foot_bone := int(_v2._legs[side]["foot"])
+	var toe_bone := int(_v2._legs[side]["toe"])
+	var foot_carry := _pub(foot_bone) * player.skeleton.get_bone_global_rest(foot_bone).affine_inverse()
+	var toe_carry := _pub(toe_bone) * player.skeleton.get_bone_global_rest(toe_bone).affine_inverse()
+	var toe_rest := player.skeleton.get_bone_global_rest(toe_bone).origin
+	var forward := toe_rest - player.skeleton.get_bone_global_rest(foot_bone).origin
+	forward.y = 0.0
+	forward = forward.normalized()
+	var stride := maxi(rest_points.size() / 400, 1)
+	var lowest := NAN
+	for index in range(0, rest_points.size(), stride):
+		var point := rest_points[index]
+		var carry := toe_carry if (point - toe_rest).dot(forward) > 0.0 else foot_carry
+		var world: Vector3 = carry * point
+		var surface := _surface_above(world)
+		if is_nan(surface):
+			continue
+		var clearance := world.y - surface
+		if clearance < 0.0:
+			# Inside the surface under it. A vertex a millimetre past a riser's plane is under the whole TOP of the step above (10-20 cm of vertical depth) but only a millimetre
+			# into the riser: the depth is the smaller of the way out upwards and the way out backwards (a ray from behind the vertex to the vertex meets the riser face first).
+			var behind := world - forward * 0.15
+			var query := PhysicsRayQueryParameters3D.create(behind, world, _v2.ground_mask)
+			query.exclude = [(player as CollisionObject3D).get_rid()]
+			var hit := get_world_3d().direct_space_state.intersect_ray(query)
+			if not hit.is_empty():
+				clearance = maxf(clearance, -(0.15 - behind.distance_to(hit["position"] as Vector3)))
+		if is_nan(lowest) or clearance < lowest:
+			lowest = clearance
+	return lowest
+
+
 func _edge_points(side: StringName) -> Array[Vector3]:
 	var fallback: Array[Vector3] = [_tip_point(side), _tip_point(side)]
 	var sole: Object = _v2._sole.get(side)
@@ -1615,7 +1658,7 @@ func _build_terrain() -> void:
 		var body := _add_box(Vector3.ZERO, Vector3(6.0, 0.4, RAMP_RUN))
 		body.name = "Ramp%d" % int(angle)
 		if int(angle) == 45 and "--ramp45-stair-clips" in SESSION.user_args():
-			body.collision_layer |= PlayerStairClips.STAIR_CONTACT_LAYER # only with --ramp45-stair-clips: the 45 degree ramp counts as a staircase and the player plays the authored stair clips on it (the game's ramps are not, they play the uphill/downhill slope clips)
+			body.collision_layer |= PlayerStairClips.stair_contact_layer() # only with --ramp45-stair-clips: the 45 degree ramp counts as a staircase and the player plays the authored stair clips on it (the game's ramps are not, they play the uphill/downhill slope clips)
 		body.rotation = Vector3(deg_to_rad(angle), 0.0, 0.0)
 		# Sunk by the lip the 0.4 m thick box would have: the low end's top corner meets the floor, as a real ramp does
 		# (before, a 19 cm vertical face stood at the foot of the 15 degree ramp and the character stopped at it).
@@ -1728,7 +1771,7 @@ func _probe_stance() -> void:
 	var toe := skeleton.find_bone(body.resolve_bone_name(&"LeftToeBase"))
 	var fwd_sign := 1.0
 	for direction: String in ["uphill", "downhill"]:
-		for angle: int in PlayerSlopeClips.ANGLES:
+		for angle: int in PlayerSlopeClips.angles():
 			var clip := "moves/" + String(PlayerSlopeClips.clip_name(StringName(direction), angle))
 			if not anim.has_animation(clip):
 				continue
@@ -1830,7 +1873,7 @@ func _run_check() -> void:
 			_move_to_spot(_spot)
 			return
 	var passed := (_worst_ankle <= ANKLE_TOLERANCE and _worst_tilt <= TILT_TOLERANCE_DEG
-			and _worst_clip <= (REAL_WALK_CLIP_TOLERANCE if (PlayerTempWalk.use_in_headless or DisplayServer.get_name() != "headless") else CLIP_TOLERANCE) and _tip_clip_max <= SURFACE_TIP_CLIP_LIMIT
+			and _worst_clip <= (REAL_WALK_CLIP_TOLERANCE if (PlayerTempWalk.get_use_in_headless() or DisplayServer.get_name() != "headless") else CLIP_TOLERANCE) and _tip_clip_max <= SURFACE_TIP_CLIP_LIMIT
 			and _tip_float_events <= FORWARD_FLOAT_FRAMES and _tip_float_max <= FORWARD_FLOAT_LIMIT
 			and _pose_faults == 0)
 	print(("FOOT_IK_V2_CHECK %s surfaces=%d frames=%d ankle_err=%.4f@%s tilt=%.1f@%s "

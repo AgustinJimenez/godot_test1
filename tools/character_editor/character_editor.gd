@@ -3,7 +3,6 @@ extends Node3D
 ## General held-object contact-pose calibration. Bone corrections are additive
 ## to the selected animation so presets remain reusable by gameplay systems.
 
-const GRIP_MODIFIER := preload("res://actors/player/player_hand_grip_modifier.gd")
 const RAW_COMPARISON := preload("res://tools/character_editor/raw_animation_comparison.gd")
 const RIG_HANDLER := preload("res://tools/character_editor/character_editor_rig_handler.gd")
 const MAPPED_HUMANOID_ADAPTER := preload(
@@ -650,7 +649,7 @@ func _create_posable_only_adapter(
 
 
 func _rig_mapping_complete(mapping: Dictionary) -> bool:
-	for role_info: Dictionary in RIG_HANDLER.REQUIRED_ROLES:
+	for role_info: Dictionary in HumanoidRigMap.required_roles():
 		if String(mapping.get(role_info["role"], "")).is_empty():
 			return false
 	return true
@@ -709,7 +708,7 @@ func _process_root_motion() -> void:
 
 
 func _setup_modifier() -> void:
-	_modifier = GRIP_MODIFIER.new() as PlayerHandGripModifier
+	_modifier = PlayerHandGripModifier.new()
 	_modifier.name = &"HeldObjectPoseModifier"
 	body.skeleton.add_child(_modifier)
 

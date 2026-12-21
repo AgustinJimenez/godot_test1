@@ -228,7 +228,7 @@ func _bake_current() -> void:
 			spec = GalsClips.CLIPS[clip]
 			wall = GalsClips.WRIST
 	_baked = BvhBake.bake(file, _baked_retarget, "Skeleton3D", GalsClips.WRIST, wall, spec[1], looping,
-			PlayerClimb.HAND_BACK - GalsClips.HANDS_OUT, spec[2], spec[3], spec[4])
+			PlayerClimb.hand_back() - GalsClips.HANDS_OUT, spec[2], spec[3], spec[4])
 	print("LEDGE_LAB baked ", file, " wall ", wall, " tilt ", spec[2], " -> ", spec[3])
 
 

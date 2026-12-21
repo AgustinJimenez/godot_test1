@@ -1,7 +1,6 @@
 [gd_scene load_steps=31 format=3]
 
 [ext_resource type="PackedScene" path="res://assets/models/pistol_starter/Animation/In-Place/W1_Stand_Aim_Idle_IPC.fbx" id="1_body"]
-[ext_resource type="Script" path="res://actors/player/player_body.gd" id="2_body_script"]
 [ext_resource type="Script" path="res://tools/character_editor/character_editor.gd" id="3_tuner_script"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/lucide/rotate-3d.svg" id="4_rotate_icon"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/lucide/move-3d.svg" id="5_move_icon"]

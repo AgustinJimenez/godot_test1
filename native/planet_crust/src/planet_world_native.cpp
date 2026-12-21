@@ -2,6 +2,8 @@
 #include "flora_meshes_native.h"
 #include "species_registry_native.h"
 #include "planet_world_native.h"
+#include "planet_support_native.h"
+#include "bakers_native.h"
 #include "planet_atmosphere_native.h"
 #include "planet_fauna_native.h"
 
@@ -143,7 +145,7 @@ void PlanetWorld::_ready() {
 	// for Low and Medium
 	FloraMeshes::set_detailed(graphics_int("ground_detail") >= 2);
 	SpeciesRegistry::set_fine_trees(graphics_int("ground_detail") >= 1 && !OS::get_singleton()->has_environment("PLANET_LIGHT_TREES"));
-	Node *bark = Object::cast_to<Node>(make_scripted("res://systems/planet/planet_bark_bake.gd"));
+	Node *bark = memnew(PlanetBarkBake);
 	add_child(bark);
 	bark->call("run"); // (a coroutine: it carries on over the next frames)
 	noise = PlanetNoise::create(settings);
@@ -173,7 +175,7 @@ void PlanetWorld::_ready() {
 	animals->set_planet(this);
 	add_child(animals);
 	fauna_id = animals->get_instance_id();
-	Node *effects = Object::cast_to<Node>(make_scripted("res://systems/world_gen/world_weather.gd"));
+	Node *effects = memnew(WorldWeather);
 	effects->set("atmosphere", air);
 	add_child(effects);
 	weather_id = effects->get_instance_id();
@@ -229,10 +231,10 @@ Vector3 PlanetWorld::start(Node3D *p_target, const Vector3 &p_direction, double 
 	impostors->start((Object *)noise->get_species());
 	bool is_player = p_target->has_method("set_free_mode");
 	if (is_player) {
-		Node *water_splash = Object::cast_to<Node>(make_scripted("res://systems/world_gen/water_splash.gd"));
+		Node *water_splash = memnew(WaterSplash);
 		add_child(water_splash);
 		splash_id = water_splash->get_instance_id();
-		Node *swimming = Object::cast_to<Node>(make_scripted("res://systems/planet/planet_swim.gd"));
+		Node *swimming = memnew(PlanetSwim);
 		swimming->set("planet", this);
 		swimming->set("target", p_target);
 		swimming->set("splash", water_splash);
@@ -431,10 +433,8 @@ void PlanetWorld::pick_the_weather() {
 	if ((int64_t)effects->get("state") != kind) {
 		effects->call("set_state", kind);
 	}
-	Ref<Script> weather_script = effects->get_script();
-	Dictionary states = weather_script->get_script_constant_map()["State"];
 	String format = String::utf8("%s  %d%% cloud  %d \xC2\xB0""C");
-	weather_text = vformat(format, String(states.keys()[kind]).capitalize(), (int)((double)now["cloud"] * 100.0), (int)std::round((double)now["degrees"]));
+	weather_text = vformat(format, WorldWeather::state_name_of((int)kind), (int)((double)now["cloud"] * 100.0), (int)std::round((double)now["degrees"]));
 	// the haze follows the climate here: thick and soft where it is warm and wet, clear where it is cold and dry, dusty where it is hot and dry
 	Vector2 local = noise->get_climate()->sample(here);
 	double humid = CLAMP((double)local.y / 0.9, 0.0, 1.0);
@@ -812,7 +812,7 @@ void PlanetWorld::_physics_process(double p_delta) {
 		ground->update(here, lead);
 	}
 	// the planet is the realistic look (smooth normals, finer plants, the sea's depth)
-	script_of("res://systems/world_gen/world_wind.gd")->call("set_realism", 1.0);
+	WorldWind::set_realism(1.0);
 	weather_timer -= p_delta;
 	if (weather_timer <= 0.0 && !loading) {
 		weather_timer = 1.5;

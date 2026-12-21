@@ -2,7 +2,6 @@ class_name OutfitFitBodyOcclusion
 extends RefCounted
 ## Computes and serializes body-triangle masks beneath fitted rigid opaque garments.
 
-const FIT_GEOMETRY := preload("res://ui/outfit_fit/geometry.gd")
 const OUTFIT_VISUALIZATION := preload("res://ui/outfit_fit/visualization.gd")
 const OCCLUSION_GUARD_BAND_PASSES := 1
 
@@ -32,7 +31,7 @@ static func compute(
 				continue
 			found_rigid_components = true
 			var arrays := surface["arrays"] as Array
-			var world_vertices := FIT_GEOMETRY.skin_vertices_world(mesh_instance, arrays)
+			var world_vertices := OutfitFitGeometry.skin_vertices_world(mesh_instance, arrays)
 			var components := surface["components"] as Array
 			for component_index_variant in rigid_components:
 				var component_index := int(component_index_variant)

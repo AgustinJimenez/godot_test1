@@ -11,9 +11,6 @@ signal selection_cleared
 signal status_changed(message: String)
 
 const PROFILE_DIR := "res://assets/outfit_fit_profiles"
-const GRID_SAMPLER := preload("res://ui/outfit_fit/grid_sampler.gd")
-const FIT_GEOMETRY := preload("res://ui/outfit_fit/geometry.gd")
-const PROFILE_CODEC := preload("res://ui/outfit_fit/profile_codec.gd")
 const OUTFIT_LAYERS := preload("res://ui/outfit_fit/layers.gd")
 const OUTFIT_COMPONENTS := preload("res://ui/outfit_fit/components.gd")
 const OUTFIT_BODY_OCCLUSION := preload("res://ui/outfit_fit/body_occlusion.gd")
@@ -399,7 +396,7 @@ func save_profile() -> bool:
 		"body_id": _body_id,
 		"outfit_id": _outfit_id,
 		"handles": handles,
-		"auto_surfaces": PROFILE_CODEC.encode_auto_offsets(
+		"auto_surfaces": OutfitFitProfileCodec.encode_auto_offsets(
 				_auto_surface_offsets, _mesh_states),
 		"body_occlusion": OUTFIT_BODY_OCCLUSION.encode(_occluded_body_triangles),
 	}
@@ -468,7 +465,7 @@ func _capture_meshes() -> void:
 		_auto_surface_offsets[mesh_key] = auto_offsets
 
 func _build_handles() -> void:
-	for candidate in GRID_SAMPLER.sample(_mesh_states, HANDLE_GRID_SPACING):
+	for candidate in OutfitFitGridSampler.sample(_mesh_states, HANDLE_GRID_SPACING):
 		var key := _handle_key(
 				candidate["mesh"], candidate["surface"], candidate["vertex"])
 		var handle := candidate.duplicate()
@@ -703,7 +700,7 @@ func _detect_clipping_colors(
 		if filter_surface >= 0 and surface_index != filter_surface:
 			continue
 		var arrays: Array = surface["arrays"]
-		var world_vertices := FIT_GEOMETRY.skin_vertices_world(mesh_instance, arrays)
+		var world_vertices := OutfitFitGeometry.skin_vertices_world(mesh_instance, arrays)
 		var component_indices := PackedInt32Array()
 		if filter_component >= 0:
 			var components: Array = surface["components"]
@@ -787,7 +784,7 @@ func _build_body_triangle_grid() -> void:
 	_body_normal_sign = result["normal_sign"]
 
 func _closest_body_projection(point: Vector3, region: String = "") -> Dictionary:
-	return FIT_GEOMETRY.closest_body_projection(
+	return OutfitFitGeometry.closest_body_projection(
 			point,
 			_body_triangles,
 			_body_triangle_grid,
@@ -833,7 +830,7 @@ func _load_profile() -> void:
 		status_changed.emit("Saved fit does not match this body/outfit")
 		return
 	var loaded := 0
-	var loaded_auto := PROFILE_CODEC.decode_auto_offsets(
+	var loaded_auto := OutfitFitProfileCodec.decode_auto_offsets(
 			document.get("auto_surfaces", []), _mesh_states, _auto_surface_offsets)
 	_occluded_body_triangles = OUTFIT_BODY_OCCLUSION.decode(
 			document.get("body_occlusion", []),
@@ -889,7 +886,7 @@ func _load_profile() -> void:
 
 func _profile_path() -> String:
 	return "%s/%s__%s.json" % [
-			PROFILE_DIR, PROFILE_CODEC.safe_id(_body_id), PROFILE_CODEC.safe_id(_outfit_id)]
+			PROFILE_DIR, OutfitFitProfileCodec.safe_id(_body_id), OutfitFitProfileCodec.safe_id(_outfit_id)]
 
 func _handle_key(mesh_key: String, surface_index: int, vertex_index: int) -> String:
 	return "%s::%d::%d" % [mesh_key, surface_index, vertex_index]

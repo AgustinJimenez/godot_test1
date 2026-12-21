@@ -1,11 +1,8 @@
-[gd_resource type="Resource" script_class="EnemyDef" format=3]
+[gd_resource type="EnemyDef" format=3]
 
-[ext_resource type="Script" path="res://systems/enemies/attack_def.gd" id="1_rjp3b"]
-[ext_resource type="Script" path="res://systems/enemies/enemy_def.gd" id="2_35m5f"]
 [ext_resource type="PackedScene" path="res://assets/models/animals/deer.glb" id="3_iufny"]
 
-[sub_resource type="Resource" id="Resource_l3x28"]
-script = ExtResource("1_rjp3b")
+[sub_resource type="AttackDef" id="Resource_l3x28"]
 attack_name = &"gore"
 clip = &"attack_gore"
 damage = 14.0
@@ -16,7 +13,6 @@ cooldown = 2.0
 knockback = 4.0
 
 [resource]
-script = ExtResource("2_35m5f")
 id = &"deer"
 display_name = "Red deer"
 archetype = 1
@@ -52,7 +48,7 @@ vision_angle_deg = 230.0
 notice_time = 0.5
 hearing_scale = 1.6
 smell_range = 20.0
-attacks = Array[ExtResource("1_rjp3b")]([SubResource("Resource_l3x28")])
+attacks = Array[AttackDef]([SubResource("Resource_l3x28")])
 flinch_damage = 25.0
 territory_radius = 18.0
 sounds = {

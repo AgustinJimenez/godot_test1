@@ -1,10 +1,8 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3]
 
-[ext_resource type="Script" path="res://ui/settings_menu.gd" id="1_settings"]
 
-[node name="SettingsMenu" type="PanelContainer"]
+[node name="SettingsMenu" type="SettingsMenu"]
 custom_minimum_size = Vector2(720, 620)
-script = ExtResource("1_settings")
 
 [node name="Margin" type="MarginContainer" parent="."]
 theme_override_constants/margin_left = 28

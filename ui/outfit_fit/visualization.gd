@@ -4,7 +4,6 @@ extends RefCounted
 ##
 ## Debug meshes are rebuilt previews. Imported body and garment ArrayMeshes remain untouched.
 
-const FIT_GEOMETRY := preload("res://ui/outfit_fit/geometry.gd")
 
 const BODY_DEBUG_COLOR := Color(0.9, 0.04, 0.04)
 const CLOTH_DEBUG_COLOR := Color(0.03, 0.18, 0.95)
@@ -22,8 +21,8 @@ static func build_body_triangle_grid(
 	var orientation_score := 0.0
 	for surface_index in body_source_mesh.get_surface_count():
 		var arrays := body_source_mesh.surface_get_arrays(surface_index)
-		var vertices := FIT_GEOMETRY.skin_vertices_world(body_mesh, arrays)
-		var regions := FIT_GEOMETRY.vertex_regions(body_mesh, arrays)
+		var vertices := OutfitFitGeometry.skin_vertices_world(body_mesh, arrays)
+		var regions := OutfitFitGeometry.vertex_regions(body_mesh, arrays)
 		var indices := arrays[Mesh.ARRAY_INDEX] as PackedInt32Array
 		var triangle_count := (
 				indices.size() / 3 if not indices.is_empty() else vertices.size() / 3)
@@ -46,13 +45,13 @@ static func build_body_triangle_grid(
 				"b": b,
 				"c": c,
 				"normal": normal,
-				"region": FIT_GEOMETRY.triangle_region(regions, vertex_indices),
+				"region": OutfitFitGeometry.triangle_region(regions, vertex_indices),
 				"surface": surface_index,
 				"surface_triangle": triangle_index,
 				"vertices": vertex_indices,
 			})
-			var minimum_cell := FIT_GEOMETRY.grid_cell(bounds.position, cell_size)
-			var maximum_cell := FIT_GEOMETRY.grid_cell(bounds.end, cell_size)
+			var minimum_cell := OutfitFitGeometry.grid_cell(bounds.position, cell_size)
+			var maximum_cell := OutfitFitGeometry.grid_cell(bounds.end, cell_size)
 			for x in range(minimum_cell.x, maximum_cell.x + 1):
 				for y in range(minimum_cell.y, maximum_cell.y + 1):
 					for z in range(minimum_cell.z, maximum_cell.z + 1):
@@ -90,7 +89,7 @@ static func clipping_colors(
 	if not component_indices.is_empty():
 		for vertex_index in component_indices:
 			colors[vertex_index] = CLOTH_DEBUG_COLOR
-	var intersections := FIT_GEOMETRY.find_intersections(
+	var intersections := OutfitFitGeometry.find_intersections(
 			world_vertices,
 			indices,
 			body_triangles,
@@ -226,8 +225,8 @@ static func _mark_body_triangles_near_point(
 	clipped_body_triangles: Dictionary,
 ) -> void:
 	var bounds := AABB(point, Vector3.ZERO).grow(CLIP_SEARCH_RADIUS)
-	var minimum_cell := FIT_GEOMETRY.grid_cell(bounds.position, cell_size)
-	var maximum_cell := FIT_GEOMETRY.grid_cell(bounds.end, cell_size)
+	var minimum_cell := OutfitFitGeometry.grid_cell(bounds.position, cell_size)
+	var maximum_cell := OutfitFitGeometry.grid_cell(bounds.end, cell_size)
 	var tested: Dictionary = {}
 	var best_distance_squared := INF
 	var best_triangle := -1
@@ -242,7 +241,7 @@ static func _mark_body_triangles_near_point(
 						continue
 					tested[triangle_index] = true
 					var body: Dictionary = body_triangles[triangle_index]
-					var closest := FIT_GEOMETRY.closest_point_on_triangle(
+					var closest := OutfitFitGeometry.closest_point_on_triangle(
 							point, body["a"], body["b"], body["c"])
 					var distance_squared := point.distance_squared_to(closest)
 					if distance_squared < best_distance_squared:
