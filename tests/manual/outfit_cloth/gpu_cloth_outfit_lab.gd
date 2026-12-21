@@ -94,8 +94,8 @@ func _setup_cloth() -> void:
 		_add_peer_solvers(
 				shirt_mesh, pants_mesh, collider_mesh, outfit_skeleton)
 	_creator._face_focused = false
-	_creator._orbit_target = _creator.DEFAULT_ORBIT_TARGET
-	_creator._orbit_distance = _creator.DEFAULT_ORBIT_DISTANCE
+	_creator._orbit_target = CharacterCreator.default_orbit_target()
+	_creator._orbit_distance = CharacterCreator.default_orbit_distance()
 	var yaw_argument := _argument_value("yaw_degrees")
 	if yaw_argument.is_valid_float():
 		_creator._orbit_yaw = deg_to_rad(yaw_argument.to_float())

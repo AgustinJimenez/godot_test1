@@ -1,6 +1,5 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=3 format=3]
 
-[ext_resource type="Script" path="res://ui/character_creator.gd" id="1_creator_script"]
 
 [sub_resource type="Environment" id="Environment_creator"]
 background_mode = 1
@@ -12,8 +11,7 @@ ambient_light_energy = 1.8
 [sub_resource type="PlaneMesh" id="PlaneMesh_floor"]
 size = Vector2(6, 6)
 
-[node name="CharacterCreator" type="Node3D"]
-script = ExtResource("1_creator_script")
+[node name="CharacterCreator" type="CharacterCreator"]
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_creator")

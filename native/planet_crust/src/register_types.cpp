@@ -138,6 +138,10 @@
 #include "planet_support_native.h"
 #include "enemy_arena_native.h"
 #include "outfit_fit_math_native.h"
+#include "outfit_fit_view_native.h"
+#include "outfit_fit_solver_native.h"
+#include "outfit_fit_editor_native.h"
+#include "character_creator_native.h"
 #include "rig_map_native.h"
 #include "flat_world_native.h"
 #include "flat_world_level_native.h"
@@ -390,6 +394,17 @@ void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(OutfitFitGeometry);
 	GDREGISTER_CLASS(OutfitFitGridSampler);
 	GDREGISTER_CLASS(OutfitFitProfileCodec);
+	GDREGISTER_CLASS(OutfitFitVisualization);
+	GDREGISTER_CLASS(OutfitFitBodyOcclusion);
+	GDREGISTER_CLASS(OutfitFitPresentation);
+	GDREGISTER_CLASS(OutfitFitComponents);
+	GDREGISTER_CLASS(OutfitFitLayers);
+	GDREGISTER_CLASS(OutfitFitSolver);
+	GDREGISTER_CLASS(OutfitFitLimbAligner);
+	GDREGISTER_CLASS(OutfitFitEditor);
+	GDREGISTER_CLASS(OutfitFitComparison);
+	GDREGISTER_CLASS(OutfitFitFreeCamera);
+	GDREGISTER_CLASS(CharacterCreator);
 	GDREGISTER_CLASS(BakeJob);
 	GDREGISTER_CLASS(BakeTicket);
 	GDREGISTER_CLASS(ColourMatch);
