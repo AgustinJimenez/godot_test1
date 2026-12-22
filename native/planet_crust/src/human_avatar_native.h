@@ -59,6 +59,7 @@ class HumanAvatarHairJob : public Node {
 
 protected:
 	static void _bind_methods();
+	void _notification(int p_what);
 
 public:
 	void setup(const Dictionary &p_state, const Dictionary &p_params, const Ref<ArrayMesh> &p_face_body, const Ref<ShaderMaterial> &p_skin, Skeleton3D *p_skeleton, const Transform3D &p_head_rest);

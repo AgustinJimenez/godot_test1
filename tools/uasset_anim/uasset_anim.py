@@ -1,4 +1,4 @@
-"""Unreal Engine 5 editor animation assets (.uasset) -> a JSON that tools/uasset_anim/build_scene.gd turns into a Godot scene (a Skeleton3D and an AnimationPlayer).
+"""Unreal Engine 5 editor animation assets (.uasset) -> a JSON that tools/uasset_anim/build_scene.tscn turns into a Godot scene (a Skeleton3D and an AnimationPlayer).
   python uasset_anim.py --skeleton SK_Mannequin.uasset --out OUT_DIR  ANIM.uasset [ANIM.uasset ...]
 The mannequin's skeleton space (Y forward, X left, Z up, left-handed, centimetres) becomes Godot's (+Z forward as in glTF, +X left, Y up, metres)."""
 import argparse

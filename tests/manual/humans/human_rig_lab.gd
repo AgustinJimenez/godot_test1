@@ -382,7 +382,7 @@ func _play_walk() -> void:
 	var source_skeleton: Skeleton3D = source.find_child("Skeleton3D", true, false) as Skeleton3D
 	var source_animation: Animation = (source.get_node("AnimationPlayer") as AnimationPlayer).get_animation(&"mixamo_com")
 	var config: HumanoidBoneMapConfig = HumanoidRetargeter.build_bone_map_config(
-			HumanoidRetargeter.prefix_role_map(source_skeleton, "mixamorig_"), CharacterEditorRigHandler.full_map_from_prefix(_skeleton, "mixamorig_"))
+			HumanoidRetargeter.prefix_role_map(source_skeleton, "mixamorig_"), HumanoidRigMap.full_map_from_prefix(_skeleton, "mixamorig_"))
 	var clip: Animation = HumanoidRetargeter.retarget_clip(source_skeleton, source_animation, _skeleton, config, false)
 	HumanoidRetargeter.make_clip_in_place(clip)
 	clip.loop_mode = Animation.LOOP_LINEAR
@@ -407,7 +407,7 @@ func _play_ual() -> void:
 	for library_name: StringName in source_player.get_animation_library_list():
 		if source_player.get_animation_library(library_name).has_animation(StringName(_ual)):
 			source_animation = source_player.get_animation_library(library_name).get_animation(StringName(_ual))
-	var config: HumanoidBoneMapConfig = HumanoidRetargeter.build_bone_map_config(PlayerBody.bone_map(), CharacterEditorRigHandler.full_map_from_prefix(_skeleton, "mixamorig_"))
+	var config: HumanoidBoneMapConfig = HumanoidRetargeter.build_bone_map_config(PlayerBody.bone_map(), HumanoidRigMap.full_map_from_prefix(_skeleton, "mixamorig_"))
 	var clip: Animation = HumanoidRetargeter.retarget_clip(source_skeleton, source_animation, _skeleton, config, false)
 	clip.loop_mode = Animation.LOOP_LINEAR
 	source.free()

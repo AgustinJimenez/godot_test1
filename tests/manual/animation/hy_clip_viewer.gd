@@ -120,7 +120,7 @@ func _ready() -> void:
 			for mesh: Node in root.find_children("*", "MeshInstance3D", true, false):
 				(mesh as MeshInstance3D).visible = String(mesh.name).ends_with("body")
 		var prefix_found = HumanoidRetargeter.detect_bone_prefix(_skeleton)
-		manifest = {"humanoid_map": CharacterEditorRigHandler.auto_map(_skeleton) if prefix_found == null or prefix_found == "B-" else CharacterEditorRigHandler.full_map_from_prefix(_skeleton, prefix_found)}
+		manifest = {"humanoid_map": HumanoidRigMap.auto_map(_skeleton) if prefix_found == null or prefix_found == "B-" else HumanoidRigMap.full_map_from_prefix(_skeleton, prefix_found)}
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-45.0, 30.0, 0.0)
 	add_child(light)

@@ -206,7 +206,7 @@ retain the side-key target latch.
 
 `foot_ik_preview.tscn`'s debug overlay runs a live foot/geometry penetration check every physics
 frame during ordinary manual play (`foot_ik_clip_indicator.gd` +
-`tools/foot_ik/foot_ik_live_penetration_monitor.gd`): a real clip (not automated-test-only) shows a
+the native `FootIkLivePenetrationMonitor`): a real clip (not automated-test-only) shows a
 big red marker at the exact point and prints one throttled `[FOOT_IK_CLIP]` log line per episode.
 Check this before building new clip-detection instrumentation from scratch for a live-reported
 clipping bug. A separate, much more precise per-vertex-mesh-vs-floor checker already exists too
@@ -460,13 +460,13 @@ need bone-aware alignment rather than arbitrary per-vertex projection. Keep the 
 copy outside mutable editor mesh state. Do not revive rejected proximity body masks without a new
 coverage model.
 
-`tools/retarget_cli.gd` is a standalone, headless CLI for retargeting one animation clip from an
+`tools/retarget_cli.tscn` (native `ToolRetargetCli`) is a standalone, headless CLI for retargeting one animation clip from an
 arbitrary source skeleton onto any catalog character via `HumanoidRetargeter` - no live editor/
-`mcp_bridge` round trip needed, unlike `character_editor.gd`'s own "Import Character..." flow (that one
+`mcp_bridge` round trip needed, unlike the native `CharacterEditor`'s own "Import Character..." flow (that one
 copies through the live MCP bridge specifically to trigger a real editor reimport). Useful whenever a
 source FBX/GLB is already a plain imported `res://` resource. `HumanoidRetargeter`, `CharacterCatalog`,
 and `CharacterEditorRigHandler.auto_map()`/`full_map_from_prefix()` are all plain `static`/UI-free
-functions, safely callable from a bare `extends SceneTree` script - only the asset-copy-and-reimport
+functions - only the asset-copy-and-reimport
 step actually needs the live editor.
 
 A source rig sharing player_body.gd's `BONE_MAP` naming convention (`pelvis`, `clavicle_l`, ...) is not
@@ -994,7 +994,7 @@ bark change made the forest lab view about 1 ms faster). The recipe, first used 
   `/files/<name>` for direct links, `/info/<name>` for the real size in mm). Diffuse + displacement at 1k.
   Download to a scratch folder, never commit the downloads, only the packed result.
 - **Pack:** one atlas, colour in rgb and the height in alpha, built by a script in `tools/` (see
-  `tools/build_bark_atlas.gd`: stretches the height to the full range, lifts dark photos to a real albedo
+  `tools/build_bark_atlas.tscn`: stretches the height to the full range, lifts dark photos to a real albedo
   of about 0.1 linear luminance). Import it as a Texture2DArray by writing the `.import` with
   `importer="2d_array_texture"` and `slices/horizontal` / `slices/vertical`, then run `godot --headless
   --import`. Sample it as `sampler2DArray ... : source_color`; use `textureLod` inside the march with a
@@ -1320,7 +1320,7 @@ Letting go of the keys at sprint pace (>= 4.2 m/s, a sprint in the last 0.4 s) p
 
 - **Ladders (task 109):** `ClimbLadder` (`actors/player/climb/climb_ladder.gd`, a Node3D, +Z out of the wall) builds two rails and rungs 0.3 m apart; the rungs are `climb_hold` holds, so the existing hold-wall climb (`ClimbWall`, hand over hand, foot over foot, onto the ledge at the top) climbs it. `climb_wall_lab.tscn -- --wall-check --ladder` climbs one up, down and over the top (`WALL_CHECK PASS`; the feet's worst error on a ladder is 0.6 m: known, to be tuned with the clips). Poles / pipes (a body hugging a cylinder) are not done: they need their own grip pose.
 
-- **Kimodo clips into the game (task 109):** `tools/climb_anims/generate.py` makes Kimodo SOMA clips (prompts in `tools/climb_anims/clips.json`; text encoder server on :9550 needed, see memory `kimodo-text-encoder-needs-llama-mirror`), `soma_bvh_to_json.py CLIP.bvh OUT.json` turns the BVH into the SMPL-X-shaped JSON `GvhmrPack` retargets (the 22 body joints; Neck2 folded into the head), then `godot --path . res://tests/manual/animation/gvhmr_retarget.tscn -- source_json=res://...json "target_manifest=res://assets/models/mixamo_characters/X Bot.character.json" output=res://...res hands=relaxed` (a scene, not `--script`: `tools/retarget_cli.gd` fails to compile outside the game because autoloads are missing) and `gvhmr_viewer.tscn` renders it (`target_model=... clip=... at=SECONDS shot=PNG`). Tried 2026-12-11 on KimodoCrouchIdle: the pose reaches the X Bot.
+- **Kimodo clips into the game (task 109):** `tools/climb_anims/generate.py` makes Kimodo SOMA clips (prompts in `tools/climb_anims/clips.json`; text encoder server on :9550 needed, see memory `kimodo-text-encoder-needs-llama-mirror`), `soma_bvh_to_json.py CLIP.bvh OUT.json` turns the BVH into the SMPL-X-shaped JSON `GvhmrPack` retargets (the 22 body joints; Neck2 folded into the head), then `godot --path . res://tests/manual/animation/gvhmr_retarget.tscn -- source_json=res://...json "target_manifest=res://assets/models/mixamo_characters/X Bot.character.json" output=res://...res hands=relaxed` (a scene, not `--script`, so the autoloads exist) and `gvhmr_viewer.tscn` renders it (`target_model=... clip=... at=SECONDS shot=PNG`). Tried 2026-12-11 on KimodoCrouchIdle: the pose reaches the X Bot.
 
 - **Generated animation pack (task 109, 2026-12-11):** HY-Motion 1.0 (Lite; `E:\repo\HY-Motion-1.0`, own `.venv`, `local_infer.py --model_path ckpts/tencent/HY-Motion-1.0-Lite --input_text_dir prompts --output_dir output/<pack> --disable_duration_est --disable_rewrite --num_seeds 2`, env `USE_HF_MODELS=0`; the id after the second `#` of a prompt must be an integer; clips land in `output/<pack>/<json key>/`) made 41 traversal prompts x 2 variants. It follows climbing / leap / vault prompts far better than Kimodo (Kimodo's wall and hang prompts came out as a standing figure swaying: kept in `E:/repo/kimodo/generated/climb`, not used). Pipeline: `tools/climb_anims/hy_npz_to_json.py` (HY npz -> the SMPL-X json), `hy_pack.py <pack>` (all clips + stick previews), `stick_render_json.py` / `stick_render.py` (previews: Blender cannot render a bare armature), `review_pack.py <pack>` (VideoChat3 over the previews: a lenient reviewer, it echoes the prompt: judge by eye too), `install_pack.py <pack>` (copies the jsons into `assets/animation/gvhmr_pack/json/HY_<Name>_s<seed>.json` and the catalog; the curated first variants are rated `usable` and loaded with the GVHMR pack, the rest `unrated`). The prompts and names live in `E:/repo/HY-Motion-1.0/prompts/pack1.json` and `prompts_names_pack1.json` (copied to `tools/climb_anims/hy_pack1_prompts.json`).
 - **The climb plays generated clips (task 109):** `PlayerClimb.GENERATED_CLIPS` (the four `HY_Leap*_s0` clips) are added to the player's `moves` library at setup (`GvhmrPack.add_named`, the whole pack stays off), and a gap leap plays the one for its direction (`_leap_clip_for`), quicker (1.8x) than made. `generated_clips_enabled` switches it off; a missing clip leaves the old pose. `climb_tall_wall_lab --gaps` fails if they are not in the library.

@@ -1,7 +1,7 @@
 #pragma once
 
 // Native port of characters/cloth_setup.gd: the GPU cloth solver set up from a garment's recipe (docs/superpowers/specs/2026-11-26-garment-recipes-design.md).
-// The solver itself is the addon's GDScript (GPUClothSolver): it is configured through its properties, so no header of it is needed.
+// The solver (GPUClothSolver, gpu_cloth_native.h) is configured through its properties.
 
 #include <godot_cpp/classes/image_texture.hpp>
 #include <godot_cpp/classes/mesh.hpp>

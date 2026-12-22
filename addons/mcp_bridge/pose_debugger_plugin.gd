@@ -1,7 +1,7 @@
 extends EditorDebuggerPlugin
 
 ## Captures "mcp:*" debugger messages sent by
-## tools/character_editor/character_editor.gd (see its
+## native/planet_crust/src/character_editor_mcp_native.cpp (see its
 ## _on_mcp_debugger_message) from the scene actually playing in the editor,
 ## and lets commands.gd send commands down to it. This is the live
 ## counterpart to server.py's invocation-based tools, which only ever read
@@ -58,7 +58,7 @@ func _on_message_received(message: String, data: Array) -> void:
 ## generates the .import metadata new files need before they're loadable.
 ##
 ## Per-character imports land in a never-before-seen "res://.../<uuid>/"
-## folder (see character_editor_import_handler.gd), not an already-tracked
+## folder (see character_editor_content_native.cpp), not an already-tracked
 ## flat directory - EditorFileSystem has no record of that folder yet, so
 ## reimport_files() on a path inside it fails outright ("Can't find file
 ## ... during file reimport", confirmed via the editor's own log, not

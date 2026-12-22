@@ -1,6 +1,7 @@
 #include "human_lab_cloth_native.h"
 
 #include "cloth_setup_native.h"
+#include "gpu_cloth_native.h"
 #include "human_lab_hair_native.h"
 #include "human_rig_native.h"
 
@@ -148,14 +149,10 @@ Dictionary HumanLabCloth::start(Node3D *p_body, const String &p_gender, const St
 		MeshInstance3D *target = Object::cast_to<MeshInstance3D>((Object *)skinned[t]);
 		target->set_mesh(HumanLabHair::baked_mesh(target));
 	}
-	const Ref<Script> solver_script = ResourceLoader::get_singleton()->load("res://addons/godot_gpu_cloth/src/gpu_cloth_solver.gd");
-	if (solver_script.is_null()) {
-		return out;
-	}
 	const PackedStringArray args = OS::get_singleton()->get_cmdline_user_args();
 	for (int64_t i = 0; i < p_garments.size(); i++) {
 		const Dictionary garment = p_garments[i];
-		Object *solver = Ref<Script>(solver_script)->call("new");
+		Object *solver = memnew(GPUClothSolver);
 		Object::cast_to<Node>(solver)->set_name(String(garment["name"]) + String("Cloth"));
 		ClothSetup::configure(solver, garment);
 		solver->set("cloth_material", p_materials[i]);

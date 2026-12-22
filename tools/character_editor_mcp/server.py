@@ -2,7 +2,7 @@
 
 Invocation-based (Option A from docs/character_editor_mcp_plan.md): every
 tool call spawns a fresh Godot process with the full set of CLI arguments
-needed to reach the desired state, reusing character_editor.gd's existing
+needed to reach the desired state, reusing the native CharacterEditor's existing
 `_run_automation_args()` automation interface as-is - no changes to the
 Godot project. This module tracks "current desired state" itself and
 re-supplies all of it on every call, since each Godot launch starts from
@@ -28,7 +28,7 @@ from fastmcp.utilities.types import Image
 
 import editor_bridge
 
-# Kept in sync with character_editor.gd's CHARACTER_KINDS.
+# Kept in sync with the native CharacterEditor's CHARACTER_KINDS.
 CharacterKind = Literal[
 	"player", "shambler", "brute", "y_bot", "x_bot", "vanguard",
 	"parasite", "copzombie", "zombiegirl", "ch08", "ch10", "ch15",
@@ -264,7 +264,7 @@ def reset_state() -> str:
 @mcp.tool()
 def pick_bone(screen_x: float, screen_y: float) -> str:
 	"""Simulate a click at a screen position (in the capture resolution's coordinate space) and select whichever bone is nearest."""
-	# character_editor.gd only calls get_tree().quit() when `capture=` or
+	# the native CharacterEditor only calls get_tree().quit() when `capture=` or
 	# `dump_bones=` is present in the automation args - `pick=` alone leaves
 	# the process open for human interaction and the invocation would hang
 	# until GODOT_TIMEOUT_SECONDS. Tack on a dump_bones filter that matches
@@ -580,7 +580,7 @@ def test_popup_item_click(node_path: str, item_id: int) -> str:
 
 @mcp.tool()
 def send_editor_bridge_command(cmd: str, params: dict | None = None, timeout: float = 15.0) -> str:
-	"""Generic escape hatch onto the live editor bridge (addons/mcp_bridge/) - forwards {"cmd": cmd, **params} over the same TCP connection every other live_*/*_live_* tool here uses, and returns the raw response. Exists so a *new* case added to commands.gd's dispatch or character_editor_mcp_handler.gd's "mcp:*" dispatch (both of which already reload fresh from disk on every request - see plugin.gd's _handle_command, and the fact play_scene_in_editor spawns a fresh subprocess) can be exercised immediately, without needing a new dedicated Python wrapper function here - registering a brand-new named tool requires the MCP client to reconnect to this server before it becomes callable, which this sidesteps entirely for anything already reachable through cmd. Prefer a dedicated named tool when one already exists (a better-documented, schema-checked call); reach for this only for a command that doesn't have one yet."""
+	"""Generic escape hatch onto the live editor bridge (addons/mcp_bridge/) - forwards {"cmd": cmd, **params} over the same TCP connection every other live_*/*_live_* tool here uses, and returns the raw response. Exists so a *new* case added to commands.gd's dispatch or character_editor_mcp_native.cpp's "mcp:*" dispatch (both of which already reload fresh from disk on every request - see plugin.gd's _handle_command, and the fact play_scene_in_editor spawns a fresh subprocess) can be exercised immediately, without needing a new dedicated Python wrapper function here - registering a brand-new named tool requires the MCP client to reconnect to this server before it becomes callable, which this sidesteps entirely for anything already reachable through cmd. Prefer a dedicated named tool when one already exists (a better-documented, schema-checked call); reach for this only for a command that doesn't have one yet."""
 	payload: dict = {"cmd": cmd}
 	if params:
 		payload.update(params)

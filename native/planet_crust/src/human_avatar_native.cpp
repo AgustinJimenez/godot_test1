@@ -1,4 +1,5 @@
 #include "human_avatar_native_internal.h"
+#include "gpu_cloth_native.h"
 
 namespace {
 const char *const MALE_GLB = "res://assets/models/humans/male_rigged.glb";
@@ -274,10 +275,6 @@ void simulate_cloth(Node3D *p_root, Skeleton3D *p_skeleton, MeshInstance3D *p_bo
 	if (simulated.empty()) {
 		return;
 	}
-	Ref<Script> solver_script = ResourceLoader::get_singleton()->load("res://addons/godot_gpu_cloth/src/gpu_cloth_solver.gd");
-	if (solver_script.is_null()) {
-		return;
-	}
 	MeshInstance3D *collider = memnew(MeshInstance3D);
 	collider->set_name("ClothCollider");
 	collider->set_mesh(baked_shapes(p_body));
@@ -290,7 +287,7 @@ void simulate_cloth(Node3D *p_root, Skeleton3D *p_skeleton, MeshInstance3D *p_bo
 		const Dictionary garment = garments[i];
 		MeshInstance3D *piece = Object::cast_to<MeshInstance3D>((Object *)pieces[i]);
 		piece->set_mesh(baked_shapes(piece));
-		Object *solver = solver_script->call("new");
+		Object *solver = memnew(GPUClothSolver);
 		Object::cast_to<Node>(solver)->set_name(String(garment["name"]) + String("Cloth"));
 		ClothSetup::configure(solver, garment);
 		solver->set("cloth_material", piece->get_material_override());

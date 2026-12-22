@@ -65,8 +65,8 @@ func _build_player() -> void:
 	# real mixamorig_-prefixed bone names.
 	var prefix = HumanoidRetargeter.detect_bone_prefix(skeleton)
 	_character._target_humanoid_map = (
-			CharacterEditorRigHandler.auto_map(skeleton) if prefix == null or prefix == "B-"
-			else CharacterEditorRigHandler.full_map_from_prefix(skeleton, prefix))
+			HumanoidRigMap.auto_map(skeleton) if prefix == null or prefix == "B-"
+			else HumanoidRigMap.full_map_from_prefix(skeleton, prefix))
 
 	var lib := AnimationLibrary.new()
 	for entry in [[&"idle", IDLE_ANIMATION], [&"jump", JUMP_ANIMATION], [&"fall", FALL_ANIMATION]]:

@@ -159,6 +159,14 @@ void HumanAvatarHairJob::start() {
 	set_process(true);
 }
 
+// The worker uses this node: freed while it grows (the character was switched or removed), it waits for it first.
+void HumanAvatarHairJob::_notification(int p_what) {
+	if (p_what == NOTIFICATION_PREDELETE && task >= 0) {
+		WorkerThreadPool::get_singleton()->wait_for_task_completion(task);
+		task = -1;
+	}
+}
+
 void HumanAvatarHairJob::_grow() {
 	built = HumanHair::build_arrays(body, params);
 }

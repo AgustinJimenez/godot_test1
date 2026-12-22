@@ -12,10 +12,10 @@ func _ready() -> void:
 	for index in picker.item_count:
 		if String(picker.get_item_metadata(index)) == "GVHMR pack (generated)":
 			picker.select(index)
-			editor._ui_setup_handler._on_animation_group_selected(index)
+			editor.on_animation_group_selected(index)
 	print("clips in picker: ", editor.animation_picker.item_count)
 	editor.animation_picker.select(2)
-	editor._ui_setup_handler._on_animation_selected(2)
+	editor.on_animation_selected(2)
 	var player: AnimationPlayer = editor.body.anim_player
 	print("current: ", editor._current_animation, " playing=", player.is_playing(), " anim=", player.current_animation)
 	var anim := player.get_animation(player.current_animation) if player.current_animation != "" else null

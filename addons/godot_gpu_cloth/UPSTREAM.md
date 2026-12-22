@@ -9,6 +9,13 @@
 Only the `addons/godot_gpu_cloth/` package, upstream README, and license are
 vendored. The large upstream demo assets are intentionally excluded.
 
+## Native port
+
+`GPUClothSolver`, `GPUClothCollider` and the pose tap are no longer GDScript: they are native classes of the project's extension
+(`native/planet_crust/src/gpu_cloth_*.cpp`, the same properties, node names and log lines), with the local patches below included. The addon keeps the
+shaders, the icons and the editor gizmos; its `plugin.gd` only adds the gizmos. A newer upstream solver has to be ported by hand. Where the notes below
+name `gpu_cloth_solver.gd` or `cloth_pose_tap.gd`, read the native files.
+
 ## Local patches
 
 - 2026-11-26 (task 103): `gpu_cloth_solver.gd` accepts any `cloth_material` whose shader declares the substrate uniforms (`_declares_substrate`),

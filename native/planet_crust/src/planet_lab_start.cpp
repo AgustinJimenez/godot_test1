@@ -1,4 +1,5 @@
 // PlanetLab: the start and the command line.
+#include "lab_voxel_ground_native.h"
 #include "planet_lab_native.h"
 
 #include "enemy_spawners_native.h"
@@ -471,7 +472,7 @@ void PlanetLab::_ready() {
 	}
 	voxel_node = nullptr;
 	if (voxel_flag ? voxel : voxel_from_settings()) {
-		voxel_node = Object::cast_to<Node3D>((Object *)lab_script("res://tests/manual/voxel/lab_voxel_ground.gd")->call("attach", this, planet, player));
+		voxel_node = LabVoxelGround::attach(this, planet, player);
 	}
 	if (!save_as.is_empty()) {
 		UtilityFunctions::print(vformat("SAVED %s %s", save_as, UniverseSave::save(planet, save_as)));

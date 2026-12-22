@@ -1,3 +1,7 @@
+#include "character_editor_adapters_native.h"
+#include "character_editor_autorigger_native.h"
+#include "character_editor_native.h"
+#include "character_editor_leaves_native.h"
 #include "perf_probe_native.h"
 #include "flora_meshes_native.h"
 #include "climb_balance_native.h"
@@ -142,6 +146,12 @@
 #include "outfit_fit_solver_native.h"
 #include "outfit_fit_editor_native.h"
 #include "character_creator_native.h"
+#include "lab_voxel_ground_native.h"
+#include "voxel_demos_native.h"
+#include "foot_tools_native.h"
+#include "gpu_cloth_native.h"
+#include "tool_nodes_native.h"
+#include "tool_viewers_native.h"
 #include "human_body_lab_native.h"
 #include "planet_ik_soak_native.h"
 #include "planet_lab_native.h"
@@ -421,6 +431,42 @@ void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(HumanLabRandom);
 	GDREGISTER_CLASS(HumanLabSkin);
 	GDREGISTER_CLASS(HumanBodyLab);
+	GDREGISTER_CLASS(ClothPoseTap);
+	GDREGISTER_CLASS(GPUClothCollider);
+	GDREGISTER_CLASS(GPUClothSolver);
+	register_gpu_cloth_release();
+	GDREGISTER_CLASS(MeshPenetrationGeometry);
+	GDREGISTER_CLASS(CharacterImportMaterialFixups);
+	GDREGISTER_CLASS(CharacterAnimationPackage);
+	GDREGISTER_CLASS(CharacterEditorAttachmentSlot);
+	GDREGISTER_CLASS(RawAnimationComparison);
+	GDREGISTER_CLASS(CharacterAdapter);
+	GDREGISTER_CLASS(CharacterMappedHumanoidAdapter);
+	GDREGISTER_CLASS(MixamoCharacterAdapter);
+	GDREGISTER_CLASS(RetargetedMixamoAdapter);
+	GDREGISTER_CLASS(PlayerBodyAdapter);
+	GDREGISTER_CLASS(CharacterEditorAutorigger);
+	GDREGISTER_CLASS(CharacterEditor);
+	GDREGISTER_CLASS(LabVoxelGround);
+	GDREGISTER_CLASS(VoxelRealPlanet);
+	GDREGISTER_CLASS(VoxelWalk);
+	GDREGISTER_CLASS(FootClearanceResult);
+	GDREGISTER_CLASS(FootClearanceEvaluator);
+	GDREGISTER_CLASS(FootClearanceSkinSamples);
+	GDREGISTER_CLASS(FootIkLivePenetrationMonitor);
+	GDREGISTER_CLASS(FootStepArc);
+	GDREGISTER_CLASS(FootTargetMotion);
+	GDREGISTER_CLASS(LandingUpperConfirmTracker);
+	GDREGISTER_CLASS(BodyRegionMask);
+	GDREGISTER_CLASS(CommandTool);
+	GDREGISTER_CLASS(ToolMakeEnemyDefs);
+	GDREGISTER_CLASS(ToolMakeWeaponStats);
+	GDREGISTER_CLASS(ToolBuildBarkAtlas);
+	GDREGISTER_CLASS(ToolRetargetCli);
+	GDREGISTER_CLASS(ToolBuildUassetScenes);
+	GDREGISTER_CLASS(GripAreaEditor);
+	GDREGISTER_CLASS(ObjectLibrary);
+	GDREGISTER_CLASS(UassetClipViewer);
 	GDREGISTER_CLASS(PlanetIKSoak);
 	GDREGISTER_CLASS(PlanetLab);
 	GDREGISTER_CLASS(BakeJob);
