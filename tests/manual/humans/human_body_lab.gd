@@ -368,7 +368,6 @@ var _brow_given: bool = false
 var _face_hair_suffix: String = "_mf"   # the Mindfront (CC0, MakeHuman) brow and lash layout fitted by tools/blender/fit_mindfront.py
 var _brow_density: float = 0.8
 # Generated brows (task 105): HumanBrows grows them from curves on the baked face, nothing stored.
-const BROW_GENERATED: Dictionary = {"_mf": "thick_flat", "_mf03": "thin_straight", "_mf06": "thick_arched", "_mf09": "medium_arched"}
 var _brow_height_mm: float = 3.0   # mm over the measured layouts (the stored Mindfront brows sit low)
 var _brow_thickness: float = 1.0
 var _brow_info: String = ""
@@ -1597,109 +1596,53 @@ func _load_face_hair() -> void:
 # The brows grown on the face: the body with the face shapes baked in (like the head hair) and the eye centres from the eyes baked the same way; the hairs
 # follow the height / weight / muscle shapes by themselves. Takes a few ms, so it is rebuilt each time the face sliders rest (_update_landmarks).
 func _face_baked(source: Mesh) -> ArrayMesh:
-	var names := PackedStringArray()
-	var values := PackedFloat32Array()
-	for key: StringName in _face_values:
-		if absf(float(_face_values[key])) > 0.0001:
-			names.append(String(key))
-			values.append(float(_face_values[key]))
-	if names.is_empty():
-		return source as ArrayMesh
-	return HumanHair.bake_shapes(source as ArrayMesh, names, values)
-
-
-func _eye_centres() -> PackedVector3Array:
-	var baked: ArrayMesh = _face_baked(_eyes_mesh.mesh)
-	var plus := Vector3.ZERO
-	var minus := Vector3.ZERO
-	var n_plus := 0
-	var n_minus := 0
-	for p: Vector3 in baked.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
-		if p.x > 0.0:
-			plus += p
-			n_plus += 1
-		else:
-			minus += p
-			n_minus += 1
-	if n_plus == 0 or n_minus == 0:
-		return PackedVector3Array()
-	return PackedVector3Array([plus / float(n_plus), minus / float(n_minus)])
+	return HumanLabFace.face_baked(source as ArrayMesh, _face_values)
 
 
 func _build_generated_brows() -> void:
 	if _mesh == null or _eyes_mesh == null:
 		return
-	var eyes: PackedVector3Array = _eye_centres()
-	if eyes.size() < 2:
+	var built: Dictionary = HumanLabFace.brows(_mesh.mesh as ArrayMesh, _eyes_mesh.mesh as ArrayMesh,
+			_face_values, _gender, _face_hair_suffix, _brow_height_mm, _brow_thickness)
+	if built.is_empty():
 		return
-	var started := Time.get_ticks_usec()
-	var params: Dictionary = HumanBrows.default_params_for(_gender)
-	params["eyes"] = eyes
-	params["style"] = BROW_GENERATED.get(_face_hair_suffix, "thick_arched")
-	params["height"] = _brow_height_mm
-	params["thickness"] = _brow_thickness
-	var built: Dictionary = HumanBrows.build_arrays(HumanHair.prepare(_face_baked(_mesh.mesh)), params)
 	if _brows_mesh != null and is_instance_valid(_brows_mesh):
 		_brows_mesh.queue_free()
-		_brows_mesh = null
-	if not built.has("arrays"):
-		_brow_info = "Brows: none grown (no skin in front of the eyes)"
+	_brows_mesh = built["node"]
+	_brow_info = built["info"]
+	if _brows_mesh == null:
 		return
-	_brows_mesh = MeshInstance3D.new()
-	_brows_mesh.name = "GeneratedBrows"
-	_brows_mesh.mesh = HumanHair.make_mesh(built)
 	_brows_mesh.material_override = _brow_material
 	_body.add_child(_brows_mesh)
 	_apply()   # (the body's current height / weight / muscle on the new mesh)
-	_brow_info = "Brows: %d + %d hairs, %d missed the skin, %.1f ms" % [built["hairs_left"], built["hairs_right"], built["missed"], (Time.get_ticks_usec() - started) / 1000.0]
 
 
-# The lid-rim rows of the left eye (MakeHuman's eyelash helper points, assets/models/humans/<gender>_lash_rows.json) tied to the neutral body's nearest vertices,
-# and the mirror for the right eye; once per gender.
+# The lid-rim rows tied to the neutral body; once per gender.
 func _lash_rows() -> Dictionary:
 	if _lash_binds.has(_gender):
 		return _lash_binds[_gender]
-	var file := FileAccess.open("res://assets/models/humans/%s_lash_rows.json" % _gender.to_lower(), FileAccess.READ)
-	if file == null:
-		return {}
-	var data: Dictionary = JSON.parse_string(file.get_as_text())
-	var neutral = HumanHair.prepare(_mesh.mesh as ArrayMesh)
-	var plus: Array = []
-	var minus: Array = []
-	for row: Array in data["rows"]:
-		var points := PackedVector3Array()
-		var mirrored := PackedVector3Array()
-		for p: Array in row:
-			points.append(Vector3(p[0], p[1], p[2]))
-			mirrored.append(Vector3(-float(p[0]), p[1], p[2]))
-		plus.append(HumanBrows.bind_points(neutral, points))
-		minus.append(HumanBrows.bind_points(neutral, mirrored))
-	_lash_binds[_gender] = {"plus": plus, "minus": minus}
-	return _lash_binds[_gender]
+	var binds: Dictionary = HumanLabFace.lash_binds(_gender, _mesh.mesh as ArrayMesh)
+	if not binds.is_empty():
+		_lash_binds[_gender] = binds
+	return binds
 
 
 func _build_generated_lashes() -> void:
 	if _mesh == null or _eyes_mesh == null:
 		return
-	var eyes: PackedVector3Array = _eye_centres()
-	var rows: Dictionary = _lash_rows()
-	if eyes.size() < 2 or rows.is_empty():
+	var built: Dictionary = HumanLabFace.lashes(_mesh.mesh as ArrayMesh, _eyes_mesh.mesh as ArrayMesh,
+			_face_values, _lash_rows(), _lash_length, _lash_curl, _brow_thickness)
+	if built.is_empty():
 		return
-	var started := Time.get_ticks_usec()
-	var params: Dictionary = {"eyes": eyes, "rows_plus": rows["plus"], "rows_minus": rows["minus"], "length": _lash_length, "curl": _lash_curl, "thickness": _brow_thickness, "seed": 1}
-	var built: Dictionary = HumanBrows.build_lashes(HumanHair.prepare(_face_baked(_mesh.mesh)), params)
 	if _lashes_mesh != null and is_instance_valid(_lashes_mesh):
 		_lashes_mesh.queue_free()
-		_lashes_mesh = null
-	if not built.has("arrays"):
+	_lashes_mesh = built["node"]
+	if _lashes_mesh == null:
 		return
-	_lashes_mesh = MeshInstance3D.new()
-	_lashes_mesh.name = "GeneratedLashes"
-	_lashes_mesh.mesh = HumanHair.make_mesh(built)
 	_lashes_mesh.material_override = _lash_material
 	_body.add_child(_lashes_mesh)
 	_apply()
-	_brow_info += "  Lashes: %d upper + %d lower, %.1f ms" % [built["hairs_upper"], built["hairs_lower"], (Time.get_ticks_usec() - started) / 1000.0]
+	_brow_info += str(built["info"])
 
 
 func _on_lash_length_changed(value: float) -> void:
@@ -2111,8 +2054,6 @@ func _on_shake_pressed() -> void:
 	_shake_side = -_shake_side
 
 
-
-
 func _on_new_hair_seed() -> void:
 	_hair_style[&"seed"] = int(_hair_style[&"seed"]) + 1
 	_hair_dirty = true
@@ -2198,30 +2139,8 @@ func _on_scalp_layer_changed(value: float) -> void:
 
 # The skin shader darkens the scalp (where the hair grows) to the colour of the hair roots: the weights come with the hair mesh.
 func _upload_scalp(built: ArrayMesh) -> void:
-	if _material == null or built == null or not built.has_meta(&"hair_scalp_weight"):
-		return
-	var weights: PackedFloat32Array = built.get_meta(&"hair_scalp_weight")
-	var nonzero: int = 0
-	var top: float = 0.0
-	for w in weights:
-		if w > 0.0:
-			nonzero += 1
-		top = maxf(top, w)
-	print("HUMAN_LAB scalp weights: ", weights.size(), " vertices, ", nonzero, " above zero, max ", top, " mesh vertices ", _mesh.mesh.surface_get_array_len(0) if _mesh != null else -1)
-	var width: int = 1024
-	var height: int = int(ceil(float(weights.size()) / float(width)))
-	var padded := PackedFloat32Array()
-	padded.resize(width * height)
-	for i in weights.size():
-		padded[i] = weights[i]
-	var image := Image.create_from_data(width, height, false, Image.FORMAT_RF, padded.to_byte_array())
-	_material.set_shader_parameter(&"scalp_tex", ImageTexture.create_from_image(image))
-	_material.set_shader_parameter(&"scalp_width", width)
-	if built.has_meta(&"hair_mouth"):
-		var mouth: Vector3 = built.get_meta(&"hair_mouth")
-		_material.set_shader_parameter(&"lip_info", mouth)
-		_material.set_shader_parameter(&"has_lips", mouth != Vector3.ZERO)
-	_material.set_shader_parameter(&"has_scalp", true)
+	var body_vertices: int = _mesh.mesh.surface_get_array_len(0) if _mesh != null else -1
+	HumanLabHair.upload_scalp(_material, built, body_vertices)
 
 
 func _update_scalp_colour() -> void:
@@ -2342,68 +2261,13 @@ func _apply_character_state(state: Dictionary) -> void:
 		_character_zones_pending = (state["hair_zones"] as Dictionary).duplicate(true)
 
 
-const RANDOM_STYLES: Dictionary = {
-	"Male": ["Buzz", "Short", "Dapper", "Pompadour", "Side part", "Undercut", "Crew cut", "Messy crop", "Quiff", "Fade", "Bedhead", "French crop", "Slick undercut", "Ivy league", "Spiky", "Surfer", "Cropped waves", "Afro", "Slick back", "Curly", "Wavy medium", "Curtains", "Shaggy"],
-	"Female": ["Long waves", "Bob", "Long", "Pixie", "Curtains", "Wavy medium", "Feathered", "Afro", "Curly", "Shaggy", "Side fringe", "Mop top"],
-}
-
-
 # A random character (same gender): the state is made here and loaded the way a saved character is (the lab restarts with it, every control at its value).
 func _on_random_character() -> void:
-	var state: Dictionary = _character_state()
-	var spread := func(width: float) -> float: return clampf(randfn(0.0, width), -1.0, 1.0)
-	state["height"] = spread.call(0.35)
-	state["weight"] = spread.call(0.35)
-	state["muscle"] = spread.call(0.35)
-	var face: Dictionary = {}
-	for entry: Array in FACE_SLIDERS + BODY_SHAPE_SLIDERS:
-		if entry.size() == 1:
-			continue
-		var shape_range: float = minf(float(entry[3]) if entry.size() > 3 else 1.5, 1.0)
-		var value: float = float(spread.call(0.3)) * shape_range
-		if entry[1] == "age_young":
-			value = randf_range(-0.6, 0.7)
-		if entry[1] == "bust_small" and _gender != "Female":
-			value = 0.0
-		face[StringName(entry[1])] = maxf(-value, 0.0)
-		face[StringName(entry[2])] = maxf(value, 0.0)
-	state["face_values"] = face
-	# skin: any tone, an undertone, freckles now and then on light skin; the flat colour (the tone shows)
-	var tone: float = randf()
-	var skin: Dictionary = (state["skin_values"] as Dictionary).duplicate()
-	skin[&"skin_tone"] = tone
-	skin[&"undertone"] = randf_range(-0.35, 0.6)   # (a strong pink undertone with the default redness made a red nose)
-	skin[&"freckles"] = randf_range(0.2, 0.7) if tone < 0.35 and randf() < 0.3 else 0.0
-	skin[&"age"] = clampf(0.15 + 0.6 * float(face[&"age_old"]), 0.0, 1.0)
-	state["skin_values"] = skin
-	state["skin_file"] = ""
-	# hair and eyes: darker skin mostly has dark hair and brown eyes; no grey or white here (greying comes with age)
-	var dark: bool = tone > 0.55 and randf() < 0.9
-	var hair_pick: Array = HAIR_COLOURS[randi_range(0, 1)] if dark else HAIR_COLOURS[randi_range(0, HAIR_COLOURS.size() - 3)]
-	state["hair_color"] = hair_pick[1]
-	state["brow_given"] = false
-	state.erase("brow_color")
-	var eye_pick: Array = EYE_COLOURS[randi_range(0, 1)] if (dark or randf() < 0.45) else EYE_COLOURS[randi() % EYE_COLOURS.size()]
-	state["eye_color"] = eye_pick[1]
-	state["brow_style"] = str(BROW_STYLES[randi() % BROW_STYLES.size()][1])
-	state["hair_zones"] = {}
-	state["hair_grey"] = smoothstep(0.35, 1.0, float(face[&"age_old"])) * 0.75
-	var styles: Array = RANDOM_STYLES.get(_gender, RANDOM_STYLES["Male"])
-	# a beard for half the men; otherwise "None" (index 0), so the last character's beard and its grey/ginger do not carry over
-	var beard_index: int = randi_range(1, BEARD_STYLES.size() - 1) if _gender == "Male" and randf() < 0.5 else 0
-	_pending_random = {"preset": styles[randi() % styles.size()], "beard": beard_index}
-	state["beard_grey"] = minf(float(state["hair_grey"]) * 1.15, 1.0) if beard_index > 0 else 0.0
-	state["beard_ginger"] = 0.0
-	state["cloth_flaws"] = {"seed": float(randi() % 10000), "imperfection": randf_range(0.1, 0.9), "wear": randf_range(0.2, 0.9)}   # (a villager's clothes: some new, some old)
-	if _gender == "Male":
-		# body hair: from none to hairy (most men in between), the length and curl of their own
-		var body_hair: Dictionary = _body_hair.duplicate()
-		body_hair["amount"] = clampf(randf_range(0.0, 1.0) * randf_range(0.3, 1.0), 0.0, 1.0)
-		body_hair["back"] = randf_range(0.0, 0.6) if randf() < 0.4 else 0.0
-		body_hair["length"] = randf_range(0.008, 0.02)
-		body_hair["curl"] = randf_range(0.1, 0.8)
-		state["body_hair"] = body_hair
-	_pending_character = state
+	var made: Dictionary = HumanLabRandom.character(_character_state(), _gender, _body_hair, {
+			"shapes": FACE_SLIDERS + BODY_SHAPE_SLIDERS, "hair_colours": HAIR_COLOURS,
+			"eye_colours": EYE_COLOURS, "brow_styles": BROW_STYLES, "beard_styles": BEARD_STYLES})
+	_pending_random = made["pending"]
+	_pending_character = made["state"]
 	_pending_character_name = ""
 	get_tree().reload_current_scene()
 
@@ -2554,31 +2418,8 @@ func _apply_face_shapes() -> void:
 # the current length is the base plus each key's change times its weight (the keys are near linear).
 func _measure_feet() -> void:
 	_feet_lengths = {}
-	if _mesh == null or _mesh.mesh == null:
-		return
-	var mesh := _mesh.mesh as ArrayMesh
-	var base: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	var foot := PackedInt32Array()
-	for i in base.size():
-		if base[i].y < 0.12 and base[i].x > 0.03:
-			foot.append(i)
-	if foot.is_empty():
-		return
-	var length := func(points: PackedVector3Array, relative: bool) -> float:
-		var lo := 1e9
-		var hi := -1e9
-		for i in foot:
-			var z: float = (base[i].z + points[i].z) if relative else points[i].z
-			lo = minf(lo, z)
-			hi = maxf(hi, z)
-		return hi - lo
-	_feet_lengths[""] = length.call(base, false)
-	var shapes: Array = mesh.surface_get_blend_shape_arrays(0)
-	var relative := mesh.blend_shape_mode == Mesh.BLEND_SHAPE_MODE_RELATIVE
-	for k in mesh.get_blend_shape_count():
-		var key := String(mesh.get_blend_shape_name(k))
-		if key in FEET_KEYS:
-			_feet_lengths[key] = length.call((shapes[k] as Array)[Mesh.ARRAY_VERTEX], relative)
+	if _mesh != null:
+		_feet_lengths = HumanLabHair.measure_feet(_mesh.mesh as ArrayMesh, PackedStringArray(FEET_KEYS))
 
 
 func _update_feet_readout() -> void:
@@ -2613,19 +2454,7 @@ func _update_landmarks() -> void:
 
 # A mesh with every blend shape it shows now baked in (height, weight, muscle and face): for the body, where the skin shader's VERTEX really is.
 func _shaped_body_mesh(instance: MeshInstance3D = null) -> ArrayMesh:
-	if instance == null:
-		instance = _mesh
-	var base := instance.mesh as ArrayMesh
-	var names := PackedStringArray()
-	var values := PackedFloat32Array()
-	for index: int in base.get_blend_shape_count():
-		var value: float = instance.get_blend_shape_value(index)
-		if absf(value) > 0.0001:
-			names.append(String(base.get_blend_shape_name(index)))
-			values.append(value)
-	if names.is_empty():
-		return base
-	return HumanHair.bake_shapes(base, names, values)
+	return HumanLabHair.shaped_mesh(_mesh if instance == null else instance)
 
 
 # The body hair (men only): HumanBodyHair grown on the base body (it carries the height / weight / muscle shapes, so the sliders do not rebuild it),
@@ -2643,16 +2472,7 @@ func _clothes_name(wanted: String) -> String:
 
 # The material of one garment: the clothes shader with its material's look (materials.json: wool's thicker yarn, ...) and its colour.
 func _garment_material(garment: Dictionary) -> ShaderMaterial:
-	var cloth := ShaderMaterial.new()
-	cloth.shader = load(ClothSetup.shader_path(garment))
-	var look: Dictionary = ClothSetup.materials().get(String(garment.get("material", "linen")), {}).get("look", {})
-	for key: String in look:
-		cloth.set_shader_parameter(StringName(key), float(look[key]))
-	var colours: Dictionary = _outfit.get("colours", {})
-	var colour: Array = colours.get(garment["name"], {}).get(_gender.to_lower(), [0.6, 0.55, 0.45])
-	cloth.set_shader_parameter(&"cloth_color", Color(float(colour[0]), float(colour[1]), float(colour[2])))
-	cloth.set_shader_parameter(&"sun_dir_world", _sun_dir)
-	return cloth
+	return HumanLabCloth.garment_material(garment, _outfit, _gender, _sun_dir)
 
 
 func _load_clothes() -> void:
@@ -2774,70 +2594,12 @@ func _restart_cloth() -> void:
 	for shape: StringName in CLOTH_BODY_SHAPES:
 		weights[shape] = _mesh.get_blend_shape_value(_mesh.find_blend_shape_by_name(shape))
 	_cloth_shape_key = _cloth_key(weights)
-	var base: String = "res://assets/models/humans/%s_" % _gender.to_lower()
-	_cloth_rig = (load(base + "rigged.glb") as PackedScene).instantiate() as Node3D
-	_cloth_rig.name = "ClothRig"
-	_body.add_child(_cloth_rig)
-	var skeleton: Skeleton3D = _cloth_rig.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
-	var collider: MeshInstance3D = null
-	var largest: int = -1
-	for candidate: MeshInstance3D in _cloth_rig.find_children("*", "MeshInstance3D", true, false):
-		var count: int = (candidate.mesh as ArrayMesh).surface_get_array_len(0)
-		candidate.visible = false
-		if count > largest:   # (the male rigged glb carries a small extra mesh: the body is the largest)
-			largest = count
-			collider = candidate
-	for i in garments.size():
-		var scene: Node = (load(GARMENT_GLB % [_gender.to_lower(), _outfit["name"], garments[i]["name"]]) as PackedScene).instantiate()
-		var piece: MeshInstance3D = _find_mesh(scene)
-		piece.get_parent().remove_child(piece)
-		scene.free()
-		piece.name = String(garments[i]["name"]) + "Sim"
-		skeleton.add_child(piece)
-		HumanRig.attach_skinned(piece, collider, skeleton)
-		_cloth_pieces.append(piece)
-	var skinned: Array = [collider]
-	skinned.append_array(_cloth_pieces)
-	for target: MeshInstance3D in skinned:
-		for shape: StringName in weights:
-			var index: int = target.find_blend_shape_by_name(shape)
-			if index >= 0:
-				target.set_blend_shape_value(index, float(weights[shape]))
-	var rig := HumanRig.new()
-	if not rig.setup(skeleton, skinned, HumanRig.load_data(base + "rig.json")):
-		push_error("cloth: HumanRig.setup failed")
-		return
-	rig.apply(weights)   # (the bones and the skin binds follow the shapes)
-	for target: MeshInstance3D in skinned:
-		target.mesh = _baked_mesh(target)
-	for i in garments.size():
-		var solver := GPUClothSolver.new()
-		solver.name = String(garments[i]["name"]) + "Cloth"
-		ClothSetup.configure(solver, garments[i])
-		solver.cloth_material = _garment_materials[sim_index[i]]
-		# (debug switches: a bone's capsule shrunk, the peers' resolution)
-		for arg: String in OS.get_cmdline_user_args():
-			if arg.begins_with("--cloth-no-capsule="):
-				solver.auto_collider_bone_overrides["mixamorig_" + arg.trim_prefix("--cloth-no-capsule=")] = Vector2(0.0, 0.1)
-		solver.peer_collider_voxel_resolution = int(_cloth_debug_arg("--cloth-peer-res=", 8))
-		_cloth_solvers.append(solver)
-	# (paths set before the solvers enter the tree: they start on their own _ready)
-	for i in garments.size():
-		var solver: GPUClothSolver = _cloth_solvers[i]
-		solver.target_mesh = NodePath("../" + String(_cloth_rig.get_path_to(_cloth_pieces[i])))
-		solver.skeleton = NodePath("../" + String(_cloth_rig.get_path_to(skeleton)))
-		solver.body_mesh = NodePath("../" + String(_cloth_rig.get_path_to(collider)))
-	if not OS.get_cmdline_user_args().has("--cloth-peers=off"):
-		ClothSetup.connect_peers(_cloth_solvers)
-	for solver: GPUClothSolver in _cloth_solvers:
-		_cloth_rig.add_child(solver)
-
-
-func _cloth_debug_arg(prefix: String, fallback: float) -> float:
-	for arg: String in OS.get_cmdline_user_args():
-		if arg.begins_with(prefix):
-			return float(arg.trim_prefix(prefix))
-	return fallback
+	var materials: Array = sim_index.map(func(i: int) -> ShaderMaterial: return _garment_materials[i])
+	var started: Dictionary = HumanLabCloth.start(_body, _gender, str(_outfit["name"]),
+			garments, materials, weights)
+	_cloth_rig = started["rig"]
+	_cloth_pieces = started["pieces"]
+	_cloth_solvers = started["solvers"]
 
 
 func _cloth_key(weights: Dictionary) -> String:
@@ -2845,30 +2607,6 @@ func _cloth_key(weights: Dictionary) -> String:
 	for shape: StringName in CLOTH_BODY_SHAPES:
 		parts.append("%.4f" % float(weights.get(shape, 0.0)))
 	return ",".join(parts)
-
-
-# The mesh as it is drawn now: its blend shapes added into the base vertices, no shapes left (the cloth solver reads only the base vertices).
-func _baked_mesh(target: MeshInstance3D) -> ArrayMesh:
-	var source: ArrayMesh = target.mesh as ArrayMesh
-	var baked := ArrayMesh.new()
-	var relative: bool = source.blend_shape_mode == Mesh.BLEND_SHAPE_MODE_RELATIVE
-	for surface in source.get_surface_count():
-		var arrays: Array = source.surface_get_arrays(surface)
-		var shapes: Array = source.surface_get_blend_shape_arrays(surface)
-		var base: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var vertices: PackedVector3Array = base.duplicate()
-		for shape in source.get_blend_shape_count():
-			var amount: float = target.get_blend_shape_value(shape)
-			if absf(amount) < 0.00001:
-				continue
-			var moved: PackedVector3Array = (shapes[shape] as Array)[Mesh.ARRAY_VERTEX]
-			for v in vertices.size():
-				vertices[v] += (moved[v] if relative else moved[v] - base[v]) * amount
-		arrays[Mesh.ARRAY_VERTEX] = vertices
-		var flags: int = source.surface_get_format(surface) & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
-		baked.add_surface_from_arrays(source.surface_get_primitive_type(surface), arrays, [], {}, flags)
-		baked.surface_set_material(surface, source.surface_get_material(surface))
-	return baked
 
 
 func _on_clothes_selected(index: int) -> void:
@@ -2911,15 +2649,7 @@ func _rebuild_body_hair() -> void:
 
 
 func _hair_body_mesh() -> ArrayMesh:
-	var names := PackedStringArray()
-	var values := PackedFloat32Array()
-	for key: StringName in _face_values:
-		if absf(float(_face_values[key])) > 0.0001:
-			names.append(String(key))
-			values.append(float(_face_values[key]))
-	if names.is_empty():
-		return _mesh.mesh as ArrayMesh
-	return HumanHair.bake_shapes(_mesh.mesh as ArrayMesh, names, values)
+	return _face_baked(_mesh.mesh)
 
 
 # The face's landmarks for the skin shader's zones (redness, shave shadow, oily T-zone, wrinkles...): the nose tip (the frontmost vertex on the
@@ -3211,11 +2941,7 @@ func _sync_hair_colour_option() -> void:
 
 # Brows and lashes follow the head hair, but light hair has darker brows and lashes (blond brows are not the colour of blond hair).
 func _brow_colour_for(head: Color) -> Color:
-	var luma: float = head.r * 0.3 + head.g * 0.59 + head.b * 0.11
-	var base: Color = head.darkened(0.45 * clampf(luma * 2.2, 0.0, 1.0))
-	# a blond head has light brown brows (not olive): move the hue of a yellow towards orange and add some red
-	var light: float = clampf(luma * 2.2, 0.0, 1.0)
-	return Color(base.r * (1.0 + 0.12 * light), base.g * (1.0 - 0.08 * light), base.b * (1.0 - 0.12 * light))
+	return HumanLabHair.brow_colour_for(head)
 
 
 func _on_head_hair_color_changed(color: Color) -> void:
@@ -3357,31 +3083,12 @@ func _rebuild_hair_now() -> void:
 			_hair_mesh.queue_free()
 			_hair_mesh = null
 		return
-	var params: Dictionary = _hair_style.duplicate()
-	if not _hair_zones.is_empty():
-		params["zones"] = _hair_zones.duplicate(true)   # (the builder reads each lock's settings from the zones its root is in)
-	if _hair_preview and int(params.get(&"strands", 0)) > 8:
-		params[&"strands"] = maxi(int(params[&"strands"]) / 6, 4)   # (the preview while dragging)
-	params["eye_drop"] = HumanHair.default_params_for(_gender)["eye_drop"]
-	var lod_row: Array = HAIR_LODS[_lod]
-	_head_hair_material.set_shader_parameter(&"scalp_layer", _scalp_arg if _scalp_arg >= 0.0 else maxf(_scalp_layer, 1.0 if _lod > 0 else 0.0))   # (the lower levels have fewer hairs: a solid hair-coloured layer under them keeps the scalp from showing)
-	if _lod > 0:
-		var cap: int = int(lod_row[1])
-		var own: int = int(params.get(&"points", 0))
-		params[&"points"] = cap if own < 3 else mini(own, cap)
-		params[&"strand_width"] = float(params.get(&"strand_width", 0.0004)) * float(lod_row[2])
-		params[&"lock_share"] = pow(float(lod_row[0]), 0.4)   # (a SUBSET of the full hair's follicles: the same guides, so the style does not change between levels; the hairs per lock carry the rest of the reduction)
-		if not bool(lod_row[3]):
-			params[&"beard"] = 0.0
-		params[&"wisps"] = float(params.get(&"wisps", 0.0)) * float(lod_row[4])
-	# the beard length is the switch: 0 is shaved (no beard), anything above it covers the whole beard area
-	params[&"beard"] = 1.0 if float(params.get(&"beard_length", 0.0)) > 0.00005 else 0.0
-	if _gender == "Female":
-		params[&"beard"] = 0.0
-	# (no cheaper beard preview while a slider moves: the beard builds in ~80 ms, and a 2,500-follicle preview showed an almost empty beard for seconds before the full one came)
+	var params: Dictionary = HumanLabHair.build_params(_hair_style, _hair_zones, _hair_preview,
+			_gender, _lod, HAIR_LODS[_lod], _strand_scale)
+	# (the lower levels have fewer hairs: a solid hair-coloured layer under them keeps the scalp from showing)
+	var under: float = maxf(_scalp_layer, 1.0 if _lod > 0 else 0.0)
+	_head_hair_material.set_shader_parameter(&"scalp_layer", _scalp_arg if _scalp_arg >= 0.0 else under)
 	_head_hair_material.set_shader_parameter(&"single_hairs", int(_hair_style.get(&"strands", 0)) > 0)
-	if not _hair_preview and int(params.get(&"strands", 0)) > 8:
-		params[&"strands"] = clampi(int(round(40.0 * _strand_scale)), 3, 96)   # (every style has the same follicles and the same hairs per follicle)
 	var body_data = HumanHair.prepare(_hair_body_mesh())   # (on this thread: it reads the body mesh)
 	_hair_task_started_us = Time.get_ticks_usec()
 	_hair_task_body = _body
@@ -3453,10 +3160,7 @@ func _finish_hair_task(wait: bool) -> void:
 		return
 	_hair_guard_retry = 0
 	if strands > 0 and guides > 0:
-		# the real number of hairs: every hair is a ribbon of `steps` points (2 vertices each); near the hairline a lock grows fewer hairs than `strands`, so guides x strands overstates it
-		var steps_meta: int = maxi(int(built.get_meta(&"hair_render_steps", built.get_meta(&"hair_guide_steps", 1))), 1)
-		var head_vertices: int = int(built.get_meta(&"hair_head_vertices", 0))   # (the head hair alone, from the builder: whatever the beard has)
-		var real_hairs: int = (head_vertices - 600) / (2 * steps_meta) if head_vertices > 0 else (verts - 600 - int(built.get_meta(&"hair_beard_vertices", 0))) / (2 * steps_meta)   # (the beard is not head hair: counting its vertices made the first build look 25% too hairy and cost a second build)
+		var real_hairs: int = HumanLabHair.real_hairs(built, verts)
 		_hair_info = "LOD %d  Hair: " % _lod + "%s hairs (%s guides, up to %d each)   %s vertices" % [_thousands(real_hairs), _thousands(guides), strands, _thousands(verts)]
 		# aim for the target: when the count is off by more than 8%, learn a better scale and build again (five times at most)
 		print("HUMAN_LAB hair count: LOD ", _lod, " real ", real_hairs, " target ", _effective_target(), " scale ", snappedf(_strand_scale, 0.001), " retry ", _hair_retry)
