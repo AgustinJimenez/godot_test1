@@ -408,7 +408,7 @@ def describe_pose() -> dict:
 
 @mcp.tool()
 def dump_live_bone_poses(name_filter: str = "") -> dict:
-	"""Same data as dump_bone_poses, but read from the scene actually playing in the already-running editor (via the mcp_bridge EditorPlugin's debugger message channel) instead of a fresh headless process. Requires play_scene_in_editor to have been called first."""
+	"""Same data as dump_bone_poses, but read from the scene actually playing in the already-running editor (via the MCP bridge editor plugin's debugger message channel) instead of a fresh headless process. Requires play_scene_in_editor to have been called first."""
 	result = editor_bridge.send_command(
 		{"cmd": "dump_live_pose", "name_filter": name_filter}, timeout=8.0
 	)
@@ -423,7 +423,7 @@ def describe_live_pose() -> dict:
 
 @mcp.tool()
 def open_scene_in_editor(path: str) -> str:
-	"""Open a scene in the already-running Godot editor (via the addons/mcp_bridge EditorPlugin), so a human looking at the editor sees the same scene as the agent. Requires the editor to be running with that plugin enabled - unlike every other tool here, this does not spawn its own Godot process."""
+	"""Open a scene in the already-running Godot editor (via the addons/MCP bridge editor plugin), so a human looking at the editor sees the same scene as the agent. Requires the editor to be running with that plugin enabled - unlike every other tool here, this does not spawn its own Godot process."""
 	result = editor_bridge.send_command({"cmd": "open_scene", "path": path})
 	return str(result)
 
@@ -580,7 +580,7 @@ def test_popup_item_click(node_path: str, item_id: int) -> str:
 
 @mcp.tool()
 def send_editor_bridge_command(cmd: str, params: dict | None = None, timeout: float = 15.0) -> str:
-	"""Generic escape hatch onto the live editor bridge (addons/mcp_bridge/) - forwards {"cmd": cmd, **params} over the same TCP connection every other live_*/*_live_* tool here uses, and returns the raw response. Exists so a *new* case added to commands.gd's dispatch or character_editor_mcp_native.cpp's "mcp:*" dispatch (both of which already reload fresh from disk on every request - see plugin.gd's _handle_command, and the fact play_scene_in_editor spawns a fresh subprocess) can be exercised immediately, without needing a new dedicated Python wrapper function here - registering a brand-new named tool requires the MCP client to reconnect to this server before it becomes callable, which this sidesteps entirely for anything already reachable through cmd. Prefer a dedicated named tool when one already exists (a better-documented, schema-checked call); reach for this only for a command that doesn't have one yet."""
+	"""Generic escape hatch onto the live editor bridge (native/planet_crust/src/editor_mcp_bridge_native.cpp) - forwards {"cmd": cmd, **params} over the same TCP connection every other live_*/*_live_* tool here uses, and returns the raw response. Exists so a *new* case added to commands.gd's dispatch or character_editor_mcp_native.cpp's "mcp:*" dispatch (both of which already reload fresh from disk on every request - see plugin.gd's _handle_command, and the fact play_scene_in_editor spawns a fresh subprocess) can be exercised immediately, without needing a new dedicated Python wrapper function here - registering a brand-new named tool requires the MCP client to reconnect to this server before it becomes callable, which this sidesteps entirely for anything already reachable through cmd. Prefer a dedicated named tool when one already exists (a better-documented, schema-checked call); reach for this only for a command that doesn't have one yet."""
 	payload: dict = {"cmd": cmd}
 	if params:
 		payload.update(params)
@@ -590,7 +590,7 @@ def send_editor_bridge_command(cmd: str, params: dict | None = None, timeout: fl
 
 @mcp.tool()
 def reload_editor_bridge() -> str:
-	"""Re-register addons/mcp_bridge/pose_debugger_plugin.gd fresh from disk in the already-running editor, without an editor restart. Only needed after editing pose_debugger_plugin.gd itself - commands.gd (open_scene, play_scene, dump_live_pose, etc.) already reloads fresh on every call and never needs this."""
+	"""Re-register the bridge's debugger plugin fresh from disk in the already-running editor, without an editor restart. Only needed after editing pose_debugger_plugin.gd itself - commands.gd (open_scene, play_scene, dump_live_pose, etc.) already reloads fresh on every call and never needs this."""
 	result = editor_bridge.send_command({"cmd": "reload_bridge"})
 	return str(result)
 

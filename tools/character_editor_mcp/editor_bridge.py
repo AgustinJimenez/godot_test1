@@ -1,8 +1,8 @@
-"""TCP client for the addons/mcp_bridge EditorPlugin.
+"""TCP client for the MCP bridge editor plugin.
 
 Talks to an already-running Godot editor instance (if the plugin is enabled
 and loaded) over a local, newline-delimited JSON protocol - see
-addons/mcp_bridge/plugin.gd for the wire format and the matching server
+native/planet_crust/src/editor_mcp_bridge_native.cpp for the wire format and the matching server
 side. This is a separate path from server.py's _run_godot(): it controls
 the live editor UI itself, not a disposable headless/movie-render
 subprocess, so the human looking at the editor and the agent see the same
@@ -34,7 +34,7 @@ def send_command(payload: dict, timeout: float = TIMEOUT_SECONDS) -> object:
     except OSError as exc:
         raise EditorBridgeError(
             f"Could not reach the editor bridge at {HOST}:{PORT} - is the Godot "
-            f"editor running with the mcp_bridge plugin enabled? ({exc})"
+            f"editor running with the native planet_crust library built? ({exc})"
         ) from exc
 
     if not buffer:

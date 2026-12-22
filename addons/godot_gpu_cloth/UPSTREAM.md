@@ -13,7 +13,7 @@ vendored. The large upstream demo assets are intentionally excluded.
 
 `GPUClothSolver`, `GPUClothCollider` and the pose tap are no longer GDScript: they are native classes of the project's extension
 (`native/planet_crust/src/gpu_cloth_*.cpp`, the same properties, node names and log lines), with the local patches below included. The addon keeps the
-shaders, the icons and the editor gizmos; its `plugin.gd` only adds the gizmos. A newer upstream solver has to be ported by hand. Where the notes below
+shaders, and the icons; the editor gizmos are native too (`editor_cloth_gizmo_native.cpp`), with no plugin.cfg. A newer upstream solver has to be ported by hand. Where the notes below
 name `gpu_cloth_solver.gd` or `cloth_pose_tap.gd`, read the native files.
 
 ## Local patches

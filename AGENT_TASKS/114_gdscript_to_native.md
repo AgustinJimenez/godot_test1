@@ -36,12 +36,15 @@ script is deleted. Commit and push only when the user asks.
   (the module's C++ `VoxelGeneratorPlanet` is what the lab uses). Not checked: G/H/F5 keys, `--voxel-save`, the colour window by eye.
   The game can hang on quit after a `--voxel` check (seen with the old script too).
 
-## Not asked for yet
+## The rest (asked for afterwards; tests left out)
 
-- Tests and labs under `tests/` (~40,000 lines). Porting a check to the language of the code it checks is of doubtful value: ask first.
-- `scripts/analyze_*.gd`, `scripts/parse_all.gd` (~1,300 lines, trace analysis).
-- `systems/world_gen/flora/plant_leaf_shapes.gd`, `plant_ground_builders.gd` (~360 lines, used by test labs only).
-- `addons/mcp_bridge` (~550 lines, editor bridge).
+- [x] Plant leaf shapes and mushroom clumps (`plant_flora_tools_native.cpp`): 1,476 old-against-new checks, 0 differences.
+- [x] Trace analysers and `parse_all` (`tool_trace*_native.cpp`, run as `scripts/<name>.tscn`): 14 runs on real traces, identical output.
+- [x] GPU cloth gizmos (`editor_cloth_gizmo_native.cpp`): 46 line-geometry checks, 0 differences. Not looked at in the editor viewport.
+- [x] MCP editor bridge (`editor_mcp_bridge_native.cpp`): 51 of 52 replies identical to the script bridge in a temporary headless editor
+  (only the `reload_bridge` text differs). No live reload any more. `project.godot` no longer lists `mcp_bridge` (that one line).
+- [ ] `tests/` (~43,000 lines): left in GDScript by the user's choice.
+- `real_planet_generator.gd`: cannot be ported (it extends an engine module class).
 
 ## Not to be ported
 

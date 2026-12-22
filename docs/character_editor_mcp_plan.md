@@ -320,6 +320,9 @@ bridge, below).
 
 ## Editor bridge (`addons/mcp_bridge/`)
 
+**Now native** (`native/planet_crust/src/editor_mcp_bridge_native.cpp`, class `McpBridgePlugin`): it loads with the planet_crust extension, with no plugin.cfg and no live reload,
+so a change needs a rebuild and an editor restart. The commands and the wire format are unchanged; the file-by-file notes below describe the old scripts.
+
 Everything above (Option A) spawns a fresh, disposable Godot process per
 call. This is a second path: an `EditorPlugin` that runs *inside an
 already-open editor instance* and exposes a local TCP socket

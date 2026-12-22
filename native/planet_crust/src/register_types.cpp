@@ -1,3 +1,5 @@
+#include "editor_plugins_native.h"
+#include <godot_cpp/classes/editor_plugin_registration.hpp>
 #include "character_editor_adapters_native.h"
 #include "character_editor_autorigger_native.h"
 #include "character_editor_native.h"
@@ -40,6 +42,7 @@
 #include "plant_species_native.h"
 #include "register_types.h"
 
+#include "plant_flora_tools_native.h"
 #include "planet_crust_native.h"
 #include "planet_map_ui_native.h"
 #include "planet_menu_native.h"
@@ -150,6 +153,7 @@
 #include "voxel_demos_native.h"
 #include "foot_tools_native.h"
 #include "gpu_cloth_native.h"
+#include "tool_trace_native.h"
 #include "tool_nodes_native.h"
 #include "tool_viewers_native.h"
 #include "human_body_lab_native.h"
@@ -194,6 +198,16 @@ void register_climb_probe_face();
 using namespace godot;
 
 void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) { // the editor's plugins (they need the scene level's classes, registered below)
+		GDREGISTER_INTERNAL_CLASS(GpuClothColliderGizmo);
+		GDREGISTER_INTERNAL_CLASS(GpuClothSolverGizmo);
+		GDREGISTER_INTERNAL_CLASS(GpuClothEditorPlugin);
+		GDREGISTER_INTERNAL_CLASS(McpBridgeDebugger);
+		GDREGISTER_INTERNAL_CLASS(McpBridgePlugin);
+		EditorPlugins::add_by_type<GpuClothEditorPlugin>();
+		EditorPlugins::add_by_type<McpBridgePlugin>();
+		return;
+	}
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
@@ -447,6 +461,13 @@ void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(PlayerBodyAdapter);
 	GDREGISTER_CLASS(CharacterEditorAutorigger);
 	GDREGISTER_CLASS(CharacterEditor);
+	GDREGISTER_CLASS(PlantLeafShapes);
+	GDREGISTER_CLASS(PlantGroundBuilders);
+	GDREGISTER_CLASS(ToolAnalyzeTrace);
+	GDREGISTER_CLASS(ToolAnalyzeJointTrace);
+	GDREGISTER_CLASS(ToolAnalyzeV2Trace);
+	GDREGISTER_CLASS(ToolParseAll);
+	GDREGISTER_CLASS(GpuClothGizmoLines);
 	GDREGISTER_CLASS(LabVoxelGround);
 	GDREGISTER_CLASS(VoxelRealPlanet);
 	GDREGISTER_CLASS(VoxelWalk);
@@ -543,6 +564,11 @@ void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
 }
 
 void uninitialize_planet_crust_module(ModuleInitializationLevel p_level) {
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		EditorPlugins::remove_by_type<McpBridgePlugin>();
+		EditorPlugins::remove_by_type<GpuClothEditorPlugin>();
+		return;
+	}
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}

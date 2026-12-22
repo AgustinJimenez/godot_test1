@@ -100,7 +100,7 @@ Dictionary diff_animations(const Ref<Animation> &p_reference, const Ref<Animatio
 			if (p_reference->track_get_type(from) == Animation::TYPE_ROTATION_3D) {
 				const Quaternion a = p_reference->track_get_key_value(from, k);
 				const Quaternion c = p_new->track_get_key_value(to, k);
-				const double diff = a.angle_to(c);
+				const double diff = Variant(a).call("angle_to", c); // (godot-cpp's own gives NaN for equal rotations)
 				max_rotation = MAX(max_rotation, diff);
 				per_bone[bone] = MAX((double)per_bone.get(bone, 0.0), diff);
 				if (diff > 0.001) {
