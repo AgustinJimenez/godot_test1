@@ -42,7 +42,7 @@ void upload_scalp(const Ref<ShaderMaterial> &p_skin, const Ref<ArrayMesh> &p_bui
 
 } // namespace
 
-// One HumanHair build (the head hair and the beard together) from the saved style: the editor's own parameters (human_body_lab.gd _rebuild_hair_now) at the
+// One HumanHair build (the head hair and the beard together) from the saved style: the editor's own parameters (HumanBodyLab::rebuild_hair) at the
 // game's level of detail, with the hair shader's saved colours. Returns {} for a character saved without a hair style (bald).
 Dictionary HumanAvatar::_hair_params(const Dictionary &p_state, const String &p_gender, int p_hair_lod) {
 	if (g_build_without_head_hair) {

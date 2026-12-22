@@ -142,6 +142,9 @@
 #include "outfit_fit_solver_native.h"
 #include "outfit_fit_editor_native.h"
 #include "character_creator_native.h"
+#include "human_body_lab_native.h"
+#include "planet_ik_soak_native.h"
+#include "planet_lab_native.h"
 #include "human_lab_cloth_native.h"
 #include "human_lab_face_native.h"
 #include "human_lab_hair_native.h"
@@ -417,6 +420,9 @@ void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(HumanLabCloth);
 	GDREGISTER_CLASS(HumanLabRandom);
 	GDREGISTER_CLASS(HumanLabSkin);
+	GDREGISTER_CLASS(HumanBodyLab);
+	GDREGISTER_CLASS(PlanetIKSoak);
+	GDREGISTER_CLASS(PlanetLab);
 	GDREGISTER_CLASS(BakeJob);
 	GDREGISTER_CLASS(BakeTicket);
 	GDREGISTER_CLASS(ColourMatch);

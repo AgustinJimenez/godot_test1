@@ -320,7 +320,7 @@ void simulate_cloth(Node3D *p_root, Skeleton3D *p_skeleton, MeshInstance3D *p_bo
 
 // --- the skin ---
 
-// The flat skin colour from the tone (along the Monk scale) and the undertone: the editor's own mapping (human_body_lab.gd _apply_skin_tone).
+// The flat skin colour from the tone (along the Monk scale) and the undertone: the editor's own mapping (HumanLabSkin::apply_skin_tone).
 Color skin_colour(const Dictionary &p_values) {
 	const double tone = CLAMP((double)p_values.get(StringName("skin_tone"), 0.45), 0.0, 1.0) * (double)(SKIN_TONE_COUNT - 1);
 	const int i = std::min((int)tone, SKIN_TONE_COUNT - 2);
@@ -370,7 +370,7 @@ Ref<ShaderMaterial> skin_material(const Dictionary &p_state) {
 	return material;
 }
 
-// The skin's face zones (nose tip, top of the head, chin, mouth line): worked out from the body mesh. The editor's own computation (human_body_lab.gd
+// The skin's face zones (nose tip, top of the head, chin, mouth line): worked out from the body mesh. The editor's own computation (HumanBodyLab
 // _compute_face_frame). The zones that need the joints (knees, elbows, knuckles, nails) are left off here: the skin shader reads the skinned position, so a
 // rest-pose joint zone would slide off the joint as soon as the character walks.
 void apply_face_frame(const Ref<ShaderMaterial> &p_material, const Ref<Mesh> &p_mesh) {

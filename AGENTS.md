@@ -105,7 +105,7 @@ about 5 times slower to build and has no river valleys, and the game prints one 
   `scripts/planet_check.sh` after every native change and bisect with `UtilityFunctions::print`; rename a locked
   `bin/*.dll` to `.dll.old` before rebuilding while the editor or a game runs; run `godot --headless --path . --import`
   after adding a `class_name` script; write multi-line edit scripts to a file instead of a shell heredoc; keep lab and
-  check files under 1000 lines (`tests/manual/planet/planet_lab_checks.gd` takes the overflow).
+  check files under 1000 lines (move the overflow into a second file).
 
 Blender work (headless scripts, MPFB humans, skin, glb export): read and extend `docs/blender_workflow.md`; the active handoff is `AGENT_TASKS/102_parametric_humans.md`.
 
@@ -920,7 +920,7 @@ engine traps): `docs/planet_lessons.md`; read it before changing planet renderin
 ### Measuring planet performance and looking at results
 
 All of it runs through the lab, `godot --path . res://tests/manual/planet/planet_lab.tscn -- <args>`
-(every argument is listed in the comment at the top of `tests/manual/planet/planet_lab.gd`; with no
+(every argument is listed in the comment at the top of `native/planet_crust/src/planet_lab_native.h`; with no
 arguments the lab now starts an Earth with a random seed at a tenth of the size (`PLANET_SCALE=1` for the whole
 Earth, `--start-menu` for the menu) with the map open first; scripted runs always pass some arguments). Needs a window
 (not `--headless`) for anything about frames, shaders or pictures; stop the game after a verification run.

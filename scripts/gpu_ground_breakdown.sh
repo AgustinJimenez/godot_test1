@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What the ground shader's parts cost on the GPU: the forest walk (tests/manual/planet/planet_lab_forest.gd,
+# What the ground shader's parts cost on the GPU: the forest walk (native/planet_crust/src/planet_lab_forest.cpp,
 # the same path every run) with one part of planet_ground.gdshader left out each run (`cost_off` bits,
 # set from PLANET_GROUND_OFF in planet_tile.gd). GPU ms saved against the full shader = what that part
 # costs. One run each is noisy (about 0.4 ms); never run two at once.

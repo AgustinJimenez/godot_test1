@@ -41,7 +41,6 @@ class PlanetWorld : public Node3D {
 	void keep_the_weather_near_the_ground();
 	void pick_the_weather();
 	void drift_the_clouds(double p_seconds);
-	void set_the_sun();
 	void follow_the_ground();
 	void wait_for_the_ground(double p_delta);
 	void stand_on_the_ground();
@@ -96,6 +95,7 @@ public:
 	void _exit_tree() override;
 	void _physics_process(double p_delta) override;
 	Node3D *target() const;
+	void set_the_sun(); // (the lab calls it before pointing a still camera at the star or the moon)
 	Vector3 start(Node3D *p_target, const Vector3 &p_direction = Vector3(), double p_altitude = 0.0);
 	static Vector3 nearest_point(const Vector3 &p_position);
 	double altitude_of(const Vector3 &p_position) const;

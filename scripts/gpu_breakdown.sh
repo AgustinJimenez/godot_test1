@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Where the game's GPU time goes, by taking things away: the same person walks the same forest path
-# (tests/manual/planet/planet_lab_forest.gd, a fixed wander seed) once for each thing switched off; the
+# (native/planet_crust/src/planet_lab_forest.cpp, a fixed wander seed) once for each thing switched off; the
 # GPU ms the frames lose is what that thing costs. The shares do not add up to 100 %: shadows and
 # trees overlap, and taking one away changes what the others cost. Godot gives no per-pass GPU times
 # to scripts (the editor's Debugger > Visual Profiler shows them, run the game from the editor).
