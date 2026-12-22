@@ -102,9 +102,6 @@ const SKIN_DETAIL: Array = [
 	["Knees, elbows, knuckles (redder, darker)", &"joint_tone", 0.0, 1.0, 0.5],
 	["Veins (hands, forearms)", &"veins", 0.0, 1.0, 0.3],
 ]
-# The Monk Skin Tone scale (Google, CC-BY 4.0: ten swatches of real skin, sRGB), the flat skin colour's range; a little redder than the swatches
-# (they are photographed under neutral light; under the lab's filmic light they read grey-yellow otherwise).
-const SKIN_TONES: Array = [Color("#f6ede4"), Color("#f3e7db"), Color("#f7ead0"), Color("#eadaba"), Color("#d7bd96"), Color("#a07e56"), Color("#825c43"), Color("#604134"), Color("#3a312a"), Color("#292420")]
 # Brow styles: [shown name, file suffix] ({male,female}_brows<suffix>.glb, Mindfront CC0 layouts fitted by tools/blender/fit_mindfront.py)
 const BROW_STYLES: Array = [["Thick, flat", "_mf"], ["Thin, straight", "_mf03"], ["Thick, arched", "_mf06"], ["Medium, arched", "_mf09"]]   # (our first generated brows, suffix "", look poor next to these: --face-hair= still loads them)
 # Makeup (human_skin.gdshader): [shown name, amount uniform, colour uniform ("" = none), default colour]
@@ -2652,191 +2649,20 @@ func _hair_body_mesh() -> ArrayMesh:
 	return _face_baked(_mesh.mesh)
 
 
-# The face's landmarks for the skin shader's zones (redness, shave shadow, oily T-zone, wrinkles...): the nose tip (the frontmost vertex on the
-# middle line of the head), the top of the head and the chin (the lowest middle-line vertex in front, under the nose). In the mesh's own space.
-const FACE_FRAME_PARAMS: Array[StringName] = [&"has_face", &"face_nose", &"has_nipples", &"nipples", &"has_mouth", &"mouth_y", &"face_top", &"face_chin"]
-
-
 # The face frame of a mesh, worked out once per mesh (kept in its meta): the walk over every vertex took ~75 ms of each gender switch.
 func _set_face_frame(mesh: Mesh) -> void:
-	if mesh == null:
-		return
-	if mesh.has_meta(&"lab_face_frame"):
-		var saved: Dictionary = mesh.get_meta(&"lab_face_frame")
-		for key: StringName in saved:
-			_material.set_shader_parameter(key, saved[key])
-		return
-	_compute_face_frame(mesh)
-	var values: Dictionary = {}
-	for key: StringName in FACE_FRAME_PARAMS:
-		values[key] = _material.get_shader_parameter(key)
-	mesh.set_meta(&"lab_face_frame", values)
-
-
-func _compute_face_frame(mesh: Mesh) -> void:
-	if mesh == null or mesh.get_surface_count() == 0:
-		return
-	var vertices: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	var top: float = -INF
-	for p: Vector3 in vertices:
-		top = maxf(top, p.y)
-	var nose := Vector3(0.0, 0.0, -INF)
-	for p: Vector3 in vertices:
-		if p.y > top - 0.25 and absf(p.x) < 0.006 and p.z > nose.z:
-			nose = p
-	if is_inf(nose.z):
-		_material.set_shader_parameter(&"has_face", false)   # (no vertex on the middle line near the face: a mesh this frame does not fit; no zones rather than NaN)
-		return
-	var chin_y: float = nose.y
-	for p: Vector3 in vertices:
-		if absf(p.x) < 0.006 and p.y > top - 0.27 and p.z > nose.z - 0.045:
-			chin_y = minf(chin_y, p.y)
-	_material.set_shader_parameter(&"face_nose", nose)
-	# the nipples: the most forward point of each side of the chest (15-30 cm below the chin, 5-14 cm out from the middle)
-	var nipples := PackedVector3Array([Vector3(0.0, 0.0, -INF), Vector3(0.0, 0.0, -INF)])
-	for p: Vector3 in vertices:
-		if p.y < chin_y - 0.15 and p.y > chin_y - 0.3 and absf(p.x) > 0.05 and absf(p.x) < 0.14:
-			var side: int = 0 if p.x > 0.0 else 1
-			if p.z > nipples[side].z:
-				nipples[side] = p
-	_material.set_shader_parameter(&"has_nipples", not is_inf(nipples[0].z) and not is_inf(nipples[1].z))
-	_material.set_shader_parameter(&"nipples", nipples)
-	# the mouth line: on the middle line, the deepest point of the profile below the upper lip's most forward point (walking down in 1 mm steps until the
-	# profile comes forward again: the lower lip); a step far deeper than both its neighbours is the inside of the mouth and is skipped
-	var front_z: Dictionary = {}   # mm below the nose tip -> the most forward z there
-	for p: Vector3 in vertices:
-		if absf(p.x) < 0.004 and p.y < nose.y - 0.015 and p.y > nose.y - 0.05:
-			var step: int = int(round((nose.y - p.y) * 1000.0))
-			front_z[step] = maxf(float(front_z.get(step, -INF)), p.z)
-	var upper_step: int = -1
-	for step: int in range(18, 36):
-		if front_z.has(step) and (upper_step < 0 or float(front_z[step]) > float(front_z[upper_step])):
-			upper_step = step
-	var mouth_step: int = -1
-	if upper_step >= 0:
-		var best: float = INF
-		for step: int in range(upper_step + 1, 50):
-			if not front_z.has(step):
-				continue
-			var z: float = front_z[step]
-			var around: float = maxf(float(front_z.get(step - 1, z)), float(front_z.get(step + 1, z)))
-			if z < around - 0.004:
-				continue   # (the inside of the mouth)
-			if z < best:
-				best = z
-				mouth_step = step
-			elif z > best + 0.0005:
-				break   # (the lower lip: the profile comes forward again)
-	_material.set_shader_parameter(&"has_mouth", mouth_step >= 0)
-	if mouth_step >= 0:
-		_material.set_shader_parameter(&"mouth_y", nose.y - float(mouth_step) * 0.001)
-	_material.set_shader_parameter(&"face_top", top)
-	_material.set_shader_parameter(&"face_chin", chin_y)
-	_material.set_shader_parameter(&"has_face", true)
+	HumanLabSkin.set_face_frame(_material, mesh)
 
 
 # The joints for the skin's knee, elbow and knuckle zones: the rig file's bone heads (assets/models/humans/<body>_rig.json, the body's own space),
 # moved by the height/weight/muscle shapes the body shows now (the file stores each shape's move of every joint).
 func _set_joints() -> void:
-	var path: String = "res://assets/models/humans/%s_rig.json" % _gender.to_lower()
-	if not FileAccess.file_exists(path):
-		return
-	if not _rig_cache.has(path):
-		_rig_cache[path] = JSON.parse_string(FileAccess.get_file_as_string(path))
-	var rig: Variant = _rig_cache[path]
-	if not (rig is Dictionary):
-		return
-	var bones: Array = rig["bones"]
-	var heads: Array = rig["head"]
-	var shapes: Dictionary = rig.get("shapes", {})
-	var weights: Dictionary = {}
-	var base := _mesh.mesh as ArrayMesh
-	for index: int in base.get_blend_shape_count():
-		var shape_name: String = String(base.get_blend_shape_name(index))
-		if shapes.has(shape_name):
-			weights[shape_name] = _mesh.get_blend_shape_value(index)
-	var tails: Array = rig["tail"]
-	var joint := func(bone: String, end: String = "head") -> Vector3:
-		var i: int = bones.find("mixamorig:" + bone)
-		if i < 0:
-			return Vector3.ZERO
-		var h: Array = (heads if end == "head" else tails)[i]
-		var p := Vector3(float(h[0]), float(h[1]), float(h[2]))
-		for shape_name: String in weights:
-			var d: Array = ((shapes[shape_name] as Dictionary)[end] as Array)[i]
-			p += Vector3(float(d[0]), float(d[1]), float(d[2])) * float(weights[shape_name])
-		return p
-	_material.set_shader_parameter(&"knee_l", joint.call("LeftLeg"))
-	_material.set_shader_parameter(&"knee_r", joint.call("RightLeg"))
-	for cloth: ShaderMaterial in _garment_materials:
-		if cloth != null:
-			cloth.set_shader_parameter(&"elbow_l", joint.call("LeftForeArm"))
-			cloth.set_shader_parameter(&"elbow_r", joint.call("RightForeArm"))
-			cloth.set_shader_parameter(&"knee_l", joint.call("LeftLeg"))
-			cloth.set_shader_parameter(&"knee_r", joint.call("RightLeg"))
-			cloth.set_shader_parameter(&"has_joints", true)
-			# the bend wrinkles: each limb's direction through its joint, and how bent it is (the rest pose's own bend)
-			for limb: Array in [["elbow", "l", "LeftArm", "LeftForeArm", "LeftHand"], ["elbow", "r", "RightArm", "RightForeArm", "RightHand"],
-					["knee", "l", "LeftUpLeg", "LeftLeg", "LeftFoot"], ["knee", "r", "RightUpLeg", "RightLeg", "RightFoot"]]:
-				var bend: Array = ClothSetup.limb_bend(joint.call(limb[2]), joint.call(limb[3]), joint.call(limb[4]))
-				cloth.set_shader_parameter(StringName("%s_axis_%s" % [limb[0], limb[1]]), bend[0])
-				cloth.set_shader_parameter(StringName("%s_bend_%s" % [limb[0], limb[1]]), bend[1])
-	_material.set_shader_parameter(&"elbow_l", joint.call("LeftForeArm"))
-	_material.set_shader_parameter(&"elbow_r", joint.call("RightForeArm"))
-	var knuckles := PackedVector3Array()
-	for hand: String in ["Left", "Right"]:
-		for finger: String in ["Index", "Middle", "Ring", "Pinky"]:
-			knuckles.append(joint.call(hand + "Hand" + finger + "1"))
-	_material.set_shader_parameter(&"knuckles", knuckles)
-	# fingernails: the back of each hand is the normal of the plane through the wrist and the index and little-finger knuckles, on the side away from the body;
-	# a nail is centred just behind the fingertip and a few millimetres toward the back of the finger
-	var nails := PackedVector3Array()
-	var nail_backs := PackedVector3Array()
-	for hand: String in ["Left", "Right"]:
-		var wrist: Vector3 = joint.call(hand + "Hand")
-		var index: Vector3 = joint.call(hand + "HandIndex1")
-		var pinky: Vector3 = joint.call(hand + "HandPinky1")
-		var back: Vector3 = (index - wrist).cross(pinky - wrist).normalized()
-		if back.x * wrist.x < 0.0:
-			back = -back   # (the palms face the thighs in the rest pose: the back of a hand faces away from the body)
-		for finger: String in ["Thumb", "Index", "Middle", "Ring", "Pinky"]:
-			var tip: Vector3 = joint.call(hand + "Hand" + finger + "3", "tail")
-			var last: Vector3 = joint.call(hand + "Hand" + finger + "3")
-			var along: Vector3 = (tip - last).normalized()
-			var nail_back: Vector3 = back
-			if finger == "Thumb":
-				# (the thumb is turned: its pad faces the index finger, its nail away from it)
-				var away: Vector3 = tip - index
-				nail_back = (away - along * away.dot(along)).normalized()
-			nail_back = (nail_back - along * nail_back.dot(along)).normalized()
-			nails.append(tip - along * 0.0065 + nail_back * 0.005)
-			nail_backs.append(nail_back)
-	_material.set_shader_parameter(&"nails", nails)
-	var pits := PackedVector3Array()
-	for side: String in ["Left", "Right"]:
-		var shoulder: Vector3 = joint.call(side + "Arm")
-		pits.append(shoulder + Vector3(-signf(shoulder.x) * 0.025, -0.055, -0.005))   # (the hollow: below the joint and toward the body)
-	_material.set_shader_parameter(&"armpits", pits)
-	_material.set_shader_parameter(&"has_armpits", true)
-	_material.set_shader_parameter(&"wrists", PackedVector3Array([joint.call("LeftHand"), joint.call("RightHand")]))
-	_material.set_shader_parameter(&"hand_mids", PackedVector3Array([joint.call("LeftHandMiddle1"), joint.call("RightHandMiddle1")]))
-	_material.set_shader_parameter(&"nail_backs", nail_backs)
-	_material.set_shader_parameter(&"has_joints", true)
+	HumanLabSkin.set_joints(_material, _mesh, _gender, _garment_materials, _rig_cache)
 
 
 # The centre of the +x eyeball (the eye mesh's vertices on that side), for the skin's eye zones: lids, eyeshadow, eyeliner, crow's feet.
 func _set_eye_centre(mesh: Mesh) -> void:
-	if mesh == null or mesh.get_surface_count() == 0:
-		return
-	var centre := Vector3.ZERO
-	var count: int = 0
-	for p: Vector3 in mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
-		if p.x > 0.0:
-			centre += p
-			count += 1
-	if count > 0:
-		_material.set_shader_parameter(&"face_eye", centre / float(count))
-		_material.set_shader_parameter(&"has_eye", true)
+	HumanLabSkin.set_eye_centre(_material, mesh)
 
 
 # The Skin tab's detail sliders (the shader's procedural layers).
@@ -2853,19 +2679,7 @@ func _on_skin_value(value: float, key: StringName, label: Label, label_text: Str
 
 # The flat skin colour from the tone (along the Monk scale) and the undertone (pink: more red and blue; olive: more green, less blue).
 func _apply_skin_tone() -> void:
-	var tone: float = clampf(float(_skin_values.get(&"skin_tone", 0.45)), 0.0, 1.0) * float(SKIN_TONES.size() - 1)
-	var i: int = mini(int(tone), SKIN_TONES.size() - 2)
-	var c: Color = (SKIN_TONES[i] as Color).lerp(SKIN_TONES[i + 1], tone - float(i))
-	# (the swatches are a little grey-yellow as albedo: blood under the skin makes it warmer, the more so the darker; the lightest are a
-	# little dimmed: under the lab's exposure they read white)
-	var f: float = tone / float(SKIN_TONES.size() - 1)
-	c = Color(c.r * (1.03 + 0.14 * f), c.g * (0.90 - 0.02 * f), c.b * (0.84 - 0.10 * f)) * lerpf(0.88, 1.0, f)
-	var under: float = clampf(float(_skin_values.get(&"undertone", 0.0)), -1.0, 1.0)
-	if under < 0.0:
-		c = Color(c.r * (1.0 - 0.03 * under), c.g * (1.0 + 0.05 * under), c.b * (1.0 - 0.02 * under))   # pink: redder, bluer, less green
-	else:
-		c = Color(c.r * (1.0 - 0.03 * under), c.g * (1.0 + 0.03 * under), c.b * (1.0 - 0.08 * under))   # olive: greener, less red and blue
-	_material.set_shader_parameter(&"skin_color", c)
+	HumanLabSkin.apply_skin_tone(_material, _skin_values)
 
 
 func _add_skin_slider(parent: Control, label_text: String, key: StringName, low: float, high: float, value: float) -> void:
@@ -2884,30 +2698,7 @@ func _add_skin_slider(parent: Control, label_text: String, key: StringName, low:
 
 
 func _on_skin_chosen(file_name: String) -> void:
-	if _material == null:
-		return
-	if file_name == "":
-		_material.set_shader_parameter(&"has_skin_tex", false)
-		_material.set_shader_parameter(&"has_skin_normal", false)
-		_material.set_shader_parameter(&"has_skin_spec", false)
-		return
-	var texture := load("res://assets/models/humans/skins/%s.jpg" % file_name) as Texture2D
-	if texture == null:
-		push_warning("skin not found: " + file_name)
-		return
-	_material.set_shader_parameter(&"skin_tex", texture)
-	_material.set_shader_parameter(&"has_skin_tex", true)
-	# the optional maps of the same skin (only the Mindfront skins ship them): <name>_n.png (normal) and <name>_s.jpg (specular)
-	var normal_path := "res://assets/models/humans/skins/%s_n.png" % file_name
-	var spec_path := "res://assets/models/humans/skins/%s_s.jpg" % file_name
-	var has_normal: bool = ResourceLoader.exists(normal_path)
-	var has_spec: bool = ResourceLoader.exists(spec_path)
-	_material.set_shader_parameter(&"has_skin_normal", has_normal)
-	_material.set_shader_parameter(&"has_skin_spec", has_spec)
-	if has_normal:
-		_material.set_shader_parameter(&"skin_normal", load(normal_path) as Texture2D)
-	if has_spec:
-		_material.set_shader_parameter(&"skin_spec", load(spec_path) as Texture2D)
+	HumanLabSkin.choose_skin(_material, file_name)
 
 
 func _on_wet_changed(value: float) -> void:
