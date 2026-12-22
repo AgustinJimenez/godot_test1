@@ -864,75 +864,8 @@ func _build_environment() -> void:
 # The Forest background: a grass clearing with trees around it (the planet's own plant species, realistic meshes), shrubs, ferns and tall grass near its edge.
 # Nothing stands within 6 m, so no tree shadow crosses the body (the sun's shadow reaches only a short way, to stay sharp on the head).
 func _build_forest() -> void:
-	var ground := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(240.0, 240.0)
-	ground.mesh = plane
-	ground.position.y = -0.002
-	var ground_material := StandardMaterial3D.new()
-	var noise := FastNoiseLite.new()
-	noise.frequency = 0.02
-	var noise_texture := NoiseTexture2D.new()
-	noise_texture.noise = noise
-	noise_texture.seamless = true
-	var ramp := Gradient.new()   # patches of grass, dry grass and soil
-	ramp.set_color(0, Color(0.2, 0.27, 0.11))
-	ramp.set_color(1, Color(0.36, 0.38, 0.18))
-	ramp.add_point(0.75, Color(0.33, 0.28, 0.17))
-	noise_texture.color_ramp = ramp
-	ground_material.albedo_texture = noise_texture
-	ground_material.uv1_scale = Vector3(24.0, 24.0, 1.0)
-	ground_material.roughness = 0.95
-	ground.material_override = ground_material
-	_env_root.add_child(ground)
-
-	WorldWind.set_realism(1.0)
-	if not _bark_baked:
-		_bark_baked = true   # the barks are drawn once into the plants' shader, as the planet does when it starts (white trunks till then)
-		var bark := PlanetBarkBake.new()
-		add_child(bark)
-		bark.run()
-	var registry := SpeciesRegistry.create(7, 36)
-	var trees: Array = []
-	var undergrowth: Array = []
-	for one: PlantSpecies in registry.species:
-		if one.form == PlantSpecies.Form.CONIFER or one.form == PlantSpecies.Form.BROADLEAF:
-			trees.append(one)
-		elif one.form == PlantSpecies.Form.SHRUB or one.form == PlantSpecies.Form.TALL_GRASS or one.form == PlantSpecies.Form.FERN:
-			undergrowth.append(one)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 11
-	var placed: Array[Vector2] = []
-	var tries := 0
-	while placed.size() < 70 and tries < 2000 and not trees.is_empty():
-		tries += 1
-		var angle := rng.randf() * TAU
-		var spot := Vector2(cos(angle), sin(angle)) * (15.0 + pow(rng.randf(), 0.7) * 45.0)
-		var free := true
-		for other: Vector2 in placed:
-			if other.distance_to(spot) < 4.0:
-				free = false
-				break
-		if not free:
-			continue
-		placed.append(spot)
-		_add_plant(registry, trees[rng.randi() % trees.size()], Vector3(spot.x, 0.0, spot.y), rng.randf_range(0.8, 1.2), rng)
-	for i in 60:
-		if undergrowth.is_empty():
-			break
-		var angle := rng.randf() * TAU
-		var spot := Vector2(cos(angle), sin(angle)) * rng.randf_range(6.0, 16.0)
-		_add_plant(registry, undergrowth[rng.randi() % undergrowth.size()], Vector3(spot.x, 0.0, spot.y), rng.randf_range(0.8, 1.3), rng)
-
-
-func _add_plant(registry: SpeciesRegistry, species: PlantSpecies, at: Vector3, size: float, rng: RandomNumberGenerator) -> void:
-	var instance := MeshInstance3D.new()
-	instance.mesh = registry.mesh(species.id, rng.randi() % maxi(species.variants, 1), true)
-	instance.material_override = FloraMeshes.material()
-	instance.position = at
-	instance.rotation.y = rng.randf() * TAU
-	instance.scale = Vector3.ONE * size
-	_env_root.add_child(instance)
+	HumanLabTools.build_forest(self, _env_root, not _bark_baked)
+	_bark_baked = true
 
 
 func _on_background_selected(index: int) -> void:
@@ -2199,31 +2132,12 @@ func _update_follicles() -> void:
 		_hair_mesh.visible = not (_show_follicles or _beard_follicles_shown or _scalp_debug_shown)
 	if not _show_follicles or _hair_mesh == null or not (_hair_mesh.mesh is ArrayMesh):
 		return
-	var mesh := _hair_mesh.mesh as ArrayMesh
-	var guides: PackedVector3Array = mesh.get_meta(&"hair_guides", PackedVector3Array())
-	var steps: int = int(mesh.get_meta(&"hair_guide_steps", 1))
-	var count: int = int(mesh.get_meta(&"hair_guide_count", 0))
-	if count == 0:
+	_follicle_node = HumanLabTools.follicles(_hair_mesh.mesh)
+	if _follicle_node == null:
 		return
-	var dot := SphereMesh.new()
-	dot.radius = 0.0016
-	dot.height = 0.0032
-	dot.radial_segments = 6
-	dot.rings = 3
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color(0.05, 0.9, 1.0)
-	dot.material = material
-	var multi := MultiMesh.new()
-	multi.transform_format = MultiMesh.TRANSFORM_3D
-	multi.mesh = dot
-	multi.instance_count = count
-	for g in count:
-		multi.set_instance_transform(g, Transform3D(Basis(), guides[g * steps]))
-	_follicle_node = MultiMeshInstance3D.new()
-	_follicle_node.multimesh = multi
 	_body.add_child(_follicle_node)
-	_hair_info = "Follicles: %s (the roots of the guide strands)" % _thousands(count)
+	var roots: int = HumanLabTools.guide_count(_hair_mesh.mesh)
+	_hair_info = "Follicles: %s (the roots of the guide strands)" % _thousands(roots)
 	_apply()
 
 
@@ -2234,25 +2148,9 @@ func _update_beard_area() -> void:
 		_beard_area_node = null
 	if not _beard_area_shown or _hair_mesh == null or not (_hair_mesh.mesh is ArrayMesh):
 		return
-	var points: PackedVector3Array = (_hair_mesh.mesh as ArrayMesh).get_meta(&"hair_beard_area", PackedVector3Array())
-	if points.is_empty():
-		return
-	var arrays: Array = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = points
-	arrays[Mesh.ARRAY_COLOR] = (_hair_mesh.mesh as ArrayMesh).get_meta(&"hair_beard_area_colors", PackedColorArray())
-	var area_mesh := ArrayMesh.new()
-	area_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.vertex_color_use_as_albedo = true
-	material.vertex_color_is_srgb = true
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	area_mesh.surface_set_material(0, material)
-	_beard_area_node = MeshInstance3D.new()
-	_beard_area_node.mesh = area_mesh
-	_body.add_child(_beard_area_node)
+	_beard_area_node = HumanLabTools.beard_area(_hair_mesh.mesh)
+	if _beard_area_node != null:
+		_body.add_child(_beard_area_node)
 
 
 # Scalp regions after the reference chart, from the guide roots (dots, coloured) and the growth direction of every guide (an arrow along its first segment). The regions are
@@ -2265,98 +2163,9 @@ func _update_scalp_debug() -> void:
 		_hair_mesh.visible = not (_scalp_debug_shown or _show_follicles or _beard_follicles_shown)
 	if not _scalp_debug_shown or _hair_mesh == null or not (_hair_mesh.mesh is ArrayMesh):
 		return
-	var mesh := _hair_mesh.mesh as ArrayMesh
-	var guides: PackedVector3Array = mesh.get_meta(&"hair_guides", PackedVector3Array())
-	var steps: int = int(mesh.get_meta(&"hair_guide_steps", 1))
-	var count: int = int(mesh.get_meta(&"hair_guide_count", 0))
-	if count == 0 or steps < 2:
-		return
-	var low := Vector3(1e9, 1e9, 1e9)
-	var high := Vector3(-1e9, -1e9, -1e9)
-	for g in count:
-		var root: Vector3 = guides[g * steps]
-		low = low.min(root)
-		high = high.max(root)
-	var centre_z: float = 0.5 * (low.z + high.z)
-	var half_depth: float = 0.5 * (high.z - low.z)
-	var half_width: float = maxf(absf(low.x), absf(high.x))
-	var crown := Vector3.ZERO
-	var crown_n: int = 0
-	for g in count:
-		var root: Vector3 = guides[g * steps]
-		if root.y > high.y - 0.012:
-			crown += root
-			crown_n += 1
-	if crown_n > 0:
-		crown /= float(crown_n)
-	if mesh.has_meta(&"hair_crown"):
-		crown = mesh.get_meta(&"hair_crown")   # (the crown the builder uses)
-	var dot := SphereMesh.new()
-	dot.radius = 0.0013
-	dot.height = 0.0026
-	dot.radial_segments = 5
-	dot.rings = 3
-	var dot_material := StandardMaterial3D.new()
-	dot_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dot_material.vertex_color_use_as_albedo = true
-	dot_material.vertex_color_is_srgb = true
-	dot.material = dot_material
-	var multi := MultiMesh.new()
-	multi.transform_format = MultiMesh.TRANSFORM_3D
-	multi.use_colors = true
-	multi.mesh = dot
-	multi.instance_count = count
-	var lines := PackedVector3Array()
-	for g in count:
-		var root: Vector3 = guides[g * steps]
-		var u: float = (root.z - centre_z) / maxf(half_depth, 0.001)      # +1 front .. -1 back
-		var h: float = (root.y - low.y) / maxf(high.y - low.y, 0.001)      # 0 lowest root .. 1 top
-		var side: float = absf(root.x) / maxf(half_width, 0.001)          # 0 middle .. 1 side
-		var crown_d: float = Vector2(root.x - crown.x, root.z - crown.z).length()
-		var colour := Color(1.0, 0.9, 0.3)                                # parietal
-		if crown_d < 0.035:
-			colour = Color(0.9, 0.3, 0.85)                                # vertex / crown whorl
-		elif u < -0.35 and h < 0.2:
-			colour = Color(1.0, 0.55, 0.7)                                # nape
-		elif u < -0.2 and h < 0.55:
-			colour = Color(0.3, 0.5, 0.95)                                # occipital
-		elif side > 0.72 and h < 0.55 and u > 0.1:
-			colour = Color(0.55, 0.9, 0.3)                                # temples
-		elif side > 0.72 and h < 0.6:
-			colour = Color(0.3, 0.85, 0.6)                                # temporal
-		elif u > 0.35 and h < 0.45:
-			colour = Color(0.45, 0.75, 1.0)                               # frontal hairline
-		elif u > 0.05:
-			colour = Color(0.7, 0.4, 0.95)                                # frontal top
-		multi.set_instance_transform(g, Transform3D(Basis(), root))
-		multi.set_instance_color(g, colour)
-		if g % 14 == 0:
-			var direction: Vector3 = (guides[g * steps + mini(4, steps - 1)] - root).normalized()
-			var tip: Vector3 = root + direction * 0.03
-			lines.push_back(root)
-			lines.push_back(tip)
-			var side_dir: Vector3 = direction.cross(Vector3.UP).normalized() * 0.004   # (a small head for the arrow)
-			lines.push_back(tip)
-			lines.push_back(tip - direction * 0.006 + side_dir)
-			lines.push_back(tip)
-			lines.push_back(tip - direction * 0.006 - side_dir)
-	_scalp_debug_node = Node3D.new()
-	var dots_node := MultiMeshInstance3D.new()
-	dots_node.multimesh = multi
-	_scalp_debug_node.add_child(dots_node)
-	var line_arrays: Array = []
-	line_arrays.resize(Mesh.ARRAY_MAX)
-	line_arrays[Mesh.ARRAY_VERTEX] = lines
-	var line_mesh := ArrayMesh.new()
-	line_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, line_arrays)
-	var line_material := StandardMaterial3D.new()
-	line_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	line_material.albedo_color = Color(1.0, 1.0, 1.0)
-	line_mesh.surface_set_material(0, line_material)
-	var lines_node := MeshInstance3D.new()
-	lines_node.mesh = line_mesh
-	_scalp_debug_node.add_child(lines_node)
-	_body.add_child(_scalp_debug_node)
+	_scalp_debug_node = HumanLabTools.scalp_debug(_hair_mesh.mesh)
+	if _scalp_debug_node != null:
+		_body.add_child(_scalp_debug_node)
 
 
 func _on_beard_follicles_toggled(pressed: bool) -> void:
@@ -2374,31 +2183,12 @@ func _update_beard_follicles() -> void:
 		_hair_mesh.visible = not (_beard_follicles_shown or _show_follicles or _scalp_debug_shown)
 	if not _beard_follicles_shown or _hair_mesh == null or not (_hair_mesh.mesh is ArrayMesh):
 		return
-	var roots: PackedVector3Array = (_hair_mesh.mesh as ArrayMesh).get_meta(&"hair_beard_roots", PackedVector3Array())
-	if roots.is_empty():
+	_beard_follicle_node = HumanLabTools.beard_follicles(_hair_mesh.mesh)
+	if _beard_follicle_node == null:
 		_hair_info = "Beard follicles: none (the beard amount is 0)"
 		_apply()
 		return
-	var dot := SphereMesh.new()
-	dot.radius = 0.0007
-	dot.height = 0.0014
-	dot.radial_segments = 5
-	dot.rings = 3
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color(1.0, 0.55, 0.05)
-	dot.material = material
-	var multi := MultiMesh.new()
-	multi.transform_format = MultiMesh.TRANSFORM_3D
-	multi.mesh = dot
-	multi.instance_count = roots.size()
-	for f in roots.size():
-		multi.set_instance_transform(f, Transform3D(Basis(), roots[f]))
-	_beard_follicle_node = MultiMeshInstance3D.new()
-	_beard_follicle_node.multimesh = multi
 	_body.add_child(_beard_follicle_node)
-	_hair_info = "Beard follicles: %s (each roots several hairs)" % _thousands(roots.size())
-	_apply()
 
 
 func _on_scalp_layer_changed(value: float) -> void:
