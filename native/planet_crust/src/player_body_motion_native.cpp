@@ -6,6 +6,10 @@
 #include "player_slope_clips_native.h"
 
 #include <godot_cpp/core/object.hpp>
+#include <godot_cpp/classes/collision_object3d.hpp>
+#include <godot_cpp/classes/physics_direct_space_state3d.hpp>
+#include <godot_cpp/classes/physics_ray_query_parameters3d.hpp>
+#include <godot_cpp/classes/world3d.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/json.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
@@ -127,8 +131,7 @@ Vector3 float_vector(const Array &p_values) {
 // the motion state machine
 
 void PlayerBody::update_motion(bool p_crouched, bool p_armed, double p_ground_speed, bool p_sprinting, bool p_on_floor,
-		double p_vertical_velocity, double p_delta, bool p_torch_enabled, const Vector2 &p_movement_input,
-		bool p_preserve_ground_pose_in_fall) {
+		double p_vertical_velocity, double p_delta, bool p_torch_enabled, const Vector2 &p_movement_input) {
 	_foot_ik_follow_roll(p_delta);
 	Object *held_item = as_object(_equipped_item);
 	if (_held_fit_pending && p_ground_speed < 0.1 && p_on_floor && !p_crouched && _equipped_model != nullptr && held_item != nullptr) { // (the fit reads the arm as it hangs when the character stands: refit once then)
@@ -151,12 +154,6 @@ void PlayerBody::update_motion(bool p_crouched, bool p_armed, double p_ground_sp
 		_action_contact_ratio = -1.0;
 		_action_contact_emitted = false;
 		_landing_time_left = 0.0;
-		if (p_preserve_ground_pose_in_fall) {
-			_airborne = true;
-			_preserved_ground_pose_fall = true;
-			return;
-		}
-		_preserved_ground_pose_fall = false;
 		if (!_airborne) {
 			_airborne = true;
 			if (p_vertical_velocity > 0.0) {
@@ -169,12 +166,10 @@ void PlayerBody::update_motion(bool p_crouched, bool p_armed, double p_ground_sp
 		}
 		return;
 	}
-	const bool preserved_descent_landing = _airborne && _preserved_ground_pose_fall;
-	bool moving_landing = _airborne && !preserved_descent_landing && p_ground_speed > 0.6;
+	bool moving_landing = _airborne && p_ground_speed > 0.6;
 	if (_airborne) {
 		_airborne = false;
-		_preserved_ground_pose_fall = false;
-		if (!preserved_descent_landing && p_ground_speed <= 0.6) {
+		if (p_ground_speed <= 0.6) {
 			_motion_matching_release();
 			_landing_time_left = _lib->get_animation("unarmed_jump_land")->get_length() / JUMP_PHASE_SPEED;
 			_landing_total = _landing_time_left;
@@ -309,6 +304,20 @@ double PlayerBody::slope_strafe_cap() {
 	if (_slope_clip != StringName() || _anim_input_smoothed.y < -0.5 || Math::abs(floor_slope_deg) < SLOPE_ENTER_DEG ||
 			_strafe_tilt_time < STRAFE_CAP_HOLD || PlayerStairClips::on_staircase(this)) { // (a forward walk has its slope clips)
 		return INF_D;
+	}
+	// The capsule resting on a step's edge reports a steep floor too (the pace dropped to half at every step walking sideways or backward on stairs):
+	// a slope is also tilted right under the body's centre.
+	CollisionObject3D *actor = Object::cast_to<CollisionObject3D>(get_parent());
+	if (actor != nullptr && actor->is_inside_tree() && actor->get_world_3d().is_valid()) {
+		const Vector3 at = actor->get_global_position();
+		Ref<PhysicsRayQueryParameters3D> query = PhysicsRayQueryParameters3D::create(at + Vector3(0, (real_t)0.4, 0), at - Vector3(0, (real_t)0.6, 0), actor->get_collision_mask());
+		TypedArray<RID> exclude;
+		exclude.push_back(actor->get_rid());
+		query->set_exclude(exclude);
+		const Dictionary hit = actor->get_world_3d()->get_direct_space_state()->intersect_ray(query);
+		if (!hit.is_empty() && ((Vector3)hit["normal"]).y > Math::cos(Math::deg_to_rad(SLOPE_ENTER_DEG))) {
+			return INF_D;
+		}
 	}
 	const StringName clip = slope_clip_for(floor_slope_deg, StringName());
 	return clip != StringName() ? STRAFE_SLOPE_PACE * slope_ref_speed(clip) * slope_max_rate(clip) : INF_D;

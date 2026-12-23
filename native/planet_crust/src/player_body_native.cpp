@@ -230,8 +230,8 @@ void PlayerBody::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_skeleton_visible", "enabled"), &PlayerBody::set_skeleton_visible);
 	ClassDB::bind_method(D_METHOD("clamp_head_pitch", "p"), &PlayerBody::clamp_head_pitch);
 	ClassDB::bind_method(D_METHOD("get_visual_bone_global_pose", "bone_idx"), &PlayerBody::get_visual_bone_global_pose);
-	ClassDB::bind_method(D_METHOD("update_motion", "crouched", "armed", "ground_speed", "sprinting", "on_floor", "vertical_velocity", "delta", "torch_enabled", "movement_input", "preserve_ground_pose_in_fall"),
-			&PlayerBody::update_motion, DEFVAL(Vector2()), DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("update_motion", "crouched", "armed", "ground_speed", "sprinting", "on_floor", "vertical_velocity", "delta", "torch_enabled", "movement_input"),
+			&PlayerBody::update_motion, DEFVAL(Vector2()));
 	ClassDB::bind_method(D_METHOD("slope_ends_sprint"), &PlayerBody::slope_ends_sprint);
 	ClassDB::bind_method(D_METHOD("slope_strafe_cap"), &PlayerBody::slope_strafe_cap);
 	ClassDB::bind_method(D_METHOD("slope_pace_cap"), &PlayerBody::slope_pace_cap);

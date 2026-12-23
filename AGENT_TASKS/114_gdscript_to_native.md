@@ -43,7 +43,11 @@ script is deleted. Commit and push only when the user asks.
 - [x] GPU cloth gizmos (`editor_cloth_gizmo_native.cpp`): 46 line-geometry checks, 0 differences. Not looked at in the editor viewport.
 - [x] MCP editor bridge (`editor_mcp_bridge_native.cpp`): 51 of 52 replies identical to the script bridge in a temporary headless editor
   (only the `reload_bridge` text differs). No live reload any more. `project.godot` no longer lists `mcp_bridge` (that one line).
-- [ ] `tests/` (~43,000 lines): left in GDScript by the user's choice.
+- [ ] `tests/` (~43,000 lines): left in GDScript by the user's choice, except what runs every frame in a lab the user plays:
+  - [x] `general_playground.gd` trace recorder, foot markers and their measurements (`lab_foot_probe*.cpp`): 990 trace rows identical to the script
+    (one field 9 nm apart); 15 -> 59.6 fps under Play with the saved character (its sole has ~9000 vertices, the default one ~400).
+  - [ ] Rest of the general playground: `general_playground.gd` (lab setup, terrain, checks), `general_playground_climb.gd` and its stations
+    (`foot_ik_v2_hit_reactions`, `_dummy_drops`, `_stun_course`, `_joint_flash`, `_teleport_pad`, `ik_tune_panel`).
 - `real_planet_generator.gd`: cannot be ported (it extends an engine module class).
 
 ## Not to be ported

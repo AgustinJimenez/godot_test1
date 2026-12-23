@@ -151,7 +151,6 @@
 #include "character_creator_native.h"
 #include "lab_voxel_ground_native.h"
 #include "voxel_demos_native.h"
-#include "foot_tools_native.h"
 #include "gpu_cloth_native.h"
 #include "tool_trace_native.h"
 #include "tool_nodes_native.h"
@@ -190,6 +189,7 @@ void register_climb_probe_face();
 #include "foot_ik_ledge_native.h"
 #include "foot_ik_core_native.h"
 #include "foot_ik_modifier_native.h"
+#include "lab_foot_probe_native.h"
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/defs.hpp>
@@ -319,6 +319,7 @@ void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(FootIKV2Native);
 	GDREGISTER_CLASS(FootIKV2LimiterNative);
 	GDREGISTER_CLASS(FootIKV2StepperNative);
+	GDREGISTER_CLASS(LabFootProbe);
 	GDREGISTER_CLASS(FootIKV2LockNative);
 	GDREGISTER_CLASS(FootIKV2BodySmootherNative);
 	GDREGISTER_CLASS(FootIKV2GroundFilterNative);
@@ -471,14 +472,6 @@ void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(LabVoxelGround);
 	GDREGISTER_CLASS(VoxelRealPlanet);
 	GDREGISTER_CLASS(VoxelWalk);
-	GDREGISTER_CLASS(FootClearanceResult);
-	GDREGISTER_CLASS(FootClearanceEvaluator);
-	GDREGISTER_CLASS(FootClearanceSkinSamples);
-	GDREGISTER_CLASS(FootIkLivePenetrationMonitor);
-	GDREGISTER_CLASS(FootStepArc);
-	GDREGISTER_CLASS(FootTargetMotion);
-	GDREGISTER_CLASS(LandingUpperConfirmTracker);
-	GDREGISTER_CLASS(BodyRegionMask);
 	GDREGISTER_CLASS(CommandTool);
 	GDREGISTER_CLASS(ToolMakeEnemyDefs);
 	GDREGISTER_CLASS(ToolMakeWeaponStats);

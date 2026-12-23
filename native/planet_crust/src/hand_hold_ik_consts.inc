@@ -2,13 +2,11 @@ static Array DEBUG_ROLES() { return arr({Variant(StringName("Hips")), Variant(St
 static Array FINGERS() { return arr({Variant(String("Index")), Variant(String("Middle")), Variant(String("Ring")), Variant(String("Pinky")), Variant(String("Thumb"))}); }
 static Dictionary CURL_LIMITS() { return dict({{Variant(String("Index")), arr({Variant(double(1.5)), Variant(double(1.8)), Variant(double(1.2))})}, {Variant(String("Middle")), arr({Variant(double(1.5)), Variant(double(1.8)), Variant(double(1.2))})}, {Variant(String("Ring")), arr({Variant(double(1.5)), Variant(double(1.8)), Variant(double(1.2))})}, {Variant(String("Pinky")), arr({Variant(double(1.5)), Variant(double(1.8)), Variant(double(1.2))})}, {Variant(String("Thumb")), arr({Variant(double(1.0)), Variant(double(1.2)), Variant(double(1.2))})}}); }
 static Array MAX_FLEXION() { return arr({Variant(double(1.75)), Variant(double(2.0)), Variant(double(1.66))}); }
-static constexpr double GRIP_OPEN = 1.0;
 static constexpr double ARM_BACK_MAX = 30.0;
 static constexpr double ARM_UP_MAX = 75.0;
 static constexpr double ARM_OUT_MAX = 85.0;
 static constexpr double ARM_ACROSS_MAX = 30.0;
 static constexpr double ARM_WRIST_MAX = 30.0;
-static constexpr double ELBOW_FOLLOW = 0.5;
 static constexpr double FOREARM_TWIST = 0.5;
 static constexpr double GRIP_RATE = 10.0;
 static Dictionary FINGER_SPREAD() { return dict({{Variant(String("Index")), Variant(double(0.26))}, {Variant(String("Middle")), Variant(double(0.0))}, {Variant(String("Ring")), Variant(double(0.24))}, {Variant(String("Pinky")), Variant(double(0.5))}}); }
@@ -26,7 +24,6 @@ static constexpr double METACARPAL_SKIN = 1.0;
 static constexpr int64_t REFINE_BUDGET_US = 4000;
 static constexpr double PALM_SHIFT = 0.02;
 static Dictionary FINGER_RADIUS() { return dict({{Variant(String("Index")), Variant(double(0.0115))}, {Variant(String("Middle")), Variant(double(0.0115))}, {Variant(String("Ring")), Variant(double(0.011))}, {Variant(String("Pinky")), Variant(double(0.0095))}, {Variant(String("Thumb")), Variant(double(0.015))}}); }
-static constexpr bool CLOSE_LIKE_A_FIST = true;
 static constexpr double CLOSE_CONTACT_SHARE = 1.0;
 static constexpr double THUMB_WRAP_ANGLE = 65.0;
 static constexpr double THUMB_SWING_MAX = 45.0;
@@ -70,7 +67,6 @@ static constexpr int64_t HELD_CHECK_EVERY = 4;
 static constexpr double REFINE_STEP = 0.012;
 static constexpr double REFINE_BACK_OFF = 3.0;
 static constexpr double REFINE_MAX = 0.62;
-static constexpr double SINK_BACK_OFF = 0.004;
 static constexpr double GRIP_SKIN = 0.0015;
 static constexpr double ELBOW_OUT = 0.9;
 static constexpr double RELAX_SCALE_DEFAULT = 0.4;

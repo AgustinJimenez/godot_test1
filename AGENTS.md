@@ -204,21 +204,6 @@ the raw/smoothed/final values behind the visible symptom. Add state-invariant re
 summary can look clean despite inconsistent ownership—for example, a released idle foot must not
 retain the side-key target latch.
 
-`foot_ik_preview.tscn`'s debug overlay runs a live foot/geometry penetration check every physics
-frame during ordinary manual play (`foot_ik_clip_indicator.gd` +
-the native `FootIkLivePenetrationMonitor`): a real clip (not automated-test-only) shows a
-big red marker at the exact point and prints one throttled `[FOOT_IK_CLIP]` log line per episode.
-Check this before building new clip-detection instrumentation from scratch for a live-reported
-clipping bug. A separate, much more precise per-vertex-mesh-vs-floor checker already exists too
-(`tests/manual/foot_ik/foot_ik_live_penetration_check.gd`, opt-in via the
-`user://foot_ik_penetration_check_marker` file) - useful to cross-confirm a real finding is not a
-box-approximation artifact, but it raycasts every skinned mesh vertex every physics frame and
-**causes a severe FPS drop if left on during ordinary interactive play**. Only enable it for a
-short, isolated (ideally headless) test, then remove the marker file immediately after.
-Its ray-based `sample()` checks only the collider under the root; zero there does not clear a toe
-inside a neighboring higher tread. Use `sample_box_transform()` against nearby real box colliders
-for adjacent-riser evidence. Match clip events by their logged frame/joint, never nearest root.
-
 The manual-test scene scripts under `tests/manual/foot_ik/` (`foot_ik_debug_overlay.gd` especially)
 sit at the project's max-file-lines cap essentially permanently. When adding any non-trivial new
 tool/gizmo to one, split it into its own small owned-object file from the start (see
@@ -806,7 +791,7 @@ blocking point instead of pushing through - the character's own continued rotati
 frame's raw probe, so holding is not a stuck state. This is a different, smaller fix than the
 general "deliberate recovery step" feature this project has also discussed; do not conflate them.
 
-`FootClearanceEvaluator.evaluate_box()` (pure box-vs-points geometry, no physics query) is cheap
+A box-vs-points geometry test (no physics query) is cheap
 enough to run every frame for a handful of sample points and is the right tool for asserting "did
 this point ever penetrate real geometry during a live replay," not just "is the settled pose
 clean" - a repeated-rotation-on-stairs regression check found a real toe/leaf clip this way

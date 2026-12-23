@@ -321,7 +321,7 @@ void Player::_update_inertia_lean(double p_delta) {
 		body->_cloth_pose_taps_last();
 	}
 	Object *lean = as_object(_inertia_lean);
-	lean->set("enabled", inertia_lean_enabled && !camera->is_current() && _stun_left <= 0.0 && _roll_time_left <= 0.0 && (climb == nullptr || !climb->is_active()));
+	lean->set("enabled", inertia_lean_enabled && !camera->is_current() && _stun_left <= 0.0 && _roll_time_left <= 0.0 && (climb.is_null() || !climb->is_active()));
 	lean->call("update", get_velocity(), is_on_floor(), p_delta);
 }
 
@@ -500,8 +500,6 @@ Vector3 Player::_clamp_direction_to_ledge(const Vector3 &p_dir) {
 
 void Player::_nudge_to_ledge_safe_zone(double p_delta) {
 	if (get_velocity().y > JUMP_VELOCITY_THRESHOLD) {
-		_safe_zone_descent_active = false;
-		_safe_zone_descent_was_airborne = false;
 		return;
 	}
 	if (!ledge_safety_enabled || !is_on_floor() || !_smoothed_input_dir.is_zero_approx() || _stair_controller->is_climbing()) {
@@ -514,9 +512,6 @@ void Player::_nudge_to_ledge_safe_zone(double p_delta) {
 	const uint32_t mask = get_collision_mask() | (1u << 5) | 1u;
 	const double probe_up = 0.2;
 	const double probe_down = _ledge_support_probe_down(probe_up);
-	if (is_on_floor() && !_safe_zone_descent_was_airborne) {
-		_safe_zone_descent_active = false; // (v1's ground sampler used to push the body to a safe root here; v2 has its own ledge nudge)
-	}
 	const Vector3 center_from = get_global_position() + Vector3(0, 1, 0) * probe_up;
 	Ref<PhysicsRayQueryParameters3D> center_q = PhysicsRayQueryParameters3D::create(center_from, center_from + Vector3(0, -1, 0) * probe_down, mask);
 	center_q->set_exclude(one_exception(this));

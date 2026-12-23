@@ -69,7 +69,6 @@ private:
 	Vector3 walk_held(const StringName &p_side, const Vector3 &p_animated, const Vector3 &p_hip, double p_reach);
 	Vector3 ankle_target(const Vector3 &p_ground, const Vector3 &p_normal, const Vector3 &p_animated) const;
 	std::vector<Leg> legs;
-	std::vector<StringName> body_bones_names;
 	std::vector<int> body_bone_indices;
 	Skeleton3D *body_bones_skeleton = nullptr;
 	Dictionary base_dict; // shared with the shell: side -> {hip, knee, foot}
@@ -105,7 +104,6 @@ private:
 	// ---- port of foot_ik_v2_modifier.gd (same names) ----
 	void read_settings();
 	void read_legs();
-	int leg_index(const StringName &p_side) const;
 	void publish_final_poses();
 	void take_snapshot();
 	void update_pelvis_drop();
@@ -141,8 +139,9 @@ private:
 	bool toe_on_flat(int p_leg);
 	double lowest_sole_offset(int p_leg, const Transform3D &p_to_world);
 	void ease_correction(int p_leg);
-	void note_released(const StringName &p_side);
-	bool ease_release(int p_leg, const Vector3 &p_animated_local);
+	void note_released(const StringName &p_side, const Vector3 &p_applied = Vector3());
+	static Vector3 at_least(const Vector3 &p_correction, const Vector3 &p_lift_local);
+	bool ease_release(int p_leg, const Vector3 &p_clip_local, const Vector3 &p_lift_local);
 	Vector3 get_vec(const Dictionary &p_dict, const StringName &p_side, const Vector3 &p_default) const;
 };
 

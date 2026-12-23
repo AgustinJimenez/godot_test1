@@ -53,13 +53,18 @@ void FootIKV2StepperNative::_bind_methods() {
 }
 
 Vector3 FootIKV2StepperNative::limit(const StringName &p_side, int p_frame, const Vector3 &p_here, bool p_planted) {
-	const double SPEED = 0.025 * frame_scale, LIFT = 0.05, TRIGGER = 0.06 * frame_scale; // (a step covers SPEED a frame; a target that jumps TRIGGER in one frame starts one)
+	const double SPEED = 0.025 * frame_scale, LIFT = 0.05, TRIGGER = 0.06 * frame_scale, TELEPORT = 1.0; // (a step covers SPEED a frame; a target that jumps TRIGGER in one frame starts one)
 	if ((int)frame_of.get(p_side, -1) != p_frame) {
 		frame_of[p_side] = p_frame;
 		const bool continuing = p_planted && (bool)was_planted.get(p_side, false);
 		start[p_side] = continuing ? (Vector3)last.get(p_side, p_here) : p_here;
 		was_planted[p_side] = p_planted;
-		const double jump = ((Vector3)start[p_side]).distance_to(p_here);
+		double jump = ((Vector3)start[p_side]).distance_to(p_here);
+		if (jump > TELEPORT) { // (the body was moved: the foot is not dragged across the world after it)
+			start[p_side] = p_here;
+			length.erase(p_side);
+			jump = 0.0;
+		}
 		if (!length.has(p_side) && jump > TRIGGER) {
 			length[p_side] = jump;
 		}

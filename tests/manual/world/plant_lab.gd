@@ -29,6 +29,8 @@ const PLANT_SCALE := {
 	PlantSpecies.Form.FLOWER: 2.2, PlantSpecies.Form.FERN: 2.2, PlantSpecies.Form.MUSHROOM: 2.2,
 }
 const COLUMNS := 6
+## PlantSpecies.LeafShape in order (a native enum has no keys()).
+const LEAF_NAMES := ["oval", "lobed", "palmate", "heart", "lanceolate", "diamond"]
 const MAX_ROWS := 5
 const TURN_SPEED := 0.005 ## radians per pixel of mouse movement
 
@@ -175,7 +177,7 @@ func _rebuild() -> void:
 		tag.text = "%s  (species %d)" % [one.common_name, one.id]
 		if one.form == PlantSpecies.Form.BROADLEAF:
 			tag.text += "\n%s leaf, %d limbs" % [
-					PlantSpecies.LeafShape.keys()[one.leaf_shape].to_lower(), one.limb_count]
+					LEAF_NAMES[one.leaf_shape], one.limb_count]
 		tag.font_size = 48
 		tag.pixel_size = 0.0016 * _gap
 		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -365,7 +367,7 @@ func _update_label() -> void:
 		var one := _species[focus_row]
 		var crown := ""
 		if form == PlantSpecies.Form.BROADLEAF:
-			crown = " leaf: %s" % PlantSpecies.LeafShape.keys()[one.leaf_shape].to_lower()
+			crown = " leaf: %s" % LEAF_NAMES[one.leaf_shape]
 			if kind >= 0:
 				crown += " as %s" % KINDS[kind]
 		where = "  %s: %s%s  plant %d of %d" % [View.keys()[view].to_lower(), one.common_name, crown,
@@ -390,7 +392,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if free_camera and key.keycode in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_Q, KEY_E]:
 		return # these fly the camera in free mode (the lab's A and D wait; L and U do the same)
-	var forms := PlantSpecies.Form.size()
+	var forms := PlantSpecies.form_names().size()
 	var rebuild := false
 	match key.keycode:
 		KEY_F:

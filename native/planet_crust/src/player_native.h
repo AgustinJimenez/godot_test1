@@ -42,6 +42,7 @@ public:
 	static constexpr double CROUCH_CAPSULE_HEIGHT = 1.2;
 	static constexpr double FOV_GIZMO_DISTANCE = 2.5;
 	static constexpr double STAIR_CLIP_MAX_RATE = 1.7;
+	static constexpr double STAIR_PACE_HOLD = 0.35; // (a 0.3 m tread at the stair pace takes 0.25 s, a diagonal one 0.35 s)
 	static constexpr double THIRD_PERSON_ZOOM_MIN = 1.5;
 	static constexpr double THIRD_PERSON_ZOOM_MAX = 8.0;
 	static constexpr double THIRD_PERSON_ZOOM_STEP = 0.4;
@@ -91,8 +92,6 @@ public:
 	X(_roll_time_left, double, Variant::FLOAT)                      \
 	X(_roll_cooldown_left, double, Variant::FLOAT)                  \
 	X(_airborne_time, double, Variant::FLOAT)                       \
-	X(_safe_zone_descent_active, bool, Variant::BOOL)               \
-	X(_safe_zone_descent_was_airborne, bool, Variant::BOOL)         \
 	X(_roll_direction, Vector3, Variant::VECTOR3)                   \
 	X(_next_punch_is_jab, bool, Variant::BOOL)                      \
 	X(_punch_cooldown_left, double, Variant::FLOAT)                 \
@@ -245,13 +244,11 @@ public:
 	Variant _inertia_lean;
 	bool inertia_lean_enabled = true;
 	double ragdoll_death_seconds = 3.0;
-	PlayerClimb *climb = nullptr;
+	Ref<PlayerClimb> climb; // (counted: the player is its only holder, and a raw pointer left it freed while in use)
 	bool _debug_cam_active = false;
 	double _roll_time_left = 0.0;
 	double _roll_cooldown_left = 0.0;
 	double _airborne_time = 0.0;
-	bool _safe_zone_descent_active = false;
-	bool _safe_zone_descent_was_airborne = false;
 	Vector3 _roll_direction;
 	bool _next_punch_is_jab = true;
 	double _punch_cooldown_left = 0.0;
@@ -312,6 +309,7 @@ public:
 	bool run_stop_enabled = true;
 	double _run_stop_left = 0.0;
 	double _sprint_recent = 0.0;
+	double _stair_pace_hold = 0.0; // seconds the stair pace outlasts the last stair transition
 	double _air_fall_speed = 0.0;
 	int64_t landing_rolls = 0;
 	int64_t hard_landings = 0;
@@ -341,8 +339,8 @@ public:
 	PLAYER_EXPORTS(PLAYER_ACCESSOR)
 #undef PLAYER_ACCESSOR
 
-	Object *get_climb() const { return climb; }
-	void set_climb(Object *p_climb) { climb = Object::cast_to<PlayerClimb>(p_climb); }
+	Object *get_climb() const { return climb.ptr(); }
+	void set_climb(Object *p_climb) { climb = Ref<PlayerClimb>(Object::cast_to<PlayerClimb>(p_climb)); }
 	void set_eye_offset(const Vector3 &p_v);
 	Vector3 get_eye_offset() const { return eye_offset; }
 	Variant get__stair_hover_offset_y() const;

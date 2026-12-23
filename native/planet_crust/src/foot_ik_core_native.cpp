@@ -43,17 +43,13 @@ static double toe_tip_forward() {
 	return e != nullptr ? std::atof(e) : 0.085;
 }
 #define TOE_TIP_FORWARD toe_tip_forward()
-static bool look_stance_gate_off() {
-	const char *e = tenv("LOOK_STANCE"); // (a foot moving back or still relative to the body is stance whatever its plant weight reads; LOOK_STANCE=0 for the old rule, 1 for the blanket slow-foot rule without the landing exception)
-	return !(e != nullptr && e[0] == '0');
-}
 static double toe_cap_drop() {
 	const char *e = tenv("TOE_CAP_DROP");
 	return e != nullptr ? std::atof(e) : 0.0;
 }
 #define TOE_CAP_DROP toe_cap_drop()
-const double TOE_CAP_DROP_UNUSED = 0.0; // (8 mm lifted every planted foot a centimetre and it floated more than the toe cap clipped: off)
 const double LOOK_CLIP_DOWN = 0.025, LOOK_DOWN_REACH = 0.12;
+const double PIVOT_OWN_TREAD = 0.04; // a probe hit this far above the foot's ground is the next tread, not the one the toe stands on
 const double PIVOT_STEP_MAX = 0.32; // (a support foot left on the tread below the body by two steps still pivots on its toe)
 const double LOOK_DOWN_PLANT = 0.9, LOOK_DOWN_FALL_RATE = 0.04;
 const double ZONE_FADE_FROM = 0.14, ZONE_FADE_TO = 0.20;
@@ -64,7 +60,7 @@ const double CLIP_SWING_FORWARD = 1.5, CLIP_SWING_MIN_BODY_SPEED = 0.3, CLIP_SWI
 const double PIVOT_RELEASE_DEG = 8.0; // the most the applied toe pitch lets go in one 1/60 s frame
 const double PIVOT_TOE_DROP = 0.015; // how far the front of a toe-down foot reaches under the tip point (the real shoe, measured with the lab's mesh clearance: 0 sank the toe 2.5 cm into the tread, 2.5 cm left it 2 cm above)
 const double PIVOT_MIN_FLOAT = 0.01, PIVOT_MAX_FLOAT = 0.14, PIVOT_MAX_DEG = 40.0, PIVOT_UP_DEG_PER_S = 360.0, PIVOT_DOWN_DEG_PER_S = 240.0; // a toe floating 1-14 cm above a flat tread is pitched down, at most 40 degrees
-const double LOOK_STEP = 0.02, LOOK_MAX = 0.36, LOOK_MAX_RISE = 0.30, LOOK_RISE_ALLOW = 0.6, LOOK_SWING_FORWARD = 0.3, LOOK_TOE_AHEAD = 0.20, LOOK_RISER_JUMP = 0.04, LOOK_LAND_MAX = 0.0, LOOK_RISE_RATE = 0.03, LOOK_FALL_RATE = 0.012; // the swing foot's look-ahead for a riser: probes every 2 cm up to 0.36 m past the toe, a step up to 0.30 m
+const double LOOK_STEP = 0.02, LOOK_MAX = 0.36, LOOK_MAX_RISE = 0.30, LOOK_RISE_ALLOW = 0.6, LOOK_SWING_FORWARD = 0.3, LOOK_RISER_JUMP = 0.04, LOOK_RISE_RATE = 0.03, LOOK_FALL_RATE = 0.012; // the swing foot's look-ahead for a riser: probes every 2 cm up to 0.36 m past the toe, a step up to 0.30 m
 const double HOLD_STOP_SECONDS = 0.09; // how long the capsule must have been still before the walking pelvis cap and rate are lifted for a leg that cannot reach its ground
 
 const double POLE_TURN_DEG = 14.0; // the most the knee's bend direction turns about the leg line in one frame
@@ -117,15 +113,6 @@ void FootIKV2CoreNative::reset() {
 
 Vector3 FootIKV2CoreNative::get_vec(const Dictionary &p_dict, const StringName &p_side, const Vector3 &p_default) const {
 	return p_dict.get(p_side, p_default);
-}
-
-int FootIKV2CoreNative::leg_index(const StringName &p_side) const {
-	for (size_t i = 0; i < legs.size(); i++) {
-		if (legs[i].side == p_side) {
-			return (int)i;
-		}
-	}
-	return -1;
 }
 
 #define GETD(name, var) P.var = owner->get(name)
@@ -580,19 +567,31 @@ bool FootIKV2CoreNative::is_swinging(const Vector3 &p_animated_ankle, double p_g
 	return (p_animated_ankle.y - p_ground_y > P.max_lift) && (p_animated_ankle.y - p_floor_y > P.ankle_height + PELVIS_PLANTED_TOLERANCE);
 }
 
-void FootIKV2CoreNative::note_released(const StringName &p_side) {
+void FootIKV2CoreNative::note_released(const StringName &p_side, const Vector3 &p_applied) {
 	if (is_moving) {
 		Dictionary record;
 		record["frame"] = frames();
-		record["start"] = Vector3();
-		record["end"] = Vector3();
+		record["start"] = p_applied;
+		record["end"] = p_applied;
 		corr_last[p_side] = record;
 	}
 }
 
 // A foot given up to the animation while moving: the correction it had until now (6-16 cm at a toe-off of a jog or sprint, found by the planet soak,
 // AGENT_TASKS/093) eases out at CORRECTION_STEP per 1/60 s instead of vanishing in one frame. False when there is nothing to ease.
-bool FootIKV2CoreNative::ease_release(int p_leg, const Vector3 &p_animated_local) {
+Vector3 FootIKV2CoreNative::at_least(const Vector3 &p_correction, const Vector3 &p_lift_local) {
+	const real_t lift = p_lift_local.length();
+	if (lift <= 0.0f) {
+		return p_correction;
+	}
+	const Vector3 up_local = p_lift_local / lift;
+	const real_t have = p_correction.dot(up_local);
+	return have < lift ? p_correction + up_local * (lift - have) : p_correction;
+}
+
+// p_clip_local is the animation's ankle WITHOUT the look-ahead lift: the remembered correction already contains that lift, so the lift is only the least
+// height the eased correction may have (added on top of it, a released foot jumped 7-9 cm up and fell back the next frame).
+bool FootIKV2CoreNative::ease_release(int p_leg, const Vector3 &p_clip_local, const Vector3 &p_lift_local) {
 	const StringName side = legs[p_leg].side;
 	Dictionary held = corr_last.get(side, Dictionary());
 	if (!is_moving || held.is_empty() || (int)held["frame"] < frames() - 1) {
@@ -603,7 +602,7 @@ bool FootIKV2CoreNative::ease_release(int p_leg, const Vector3 &p_animated_local
 		return false;
 	}
 	if ((int)held["frame"] == frames()) { // already eased this frame (a second call must not step again)
-		solve(p_leg, p_animated_local + last);
+		solve(p_leg, p_clip_local + at_least(last, p_lift_local));
 		return true;
 	}
 	const Vector3 eased = last - last.normalized() * (real_t)std::min((double)last.length(), (CORRECTION_STEP * delta_physics * 60.0));
@@ -611,7 +610,7 @@ bool FootIKV2CoreNative::ease_release(int p_leg, const Vector3 &p_animated_local
 	held["end"] = eased;
 	held["frame"] = frames();
 	corr_last[side] = held;
-	solve(p_leg, p_animated_local + eased);
+	solve(p_leg, p_clip_local + at_least(eased, p_lift_local));
 	return true;
 }
 
@@ -681,13 +680,9 @@ double FootIKV2CoreNative::swing_look_lift(int p_leg, const Vector3 &p_animated_
 	if (!is_moving || (off != nullptr && off[0] == '0')) {
 		return 0.0;
 	}
-	const char *stance_env = tenv("LOOK_STANCE");
-	const bool landing_aware = stance_env == nullptr || (stance_env[0] != '0' && stance_env[0] != '1'); // (a slow foot whose clip ankle is still above the tread is LANDING, not stance: with the blanket rule the foot coming down beside a riser got no lift, clipped its toe into it and was snapped onto the next tread the frame after, 7 cm up)
+	// (a slow foot whose clip ankle is still above the tread is LANDING, not stance: with the blanket rule the foot coming down beside a riser got no lift, clipped its toe into it and was snapped onto the next tread the frame after, 7 cm up)
 	const bool slow_foot = (double)clip_forward.get(p_side, 0.0) <= LOOK_SWING_FORWARD;
-	if (!landing_aware && ((double)plant_state.get(p_side, 1.0) >= LOOK_DOWN_PLANT || look_stance_gate_off()) && slow_foot) {
-		return 0.0; // a foot that is down stays down
-	}
-	if (landing_aware && (double)plant_state.get(p_side, 1.0) >= LOOK_DOWN_PLANT && slow_foot) {
+	if ((double)plant_state.get(p_side, 1.0) >= LOOK_DOWN_PLANT && slow_foot) { // a foot that is down stays down
 		return 0.0;
 	}
 	CharacterBody3D *host = host_node != nullptr ? Object::cast_to<CharacterBody3D>(host_node) : nullptr;
@@ -717,8 +712,6 @@ double FootIKV2CoreNative::swing_look_lift(int p_leg, const Vector3 &p_animated_
 	double lift = 0.0;
 	double previous_h = 0.0;
 	bool have_previous = false, riser_seen = false, clip_foot_down = false;
-	const char *allow_env = tenv("LOOK_ALLOW");
-	const double rise_per_m = allow_env != nullptr ? std::atof(allow_env) : 0.3;
 	{
 		const Dictionary under = ray(p_animated_ankle, p_hip_world); // the tread under the ankle: a toe already over a higher tread than the ankle's has passed a riser
 		if (!under.is_empty()) {
@@ -727,9 +720,8 @@ double FootIKV2CoreNative::swing_look_lift(int p_leg, const Vector3 &p_animated_
 		}
 		// A foot that the clip itself has on the ground (its ankle within 2.5 cm of the standing height over the tread under it) is not swinging: lifting it made the plant weight fall (the ankle read as raised),
 		// and the foot floated 6-8 cm over the floor a step before the stairs (the user's report on the first frame).
-		const char *down_env = tenv("LOOK_DOWN");
-		clip_foot_down = !(down_env != nullptr && down_env[0] == '0') && have_previous && (double)p_animated_ankle.y - previous_h - P.ankle_height < LOOK_CLIP_DOWN;
-			if (landing_aware && slow_foot && clip_foot_down) {
+		clip_foot_down = have_previous && (double)p_animated_ankle.y - previous_h - P.ankle_height < LOOK_CLIP_DOWN;
+			if (slow_foot && clip_foot_down) {
 				return 0.0; // the clip has this slow foot on the ground already: stance
 			}
 	} // (a riser is a jump of the surface height between two probes: a ramp, even a steep one, rises gradually and is not one)
@@ -757,14 +749,9 @@ double FootIKV2CoreNative::swing_look_lift(int p_leg, const Vector3 &p_animated_
 		}
 		const double over = h - sole_y + (margin_env != nullptr ? std::atof(margin_env) : 0.05); // (+ clearance over the tread edge)
 		if (over > 0.01 && over < LOOK_MAX_RISE) {
-			const char *shape_env = tenv("LOOK_SHAPE");
-			if (shape_env != nullptr && shape_env[0] == '0') {
-				lift = std::max(lift, over - rise_per_m * d);
-			} else {
-				// (a quadratic ramp over the whole look-ahead distance: nothing at its far end, the full height at the riser; the straight slope with the clearance margin put 9 cm under the toe while the riser was still 25 cm away, and the foot looked to float off the floor)
-				const double ahead = std::max(0.0, 1.0 - std::max(d, 0.0) / LOOK_MAX);
-				lift = std::max(lift, over * ahead * ahead);
-			}
+			// (a quadratic ramp over the whole look-ahead distance: nothing at its far end, the full height at the riser; the straight slope with the clearance margin put 9 cm under the toe while the riser was still 25 cm away, and the foot looked to float off the floor)
+			const double ahead = std::max(0.0, 1.0 - std::max(d, 0.0) / LOOK_MAX);
+			lift = std::max(lift, over * ahead * ahead);
 		}
 	}
 	return lift;
@@ -872,8 +859,7 @@ void FootIKV2CoreNative::place_foot(int p_leg) {
 			// (the rise is capped by the ground the toe covers, as the formula itself allows: a swing foot at 15-19 cm a frame met the riser with 3 cm of lift at the fixed rate, and the shoe's toe cap clipped it)
 			const CharacterBody3D *rate_host = host_node != nullptr ? Object::cast_to<CharacterBody3D>(host_node) : nullptr;
 			const double foot_speed = std::max(0.0, (double)clip_forward.get(side, 0.0)) + (rate_host != nullptr ? (double)Vector2(rate_host->get_velocity().x, rate_host->get_velocity().z).length() : 0.0);
-			const char *rr_env = tenv("LOOK_RR");
-			const double rise_rate = rr_env != nullptr ? std::atof(rr_env) : std::max(LOOK_RISE_RATE, LOOK_RISE_ALLOW * foot_speed * delta_physics);
+			const double rise_rate = std::max(LOOK_RISE_RATE, LOOK_RISE_ALLOW * foot_speed * delta_physics);
 			kept = look_lift > kept ? std::min(look_lift, kept + rise_rate) : std::max(look_lift, kept - ((double)plant_state.get(side, 1.0) >= LOOK_DOWN_PLANT ? LOOK_DOWN_FALL_RATE : LOOK_FALL_RATE)); // (a foot that is down gives the lift back at once: at the slow rate it hovered 3-5 cm over the tread for ten frames after landing)
 			look_state[side] = kept;
 			look_state_frame[side] = frame_look;
@@ -881,6 +867,7 @@ void FootIKV2CoreNative::place_foot(int p_leg) {
 		look_lift = kept;
 	}
 	debug_look_lift[side] = look_lift;
+	const Vector3 lift_local = to_local.basis.xform(Vector3(0.0f, (real_t)look_lift, 0.0f));
 	animated_ankle.y += (real_t)look_lift; // the clip's own swing foot rises towards a riser ahead, gradually, before the toe is in it
 	bool rests = P.foot_lock && !is_moving && !P.input_held && (still_for >= LOCK_AFTER_SECONDS || P.turning) && (animated_ankle.y - to_world.origin.y - P.ankle_height < PLANT_FADE_START);
 	const Vector3 raw_animated = animated_ankle; // (a foot being released eases to the animation itself: the walk hold below is only for a foot that is down)
@@ -929,7 +916,7 @@ void FootIKV2CoreNative::place_foot(int p_leg) {
 		debug_state[side] = "released";
 		// a foot that was lifted off the ground by a correction (a swing foot over a ramp) eases back to the animation like an out-of-reach one, not in one frame
 		// (found by the per-frame foot step: 0.228 m at the step onto the 45 degree ramp with the stair clip)
-		const bool eased = ease_release(p_leg, to_local.xform(raw_animated));
+		const bool eased = ease_release(p_leg, to_local.xform(raw_animated) - lift_local, lift_local);
 		if (!eased) {
 			note_released(side);
 		}
@@ -958,7 +945,9 @@ void FootIKV2CoreNative::place_foot(int p_leg) {
 		debug_skip_reason[side] = "not_walkable";
 		debug_target.erase(side);
 		debug_state[side] = "released";
-		note_released(side);
+		if (!ease_release(p_leg, to_local.xform(raw_animated) - lift_local, lift_local)) { // (eased like no_ground, not in one frame)
+			note_released(side);
+		}
 		if (ledge != nullptr) {
 			ledge->call("over_drop", side, to_world.origin, animated_ankle, hip_world);
 		}
@@ -995,8 +984,7 @@ void FootIKV2CoreNative::place_foot(int p_leg) {
 		}
 	}
 	const double step_off = std::abs(ground_pos.y - to_world.origin.y);
-	const char *sl = tenv("SWING_LOW"); // (the clip's foot slides forward at ground height, a swing the ankle height does not show, also on the tread the body stands on, step_off ~ 0: SWING_LOW=1 turns it on: it fixed one pop and brought back three others, so off)
-	const bool stepped_ground = normal.y >= 0.999 && step_off < CLIP_SWING_STEP_MAX && (step_off > CLIP_SWING_STEP || (sl != nullptr && sl[0] == '1')); // (a flat tread, a low one: a ramp is tilted, and a swing foot let go at a 0.2 m riser went 15 cm through it)
+	const bool stepped_ground = normal.y >= 0.999 && step_off < CLIP_SWING_STEP_MAX && step_off > CLIP_SWING_STEP; // (a flat tread, a low one: a ramp is tilted, and a swing foot let go at a 0.2 m riser went 15 cm through it)
 	// (the swing and plant decisions look at the clip's own ankle: the look-ahead lift raised the ankle, the foot counted as lifted, and its plant weight fell: the foot hovered)
 	const bool swinging = is_swinging(animated_ankle - Vector3(0.0f, (real_t)look_lift, 0.0f), ground_pos.y, to_world.origin.y) || (is_moving && stepped_ground && (double)clip_forward.get(side, 0.0) > CLIP_SWING_FORWARD);
 	const double lift = (double)animated_ankle.y - (double)to_world.origin.y - P.ankle_height;
@@ -1017,13 +1005,13 @@ void FootIKV2CoreNative::place_foot(int p_leg) {
 		debug_skip_reason[side] = "mid_swing";
 		debug_target.erase(side);
 		debug_state[side] = "released";
-		if (ease_release(p_leg, to_local.xform(raw_animated))) {
+		if (ease_release(p_leg, to_local.xform(raw_animated) - lift_local, lift_local)) {
 			return;
 		}
 		if (look_lift > 0.001) {
 			solve(p_leg, to_local.xform(raw_animated)); // a released foot follows the animation, raised for the riser ahead (the unsolved pose has no lift: the toe of a swing foot entered the riser)
 		}
-		note_released(side);
+		note_released(side, look_lift > 0.001 ? lift_local : Vector3());
 		return;
 	}
 	{
@@ -1049,8 +1037,7 @@ void FootIKV2CoreNative::place_foot(int p_leg) {
 		zone_vec[side] = (animated_ankle - animated_before).lerp(target - target_before, (real_t)(P.weight * plant));
 		zone_frame[side] = frames();
 	}
-	const double landing_lift = normal.y >= 0.999 ? std::min(look_lift, LOOK_LAND_MAX) * P.weight * plant : 0.0; // (the look-ahead lift also rides the landing part of the foot, on a flat tread: else the foot lands at the riser and clear_toe lifts it 7-10 cm in one frame)
-	Vector3 blended = to_local.xform(animated_ankle.lerp(target, (real_t)(P.weight * plant)) + Vector3(0.0f, (real_t)landing_lift, 0.0f));
+	Vector3 blended = to_local.xform(animated_ankle.lerp(target, (real_t)(P.weight * plant)));
 	const Vector3 hip_local = b.hip.origin;
 	const double reach = leg.upper + leg.lower - 0.001;
 	Dictionary reach_check;
@@ -1066,7 +1053,7 @@ void FootIKV2CoreNative::place_foot(int p_leg) {
 				debug_skip_reason[side] = "out_of_reach";
 				debug_target.erase(side);
 				debug_state[side] = "released";
-				if (ease_release(p_leg, animated_local)) {
+				if (ease_release(p_leg, animated_local - lift_local, lift_local)) {
 					return;
 				}
 				note_released(side);
@@ -1210,9 +1197,8 @@ void FootIKV2CoreNative::clear_toe(int p_leg, const Transform3D &p_to_world, con
 		toe_rise_frame[side] = now_frame;
 	}
 	const double rise_base = (double)toe_rise_prev.get(side, 0.0);
-	const char *rate_env = tenv("CLEAR_RATE");
 	const double frame_scale = delta_physics * 60.0;
-	const double rise_rate = (rate_env != nullptr ? std::atof(rate_env) : CLEAR_RISE_RATE) * frame_scale;
+	const double rise_rate = CLEAR_RISE_RATE * frame_scale;
 	const bool limit_rise = rise_rate > 0.0 && is_moving;
 	const double hold_release = HOLD_RELEASE * frame_scale;
 	if (first_call && limit_rise) {
@@ -1370,7 +1356,11 @@ void FootIKV2CoreNative::pivot_on_toe(int p_leg, const Transform3D &p_to_world, 
 				contact = 0.0;
 				break;
 			}
-			const double floating = (double)tip.y - PIVOT_TOE_DROP - (double)((Vector3)hit["position"]).y; // (the pivot puts the front of the shoe, which reaches below the tip point once the foot pitches down, on the tread, not the toe-bone point)
+			double surface = ((Vector3)hit["position"]).y;
+			if (surface > (double)ground_here.y + PIVOT_OWN_TREAD) { // (the unpitched toe reaches over the next riser as the body climbs: the pitch let go and the toe jumped 9 cm)
+				surface = ground_here.y;
+			}
+			const double floating = (double)tip.y - PIVOT_TOE_DROP - surface; // (the pivot puts the front of the shoe, which reaches below the tip point once the foot pitches down, on the tread, not the toe-bone point)
 			if (floating < PIVOT_MIN_FLOAT || floating > PIVOT_MAX_FLOAT) { // (on the tread already, or over a drop, not a floating toe)
 				if (attempt == 0) {
 					contact = 0.0;
@@ -1421,6 +1411,7 @@ void FootIKV2CoreNative::flatten_support(int p_leg,const Transform3D &p_to_world
 	const StringName side = leg.side;
 	debug_support_shift[side] = 0.0;
 	if (!P.support_snap || (double)plant_weight.get(side, 1.0) < SUPPORT_MIN_PLANT) {
+		support_last.erase(side); // (kept across steps, the last tread's shift dragged the next landing back, and on the flat floor, where any shift fits, it stayed for good)
 		return;
 	}
 	const Transform3D foot_world = p_to_world * skel->get_bone_global_pose(leg.foot);
@@ -1766,7 +1757,6 @@ void FootIKV2CoreNative::solve(int p_leg, const Vector3 &p_target) {
 	record["solved_ankle"] = solved[1];
 	record["knee_target"] = solved[0];
 	record["landed"] = skel->get_bone_global_pose(leg.foot).origin;
-	record["landed_knee"] = skel->get_bone_global_pose(leg.knee).origin;
 }
 
 void FootIKV2CoreNative::sink_to_true_sole(int p_leg, const Transform3D &p_to_world, const Vector3 &p_hip_world) {

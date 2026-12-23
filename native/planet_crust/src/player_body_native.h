@@ -81,7 +81,6 @@ public:
 	Node3D *_equipped_model = nullptr;
 	Variant _equipped_item; // Item (a GDScript resource: held through the Variant)
 	bool _airborne = false;
-	bool _preserved_ground_pose_fall = false;
 	double _landing_time_left = 0.0;
 	double _landing_total = 0.0;
 	StringName _action_animation;
@@ -146,7 +145,6 @@ public:
 	X(_equipped_model, Node3D *, Variant::OBJECT) \
 	X(_equipped_item, Variant, Variant::NIL) \
 	X(_airborne, bool, Variant::BOOL) \
-	X(_preserved_ground_pose_fall, bool, Variant::BOOL) \
 	X(_landing_time_left, double, Variant::FLOAT) \
 	X(_landing_total, double, Variant::FLOAT) \
 	X(_action_animation, StringName, Variant::STRING_NAME) \
@@ -225,8 +223,7 @@ public:
 	double clamp_head_pitch(double p_pitch) const;
 	Transform3D get_visual_bone_global_pose(int p_bone_idx) const;
 	void update_motion(bool p_crouched, bool p_armed, double p_ground_speed, bool p_sprinting, bool p_on_floor,
-			double p_vertical_velocity, double p_delta, bool p_torch_enabled, const Vector2 &p_movement_input = Vector2(),
-			bool p_preserve_ground_pose_in_fall = false);
+			double p_vertical_velocity, double p_delta, bool p_torch_enabled, const Vector2 &p_movement_input = Vector2());
 	bool slope_ends_sprint();
 	double slope_strafe_cap();
 	double slope_pace_cap();

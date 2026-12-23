@@ -1,6 +1,7 @@
 // ToolAnalyzeTrace, ToolAnalyzeJointTrace and ToolParseAll.
 #include "tool_trace_native.h"
 
+#include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/classes/dir_access.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/json.hpp>
@@ -8,6 +9,7 @@
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/classes/scene_tree.hpp>
+#include <godot_cpp/classes/script.hpp>
 #include <godot_cpp/templates/sort_array.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
@@ -589,22 +591,31 @@ void ToolAnalyzeTrace::_ready() {
 void ToolParseAll::scan(const String &p_dir, PackedStringArray &r_bad) {
 	const PackedStringArray files = DirAccess::get_files_at(p_dir);
 	for (int64_t i = 0; i < files.size(); i++) {
-		const String path = p_dir + String("/") + files[i];
-		if (files[i].ends_with(".gd") && ResourceLoader::get_singleton()->load(path).is_null()) {
+		if (!files[i].ends_with(".gd")) {
+			continue;
+		}
+		const String path = p_dir.path_join(files[i]);
+		// The voxel generator extends a class only the voxel engine build has.
+		if (files[i] == "real_planet_generator.gd" && !ClassDBSingleton::get_singleton()->class_exists("VoxelGeneratorScript")) {
+			continue;
+		}
+		// load() hands back a script that failed to compile too; only can_instantiate() tells.
+		const Ref<Script> script = ResourceLoader::get_singleton()->load(path);
+		if (script.is_null() || (!script->can_instantiate() && !script->is_abstract())) {
 			r_bad.push_back(path);
 		}
 	}
 	const PackedStringArray folders = DirAccess::get_directories_at(p_dir);
 	for (int64_t i = 0; i < folders.size(); i++) {
 		if (!folders[i].begins_with(".") && folders[i] != "addons" && folders[i] != ".venv") {
-			scan(p_dir + String("/") + folders[i], r_bad);
+			scan(p_dir.path_join(folders[i]), r_bad);
 		}
 	}
 }
 
 void ToolParseAll::_ready() {
 	PackedStringArray bad;
-	scan("res:/", bad);
+	scan("res://", bad);
 	for (int64_t i = 0; i < bad.size(); i++) {
 		UtilityFunctions::print("PARSEFAIL ", bad[i]);
 	}

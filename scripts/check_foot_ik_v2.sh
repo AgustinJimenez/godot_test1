@@ -50,6 +50,17 @@ still_check() {
 	fi
 }
 
+# Contact on the last headless run's trace (the stairs walks grade no contact themselves): see foot_ik_contact_check.py.
+# Limits are today's counts (a surge: the walk speeding up and back, out of rhythm). Args: label max-flat-shift max-hops max-toe-pops max-surges
+contact_check() {
+	if row=$(python "$project_dir/scripts/foot_ik_contact_check.py" --check "$2" "$3" "$4" "$5" 2>&1); then
+		printf 'PASS %s: %s\n' "$1" "$(echo "$row" | head -1)"
+	else
+		printf 'FAIL %s (limits %s/%s/%s/%s): %s\n' "$1" "$2" "$3" "$4" "$5" "$row"
+		status=1
+	fi
+}
+
 snap_check() {
 	row=$("$project_dir/scripts/trace_v2.sh" --check --snaps 2>&1 | awk -v s="$2" -v a="$3" \
 		'$1 == s && $2 == a { print $3, $8, $11, $13, $14, $(NF - 2), $NF; exit }')
@@ -134,6 +145,7 @@ run "Foot IK v2 stairs walk, the walk the player sees (run)" "FOOT_IK_V2_IDLE_CH
 	godot --headless --fixed-fps 60 --quit-after 900 --path "$project_dir" \
 	res://tests/manual/playground/general_playground.tscn -- --foot-ik-v2-idle-check --stairs-walk=0 --walk-frames=420 --temp-walk
 snap_check "Foot IK v2 stairs walk, the walk the player sees" stairs unarmed_walk 0.28 11.5 24.0 7.5 0.08 0.15
+contact_check "Foot IK v2 stairs walk up contact" 3 3 15 1
 still_check "Foot IK v2 the body moves only while a walk plays (spawn landing, up)" 8
 
 # The same stairs walked DOWN from the top tread (a stuck foot used to snap forward on release).
@@ -141,6 +153,7 @@ run "Foot IK v2 stairs walk down (run)" "FOOT_IK_V2_IDLE_CHECK PASS" \
 	godot --headless --fixed-fps 60 --quit-after 600 --path "$project_dir" \
 	res://tests/manual/playground/general_playground.tscn -- --foot-ik-v2-idle-check --stairs-walk=0:down --temp-walk
 snap_check "Foot IK v2 stairs walk down vibration" stairs unarmed_walk 0.18 10.0 26.0 5.5 0.04 0.17
+contact_check "Foot IK v2 stairs walk down contact" 7 0 14 1
 still_check "Foot IK v2 the body moves only while a walk plays (spawn landing, down)" 8
 
 # The live log of a leg shake: idle on the top tread, then walk BACKWARD down while the speed builds

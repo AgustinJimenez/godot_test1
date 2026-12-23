@@ -2,7 +2,6 @@ extends Node3D
 ## Acceptance scene for v2 foot IK: flat, ramps 15/30/45 deg, three staircases. F6 toggles it.
 ## Headless `-- --foot-ik-v2-check` (and other flags below) walk / replay it and grade it.
 const SIDES: Array[StringName] = [&"left", &"right"]
-const BODY_ROLES: Array[StringName] = [&"Hips", &"Spine", &"Spine1", &"Spine2", &"LeftShoulder", &"RightShoulder", &"LeftArm", &"RightArm"]
 const SESSION := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_session.gd")
 const POSE_DUMP := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_pose_dump.gd")
 const TURN_CHECK := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_turn_check.gd")
@@ -14,7 +13,6 @@ const TELEPORT_PAD := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_teleport
 const STAIRS_WALK := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_stairs_walk.gd")
 const PERF_PROBE := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_perf_probe.gd")
 const JOINT_FLASH := preload("res://tests/manual/foot_ik_v2/foot_ik_v2_joint_flash.gd")
-const TRACE_WRITER := preload("res://tests/manual/foot_ik/foot_ik_trace_writer.gd")
 const TRACE_PATH := "user://foot_ik_v2.jsonl"
 ## Headless checks write here so they can never overwrite a live session's trace.
 const CHECK_TRACE_PATH := "user://foot_ik_v2_check.jsonl"
@@ -180,11 +178,6 @@ const TOE_TIP_MARGIN := 0.06
 const TIP_CLIP_TOLERANCE := 0.01
 const TIP_FLOAT_TOLERANCE := 0.06
 const HEEL_CLIP_TOLERANCE := 0.02
-## A heel whose surface is this much lower than the foot's own is overhanging an edge.
-const HEEL_OVERHANG_DROP := 0.07
-## The tip touches the floor within this band around the surface (a resting toe sits ~1 cm up).
-const TOUCH_BELOW := 0.015
-const TOUCH_ABOVE := 0.022
 const TIP_EVENT_LIMIT := 3 # printed per surface; the counts in the summary are complete
 
 const RAMP_ANGLES := [15.0, 30.0, 45.0]
@@ -214,11 +207,10 @@ const SPOTS := [
 @onready var player: Player = $Player
 
 var _v2: FootIKV2Modifier
-var _trace: FootIkTraceWriter
+var _probe: LabFootProbe ## the per-frame trace and the contact markers (native)
 var _label: Label
 var _run_id := ""
 var _mode := "live"
-var _last_tip_event := {}
 var _tip_by_spot := {}
 var _segment := ""
 var _grade_now := true
@@ -257,8 +249,6 @@ var _pelvis_excess := 0.0
 var _ramp_index := 0
 var _ramp_index_given := false
 var _jump_pressed_at := -100
-var _toe_spheres := {}
-var _heel_spheres := {}
 var _tip_clip_max := 0.0
 const HEEL_PUSH_OFF_PLANT := 0.9 ## plant weight under which the heel may rise (the push-off)
 var _ledge_push_frames := 0
@@ -267,15 +257,16 @@ var _tip_float_max := 0.0
 var _tip_clip_events := 0
 var _tip_float_events := 0
 var _tip_events_printed := {}
-var _tip_material_touch: StandardMaterial3D
-var _tip_material_air: StandardMaterial3D
-var _sole_lines: ImmediateMesh
-var _sole_line_material: StandardMaterial3D
-var _side_material := {} # per foot: left blue, right orange (the sole line, the perpendicular ray, the ankle tag)
-var _mid_ray := {} # per foot: Dictionary {origin, end, distance} of the ray from the middle of the sole along its normal
-var _side_tags := {}
-var _ray_bars := {}
-var _marker_base := {} # per foot: each marker's height over the floor while the shoe's real bottom stands on it (the markers sit 1-3 cm above the sole: toe spring, the heel marker's raise)
+var _tip_material_touch: StandardMaterial3D:
+	get: return _probe.tip_material_touch
+var _tip_material_air: StandardMaterial3D:
+	get: return _probe.tip_material_air
+var _sole_lines: ImmediateMesh:
+	get: return _probe.sole_lines
+var _sole_line_material: StandardMaterial3D:
+	get: return _probe.sole_line_material
+var _side_material: Dictionary: ## per foot: left blue, right orange
+	get: return _probe.side_material
 var _checking := false
 var _ramp_checking := false
 var _idle_checking := false
@@ -609,7 +600,10 @@ func _ready() -> void:
 			Time.get_ticks_msec()]
 	# a headless run must never overwrite a real live session's trace
 	var live := _mode == "live" and DisplayServer.get_name() != "headless"
-	_trace = TRACE_WRITER.new(TRACE_PATH if live else CHECK_TRACE_PATH, TRACE_MAX_LINES)
+	_probe = LabFootProbe.new()
+	add_child(_probe)
+	_probe.setup(player, _v2, TRACE_PATH if live else CHECK_TRACE_PATH, TRACE_MAX_LINES, _run_id, _mode)
+	_probe.step_log = _step_log
 	player.floor_max_angle = deg_to_rad(60.0) # 45 deg sits on the steepest test ramp
 	for body_arg: String in SESSION.user_args(): # --body-scale=1.15: a taller (or 0.85: a shorter) character, to see the IK on other leg lengths
 		if body_arg.begins_with("--body-scale="):
@@ -645,8 +639,9 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if _finished:
 		return
-	_capture()
-	_update_toe_spheres()
+	_probe.replaying = IK_TUNE_PANEL.replaying
+	_probe.capture()
+	_probe.update_markers()
 	_update_side_cam()
 
 
@@ -666,7 +661,7 @@ func _update_side_cam() -> void:
 	var feet_cam: bool = "--cam-feet" in args or "--cam-feet-flip" in args # (the feet: close and low at the side, aimed at the feet; its height follows the floor smoothly, so a stair's rise is seen but the body's own bounce is not cancelled)
 	if not ("--cam-side" in args or "--cam-side-flip" in args or edge_cam or feet_cam) or player == null or not is_instance_valid(player):
 		return
-	if feet_cam and _toe_spheres.is_empty() and _v2 != null:
+	if feet_cam and not _probe.has_markers() and _v2 != null:
 		_build_toe_spheres() # tip, heel and the two sole edges of each foot, green = on the surface, red = off it (the recording shows them)
 	if _side_cam == null:
 		_side_cam = Camera3D.new()
@@ -773,53 +768,13 @@ func _foot_overlay_line(side: StringName) -> String:
 	return "%s %-5s tip %s heel %s sides %s %s sole %+.3f ray %.3f | plant %.2f toe_lift %.3f | knee %.0f deg | foot above root %+.3f | %s" % [
 			("L(blue)" if side == &"left" else "R(orange)"), tag,
 			("%+.3f" % float(tip_c)) if tip_c != null else "  --  ", ("%+.3f" % float(heel_c)) if heel_c != null else "  --  ",
-			"%+.3f" % edge_a if not is_nan(edge_a) else " -- ", "%+.3f" % edge_b if not is_nan(edge_b) else " -- ", sole_c, float((_mid_ray.get(side, {"distance": 0.3}) as Dictionary)["distance"]),
+			"%+.3f" % edge_a if not is_nan(edge_a) else " -- ", "%+.3f" % edge_b if not is_nan(edge_b) else " -- ", sole_c, _probe.mid_ray_distance(side),
 			plant, float(_v2.debug_toe_lift.get(side, 0.0)), knee_deg, foot.y - _overlay_prev_y, String(_v2.debug_state.get(side, ""))] + (" | mesh %+.3f" % mesh_c if not is_nan(mesh_c) else "")
 
 
 ## Sphere on each toe tip (v1's definition: toe bone + TOE_TIP_MARGIN forward). Interactive only.
 func _build_toe_spheres() -> void:
-	var mesh := SphereMesh.new()
-	mesh.radius = 0.0075
-	mesh.height = 0.015
-	_tip_material_touch = _tip_material(Color(0.0, 0.9, 0.2))
-	_tip_material_air = _tip_material(Color(1.0, 0.0, 0.0))
-	for side: StringName in SIDES:
-		var sphere := MeshInstance3D.new()
-		sphere.mesh = mesh
-		sphere.top_level = true
-		add_child(sphere)
-		_toe_spheres[side] = sphere
-		var heel := MeshInstance3D.new()
-		heel.mesh = mesh
-		heel.top_level = true
-		add_child(heel)
-		_heel_spheres[side] = heel
-		var edges: Array[MeshInstance3D] = []
-		for _edge in 2: # the two sides of the sole at the ball of the foot, on the shoe mesh's edge
-			var edge := MeshInstance3D.new()
-			edge.mesh = mesh
-			edge.top_level = true
-			add_child(edge)
-			edges.append(edge)
-		_edge_spheres[side] = edges
-	_sole_lines = ImmediateMesh.new() # heel-to-tip line per foot (procedural_walk_lab's technique)
-	_sole_line_material = _tip_material(Color(1.0, 1.0, 1.0))
-	_side_material[&"left"] = _tip_material(Color(0.15, 0.55, 1.0))
-	_side_material[&"right"] = _tip_material(Color(1.0, 0.6, 0.05))
-	var tag_mesh := SphereMesh.new()
-	tag_mesh.radius = 0.03
-	tag_mesh.height = 0.06
-	for side: StringName in SIDES:
-		var tag := MeshInstance3D.new()
-		tag.mesh = tag_mesh
-		tag.top_level = true
-		tag.material_override = _side_material[side]
-		add_child(tag)
-		_side_tags[side] = tag
-	var lines := MeshInstance3D.new()
-	lines.mesh = _sole_lines
-	add_child(lines)
+	_probe.build_markers()
 
 
 ## Start in third person (this scene is about watching the feet) via the V-key action.
@@ -833,464 +788,34 @@ func _start_third_person() -> void:
 		Input.parse_input_event(press)
 
 
-func _tip_material(color: Color) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.no_depth_test = true
-	return mat
-
-
-## What a marker reads when its foot stands flat on the floor (captured once per foot, while the real shoe bottom is within 3 mm of the surface under it): the contact reference.
-func _capture_marker_base(side: StringName) -> void:
-	if _marker_base.has(side) or float(_v2.debug_plant_weight.get(side, 1.0)) < 0.99 or player.velocity.length() > 0.25:
-		return
-	var low := _sole_lowest_point(side)
-	if is_nan(low.y):
-		return
-	var under := _surface_above(low + Vector3.UP * 0.02)
-	if is_nan(under) or absf(low.y - under) > 0.003:
-		return
-	var tip_point := _tip_point(side)
-	var tip_surface := _surface_above(tip_point)
-	var heel_c: Variant = _heel_clearance(side)
-	var edges := _edge_points(side)
-	var e0 := _edge_clearance(edges[0])
-	var e1 := _edge_clearance(edges[1])
-	if is_nan(tip_surface) or heel_c == null or is_nan(e0) or is_nan(e1):
-		return
-	_marker_base[side] = {"tip": tip_point.y - tip_surface, "heel": float(heel_c), "edge0": e0, "edge1": e1}
-
-
-## A marker's clearance with its standing-flat reference taken off (0 = resting on the surface).
-func _rel(side: StringName, key: String, raw: float) -> float:
-	var base: Dictionary = _marker_base.get(side, {})
-	return raw - float(base.get(key, 0.0))
-
-
+## The markers and the measurements behind them are native (LabFootProbe); these are what the checks, the overlay and the other labs call.
 func _update_toe_spheres() -> void:
-	if _v2 == null:
-		return
-	for side: StringName in _toe_spheres:
-		if not _v2._legs.has(side):
-			continue
-		_capture_marker_base(side)
-		var sphere: MeshInstance3D = _toe_spheres[side]
-		var tip := _tip_point(side)
-		sphere.global_position = tip
-		# Green = the tip touches the real surface under it, red = floating above or sunk below it.
-		var surface := _surface_above(tip)
-		var touching := (not is_nan(surface) and (_overhangs(side, surface)
-				or (_rel(side, "tip", tip.y - surface) >= -TOUCH_BELOW and _rel(side, "tip", tip.y - surface) <= TOUCH_ABOVE)))
-		var material := _tip_material_touch if touching else _tip_material_air
-		sphere.material_override = material
-		# Same rule for the heel sphere on the back of the shoe.
-		var heel: MeshInstance3D = _heel_spheres[side]
-		var heel_point := _heel_point(side)
-		heel.global_position = heel_point
-		var heel_clearance: Variant = _heel_clearance(side)
-		var heel_touching: bool = (heel_clearance == null
-				or (_rel(side, "heel", float(heel_clearance)) >= -TOUCH_BELOW and _rel(side, "heel", float(heel_clearance)) <= TOUCH_ABOVE))
-		heel.material_override = _tip_material_touch if heel_touching else _tip_material_air
-		var edge_points := _edge_points(side)
-		for i in 2:
-			var edge_sphere: MeshInstance3D = _edge_spheres[side][i]
-			edge_sphere.global_position = edge_points[i]
-			var edge_clearance := _edge_clearance(edge_points[i])
-			if not is_nan(edge_clearance):
-				edge_clearance = _rel(side, "edge%d" % i, edge_clearance)
-			edge_sphere.material_override = _tip_material_touch if (is_nan(edge_clearance) or (edge_clearance >= -TOUCH_BELOW and edge_clearance <= TOUCH_ABOVE)) else _tip_material_air
-	if _step_log and Engine.get_physics_frames() % 6 == 0:
-		var parts := PackedStringArray()
-		for side: StringName in _toe_spheres:
-			var tip_c := _tip_point(side)
-			var tip_surface := _surface_above(tip_c)
-			var heel_c: Variant = _heel_clearance(side)
-			var align: Dictionary = _v2.debug_align.get(side, {})
-			parts.append("%s st=%s/%s res=%.3f tip=%s heel=%s sole_off=%.0f/%s pw=%.2f" % [side, str(_v2.debug_state.get(side, "")), str(_v2.debug_skip_reason.get(side, "")), float(_v2.debug_solve.get(side, {}).get("residual", -1.0)), "%+.3f" % (tip_c.y - tip_surface) if not is_nan(tip_surface) else "n/a", "%+.3f" % float(heel_c) if heel_c != null else "n/a",
-					float(align.get("after_deg", -1.0)), str(align.get("reason", "")), float(_v2.debug_plant_weight.get(side, 1.0))])
-		var hips_bone := player.skeleton.find_bone(player.body.resolve_bone_name(&"Hips"))
-		var hips_y: float = (player.skeleton.global_transform * player.skeleton.get_bone_global_pose(hips_bone).origin).y - player.global_position.y
-		print("CONTACT t=%.2f clip=%s hips_above_root=%.2f root_y=%.2f pd=%.3f lag=%.3f %s" % [float(Engine.get_physics_frames()) / float(Engine.physics_ticks_per_second), player.body.anim_player.current_animation.trim_prefix("moves/"), hips_y, player.global_position.y, float(_v2.get("debug_pelvis_drop")), float(_v2.get("debug_body_lag")), " | ".join(parts)])
-	_update_sole_lines()
+	_probe.replaying = IK_TUNE_PANEL.replaying
+	_probe.update_markers()
 
 
-var _edge_spheres := {}
+func _rel(side: StringName, key: String, raw: float) -> float:
+	return _probe.rel(side, key, raw)
 
 
-## The sole's two side edges around the ball of the foot (between 35% and 85% of the heel-to-tip length): the sole-level mesh vertices farthest to each side, in world space.
-## The lowest real shoe vertex over the surface under it (NAN without a sole; negative = in the surface). The sole's vertices at rest (within 10 cm of the sole, the toe cap included), the part ahead of the
-## toe bone carried by the PUBLISHED toe pose and the rest by the published foot pose; about 400 of them (every n-th) are checked.
-func _mesh_clearance(side: StringName) -> float:
-	var sole: Object = _v2._sole.get(side)
-	if sole == null:
-		return NAN
-	var rest_points: PackedVector3Array = sole.call("points", player.skeleton, false)
-	if rest_points.is_empty():
-		return NAN
-	var foot_bone := int(_v2._legs[side]["foot"])
-	var toe_bone := int(_v2._legs[side]["toe"])
-	var foot_carry := _pub(foot_bone) * player.skeleton.get_bone_global_rest(foot_bone).affine_inverse()
-	var toe_carry := _pub(toe_bone) * player.skeleton.get_bone_global_rest(toe_bone).affine_inverse()
-	var toe_rest := player.skeleton.get_bone_global_rest(toe_bone).origin
-	var forward := toe_rest - player.skeleton.get_bone_global_rest(foot_bone).origin
-	forward.y = 0.0
-	forward = forward.normalized()
-	var stride := maxi(rest_points.size() / 400, 1)
-	var lowest := NAN
-	for index in range(0, rest_points.size(), stride):
-		var point := rest_points[index]
-		var carry := toe_carry if (point - toe_rest).dot(forward) > 0.0 else foot_carry
-		var world: Vector3 = carry * point
-		var surface := _surface_above(world)
-		if is_nan(surface):
-			continue
-		var clearance := world.y - surface
-		if clearance < 0.0:
-			# Inside the surface under it. A vertex a millimetre past a riser's plane is under the whole TOP of the step above (10-20 cm of vertical depth) but only a millimetre
-			# into the riser: the depth is the smaller of the way out upwards and the way out backwards (a ray from behind the vertex to the vertex meets the riser face first).
-			var behind := world - forward * 0.15
-			var query := PhysicsRayQueryParameters3D.create(behind, world, _v2.ground_mask)
-			query.exclude = [(player as CollisionObject3D).get_rid()]
-			var hit := get_world_3d().direct_space_state.intersect_ray(query)
-			if not hit.is_empty():
-				clearance = maxf(clearance, -(0.15 - behind.distance_to(hit["position"] as Vector3)))
-		if is_nan(lowest) or clearance < lowest:
-			lowest = clearance
-	return lowest
+func _edge_points(side: StringName) -> Array:
+	return _probe.edge_points(side)
 
 
-func _edge_points(side: StringName) -> Array[Vector3]:
-	var fallback: Array[Vector3] = [_tip_point(side), _tip_point(side)]
-	var sole: Object = _v2._sole.get(side)
-	if sole == null:
-		return fallback
-	# (the sole's vertices at rest, within 1.2 cm of the lowest, carried by the PUBLISHED foot pose: the same pose the tip and heel spheres use)
-	var rest_points: PackedVector3Array = sole.call("points", player.skeleton, false)
-	var foot_bone := int(_v2._legs[side]["foot"])
-	var carry := _pub(foot_bone) * player.skeleton.get_bone_global_rest(foot_bone).affine_inverse()
-	var rest_low := INF
-	for point: Vector3 in rest_points:
-		rest_low = minf(rest_low, point.y)
-	var level := PackedVector3Array()
-	for point: Vector3 in rest_points:
-		if point.y <= rest_low + 0.012:
-			level.append(carry * point)
-	var heel := _heel_point(side)
-	var tip := _tip_point(side)
-	var forward := tip - heel
-	forward.y = 0.0
-	var length := forward.length()
-	if level.is_empty() or length < 0.05:
-		return fallback
-	forward /= length
-	var lateral := Vector3.UP.cross(forward)
-	var best_left := fallback[0]
-	var best_right := fallback[1]
-	var most_left := INF
-	var most_right := -INF
-	for point: Vector3 in level:
-		var along := (point - heel).dot(forward) / length
-		if along < 0.35 or along > 0.85:
-			continue
-		var across := (point - heel).dot(lateral)
-		if across < most_left:
-			most_left = across
-			best_left = point
-		if across > most_right:
-			most_right = across
-			best_right = point
-	var result: Array[Vector3] = [best_left, best_right]
-	return result
-
-
-## A side-edge point's height above the real surface under it (NAN when there is none).
 func _edge_clearance(point: Vector3) -> float:
-	var surface := _surface_above(point)
-	return NAN if is_nan(surface) else point.y - surface
+	return _probe.edge_clearance(point)
 
 
-## One straight line per foot, heel sphere to tip sphere (a bend between them is a mismatch).
-func _update_sole_lines() -> void:
-	if _sole_lines == null:
-		return
-	_sole_lines.clear_surfaces()
-	for side: StringName in _toe_spheres:
-		var material: StandardMaterial3D = _side_material.get(side, _sole_line_material)
-		_sole_lines.surface_begin(Mesh.PRIMITIVE_LINES, material)
-		var heel_pos: Vector3 = _heel_spheres[side].global_position
-		var tip_pos: Vector3 = _toe_spheres[side].global_position
-		_sole_lines.surface_add_vertex(heel_pos)
-		_sole_lines.surface_add_vertex(tip_pos)
-		# The ray from the middle of the sole, perpendicular to it (the sole's own normal, pointing down), to the first surface it meets (30 cm at most).
-		var ray := _mid_sole_ray(side, heel_pos, tip_pos)
-		_mid_ray[side] = ray
-		_sole_lines.surface_end()
-		_draw_thick_ray(side, ray)
-		var tag: MeshInstance3D = _side_tags.get(side)
-		if tag != null:
-			tag.global_position = heel_pos.lerp(tip_pos, 0.5) + Vector3.UP * 0.22
+func _mesh_clearance(side: StringName) -> float:
+	return _probe.mesh_clearance(side)
 
 
-## The mid-sole ray as a 2 cm thick bar in the foot's colour; hidden when the sole is pressed on the surface (under 5 mm), so a visible bar means the foot is off it.
-func _draw_thick_ray(side: StringName, ray: Dictionary) -> void:
-	var bar: MeshInstance3D = _ray_bars.get(side)
-	if bar == null:
-		var mesh := CylinderMesh.new()
-		mesh.top_radius = 0.01
-		mesh.bottom_radius = 0.01
-		mesh.height = 1.0
-		mesh.radial_segments = 8
-		bar = MeshInstance3D.new()
-		bar.mesh = mesh
-		bar.top_level = true
-		bar.material_override = _side_material[side]
-		add_child(bar)
-		_ray_bars[side] = bar
-	var origin: Vector3 = ray["origin"]
-	var end: Vector3 = ray["end"]
-	var length := origin.distance_to(end)
-	if length < 0.005:
-		bar.visible = false
-		return
-	bar.visible = true
-	var up_axis := (end - origin).normalized()
-	var helper := Vector3.RIGHT if absf(up_axis.dot(Vector3.RIGHT)) < 0.9 else Vector3.FORWARD
-	var x_axis := helper.cross(up_axis).normalized()
-	var z_axis := x_axis.cross(up_axis).normalized()
-	bar.global_transform = Transform3D(Basis(x_axis, up_axis * length, z_axis), origin.lerp(end, 0.5))
-
-
-## Ray from the middle of the sole along the sole's normal (down), as {origin, end, distance, hit}.
-func _mid_sole_ray(side: StringName, heel_pos: Vector3, tip_pos: Vector3) -> Dictionary:
-	var origin := heel_pos.lerp(tip_pos, 0.5)
-	var edges := _edge_points(side)
-	var along := (tip_pos - heel_pos).normalized()
-	var across := (edges[1] - edges[0])
-	var normal := along.cross(across)
-	if normal.length_squared() < 0.000001:
-		normal = Vector3.UP
-	normal = normal.normalized()
-	if normal.y < 0.0:
-		normal = -normal # up out of the sole...
-	var low := _sole_lowest_point(side)
-	if not is_nan(low.y):
-		var drop: float = maxf(0.0, origin.y - low.y) # (the markers sit above the shoe's bottom: the ray starts on the plane of the real sole)
-		origin.y -= drop
-	var direction := -normal # ...so the ray points down through the sole
-	var end := origin + direction * 0.30
-	var distance := 0.30
-	var hit := false
-	var space := get_world_3d().direct_space_state
-	if space != null and _v2 != null:
-		var query := PhysicsRayQueryParameters3D.create(origin + normal * 0.01, end, _v2.ground_mask)
-		query.exclude = [(player as CollisionObject3D).get_rid()]
-		var result := space.intersect_ray(query)
-		if not result.is_empty():
-			end = result["position"]
-			distance = origin.distance_to(end)
-			hit = true
-	return {"origin": origin, "end": end, "distance": distance, "hit": hit}
-
-
-## The mesh-measured rearmost sole point, raised so a flat foot has heel and tip spheres level.
-func _heel_point(side: StringName) -> Vector3:
-	var leg: Dictionary = _v2._legs[side]
-	return _pub(int(leg["foot"])) * (leg["heel_local"] as Vector3) + Vector3.UP * 0.015
-
-
-## Heel height above the real surface under it (null when there is none).
 func _heel_clearance(side: StringName) -> Variant:
-	var heel := _heel_point(side)
-	var surface := _surface_above(heel)
-	if is_nan(surface):
-		return null
-	if _overhangs(side, surface):
-		return null # a heel hanging over an edge is an overhang, not a float
-	return heel.y - surface
+	return _probe.heel_clearance(side)
 
 
-## Worst clearance along the WHOLE sole line (heel -> tip, 9 samples), ignoring samples over a
-## lower surface. The heel and tip probes alone miss a tread edge cutting the middle of the shoe.
-func _sole_line_min(side: StringName) -> Variant:
-	if not _v2._legs.has(side):
-		return null
-	var heel := _heel_point(side)
-	var tip := _tip_point(side)
-	var worst: Variant = null
-	for i in range(9):
-		var p := heel.lerp(tip, float(i) / 8.0)
-		var surface := _surface_above(p)
-		if is_nan(surface) or _overhangs(side, surface):
-			continue
-		var c := p.y - surface
-		if worst == null or c < float(worst):
-			worst = c
-	return worst
-
-
-## The lowest vertex of the posed shoe mesh in world space (the true bottom of the shoe, whatever the markers say).
-func _sole_lowest_y(side: StringName) -> float:
-	return _sole_lowest_point(side).y
-
-
-## The lowest vertex of the posed shoe mesh, world space (NAN vector when there is no sole).
-func _sole_lowest_point(side: StringName) -> Vector3:
-	var sole: Object = _v2._sole.get(side) if _v2 != null else null
-	if sole == null:
-		return Vector3(NAN, NAN, NAN)
-	# the rest vertices carried by the PUBLISHED foot pose (as _edge_points does), the lowest in world space
-	var rest_points: PackedVector3Array = sole.call("points", player.skeleton, false)
-	var foot_bone := int(_v2._legs[side]["foot"])
-	var carry := _pub(foot_bone) * player.skeleton.get_bone_global_rest(foot_bone).affine_inverse()
-	var to_world := player.skeleton.global_transform
-	var lowest := Vector3(0.0, INF, 0.0)
-	for point: Vector3 in rest_points:
-		var world := to_world * (carry * point)
-		if world.y < lowest.y:
-			lowest = world
-	return lowest
-
-
-## The lowest vertex of the posed shoe (foot AND toe bone, the live skeleton pose) as [y, height over the surface under it]: how far the real toe cap is into / above what it stands on.
-func _sole_lowest_live(side: StringName) -> Array:
-	var sole: Object = _v2._sole.get(side) if _v2 != null else null
-	if sole == null:
-		return [NAN, NAN]
-	var live: PackedVector3Array = sole.call("points", player.skeleton, true)
-	var to_world := player.skeleton.global_transform
-	var lowest := Vector3(0.0, INF, 0.0)
-	var clearance := INF
-	for point: Vector3 in live:
-		var world := to_world * point
-		if world.y < lowest.y:
-			lowest = world
-		var surface := _surface_above(world + Vector3.UP * 0.05)
-		if not is_nan(surface):
-			clearance = minf(clearance, world.y - surface)
-	return [lowest.y, clearance]
-
-
-## The share of the sole (9 samples heel to tip) that has a surface within 3.5 cm under it: a foot half hanging off a tread edge scores low.
-func _sole_supported(side: StringName) -> float:
-	if not _v2._legs.has(side):
-		return 1.0
-	var heel := _heel_point(side)
-	var tip := _tip_point(side)
-	var held := 0
-	for i in range(9):
-		var p := heel.lerp(tip, float(i) / 8.0)
-		var surface := _surface_above(p)
-		if not is_nan(surface) and p.y - surface < 0.035:
-			held += 1
-	return float(held) / 9.0
-
-
-## How far the toe tip is inside a WALL (a riser): a horizontal ray from 15 cm behind the tip, 1 cm
-## above the sole, to the tip; the distance left after the hit. 0 when nothing is in the way.
-## (the vertical probes cannot see a toe pushed into the front of the next step)
-func _toe_wall_depth(side: StringName) -> float:
-	if not _v2._legs.has(side):
-		return 0.0
-	var space := get_world_3d().direct_space_state
-	if space == null:
-		return 0.0
-	var tip := _tip_point(side)
-	var heel := _heel_point(side)
-	var flat := Vector3(tip.x - heel.x, 0.0, tip.z - heel.z)
-	if flat.length_squared() < 0.0001:
-		return 0.0
-	var forward := flat.normalized()
-	var start := tip - forward * 0.15 + Vector3.UP * 0.01
-	var end := tip + Vector3.UP * 0.01
-	var query := PhysicsRayQueryParameters3D.create(start, end, _v2.ground_mask)
-	query.exclude = [(player as CollisionObject3D).get_rid()]
-	var hit := space.intersect_ray(query)
-	return 0.0 if hit.is_empty() else end.distance_to(hit["position"] as Vector3)
-
-
-## Free distance from the toe tip to the wall ahead (a horizontal ray 1 cm above the sole, 0.30 m long); 9 when nothing is there.
-func _toe_gap_ahead(side: StringName) -> float:
-	if not _v2._legs.has(side):
-		return 9.0
-	var space := get_world_3d().direct_space_state
-	if space == null:
-		return 9.0
-	var tip := _tip_point(side)
-	var heel := _heel_point(side)
-	var flat := Vector3(tip.x - heel.x, 0.0, tip.z - heel.z)
-	if flat.length_squared() < 0.0001:
-		return 9.0
-	var start := tip + Vector3.UP * 0.01
-	var query := PhysicsRayQueryParameters3D.create(start, start + flat.normalized() * 0.30, _v2.ground_mask)
-	query.exclude = [(player as CollisionObject3D).get_rid()]
-	var hit := space.intersect_ray(query)
-	return 9.0 if hit.is_empty() else start.distance_to(hit["position"] as Vector3)
-
-
-## The toe tip in world space: v1's definition (foot_ik_toe_tip_clearance.gd).
-func _tip_point(side: StringName) -> Vector3:
-	var leg: Dictionary = _v2._legs[side]
-	var to_world := player.skeleton.global_transform
-	var foot: Transform3D = _pub(int(leg["foot"]))
-	var toe: Transform3D = _pub(int(leg["toe"]))
-	return toe.origin + (toe.origin - foot.origin).normalized() * TOE_TIP_MARGIN
-
-
-## A foot meant to be down (ankle near the surface); a swing foot's tip is never graded.
-func _foot_is_grounded(side: StringName, surface_under_tip: float) -> bool:
-	var leg: Dictionary = _v2._legs[side]
-	var foot: Transform3D = _pub(int(leg["foot"]))
-	var surface_here := _surface_above(foot.origin)
-	if is_nan(surface_here):
-		surface_here = surface_under_tip
-	var expected_y := surface_here + _v2.ankle_height
-	var animated_y: float = _v2.debug_animated_ankle.get(side, Vector2.ZERO).y
-	return (absf(foot.origin.y - expected_y) <= 0.05
-			or absf(animated_y - expected_y) <= 0.05)
-
-
-## The tip sphere against the real surface under it: point, clearance, whether meant to be down.
 func _tip_state(side: StringName) -> Dictionary:
-	var out := {"point": Vector3.ZERO, "surface": null, "clearance": null,
-			"grounded": false, "event": ""}
-	if not _v2._legs.has(side):
-		return out
-	var tip := _tip_point(side)
-	out["point"] = tip
-	var surface := _surface_above(tip)
-	if is_nan(surface):
-		return out
-	out["surface"] = surface
-	if _overhangs(side, surface):
-		return out # the toe hangs over an edge (ramp end, tread edge): not a float
-	out["clearance"] = tip.y - surface
-	out["grounded"] = _foot_is_grounded(side, surface)
-	if out["grounded"]:
-		if tip.y - surface < -TIP_CLIP_TOLERANCE:
-			out["event"] = "TIP_CLIP"
-		elif tip.y - surface > TIP_FLOAT_TOLERANCE:
-			out["event"] = "TIP_FLOAT"
-	return out
-
-
-func _overhangs(side: StringName, point_surface: float) -> bool:
-	var leg: Dictionary = _v2._legs[side]
-	var foot_surface := _surface_above(_pub(int(leg["foot"])).origin)
-	return not is_nan(foot_surface) and point_surface < foot_surface - HEEL_OVERHANG_DROP
-
-
-## Interactive runs: one line per clip / float episode (when it starts), not one per frame.
-func _report_live_tip_event(side: StringName, tip: Dictionary) -> void:
-	if _mode != "live":
-		return
-	var event: String = tip["event"]
-	if event != "" and event != _last_tip_event.get(side, ""):
-		print("%s frame=%d side=%s clearance=%+.3f surface=%s state=%s skip=%s" % [
-				event, Engine.get_physics_frames(), side, float(tip["clearance"]),
-				_v2.debug_surface.get(side, ""), _v2.debug_state.get(side, ""),
-				_v2.debug_skip_reason.get(side, "")])
-	_last_tip_event[side] = event
+	return _probe.tip_state(side)
 
 
 ## Headless checks: grade every walked frame and print the first few events per surface.
@@ -1406,9 +931,8 @@ func _tip_summary() -> String:
 
 ## World transform of a bone as published by the modifier at the end of its last pass.
 func _pub(bone: int) -> Transform3D:
-	if _v2.final_pose.has(bone) and not IK_TUNE_PANEL.replaying: # (a recording of the ik-tune lab is shown: the skeleton holds the recorded pose, the IK's live one is of the last live tick)
-		return _v2.final_pose[bone]
-	return player.skeleton.global_transform * player.skeleton.get_bone_global_pose(bone)
+	_probe.replaying = IK_TUNE_PANEL.replaying # (a recording of the ik-tune lab is shown: the skeleton holds the recorded pose, the IK's live one is of the last live tick)
+	return _probe.pub(bone)
 
 
 func _physics_process(_delta: float) -> void:
@@ -1482,165 +1006,6 @@ func _update_label() -> void:
 	_label.text = ("Foot IK v2 (flat / ramps 15-45 / stairs 0.10 / 0.20; the 0.35 m one is not walkable): %s   [F6]\n"
 			+ "weight=%.2f  ankle_height=%.3f  max_lift=%.3f") % [
 			"ON" if _v2.enabled else "OFF", _v2.weight, _v2.ankle_height, _v2.max_lift]
-
-
-## One trace frame per physics tick: the modifier's real correction target, landed pose, sole fit.
-func _capture() -> void:
-	if _trace == null or _v2 == null or _v2._legs.is_empty():
-		return
-	var frame := {
-		"frame": Engine.get_physics_frames(),
-		"kind": "foot_ik_v2",
-		"run_id": _run_id,
-		"mode": _mode,
-		"time": Time.get_datetime_string_from_system(false, true),
-		"run_seconds": Time.get_ticks_msec() / 1000.0,
-		"root": _v3(player.global_position),
-		"velocity": _v3(player.velocity),
-		"v2_enabled": _v2.enabled,
-		"v2_last_frame": _v2.debug_last_frame,
-		"v2_passes": _v2.debug_passes,
-		"pose_frame": _v2.final_frame,
-		"feet": {},
-	}
-	frame.merge(_motion_fields())
-	frame["body"] = _body_fields()
-	frame["body"]["node_offset"] = _v3(player.body.position)
-	frame["body"]["pelvis_drop"] = _v2.debug_pelvis_drop
-	frame["body"]["body_lag"] = _v2.debug_body_lag
-	frame["body"]["skeleton_origin"] = _v3(player.skeleton.global_transform.origin)
-	frame["body"]["skeleton_scale"] = _v3(player.skeleton.global_transform.basis.get_scale())
-	frame["body"]["stair_hover_y"] = float(player.get("_stair_hover_offset_y"))
-	frame["body"]["camera_snap_y"] = player._stair_controller.camera_snap_y
-	for side: StringName in SIDES:
-		var leg: Dictionary = _v2._legs.get(side, {})
-		if leg.is_empty():
-			continue
-		var to_world := player.skeleton.global_transform
-		var foot: Transform3D = _pub(int(leg["foot"]))
-		var toe: Transform3D = _pub(int(leg["toe"]))
-		var sole := (foot.basis * (leg["sole_local"] as Vector3)).normalized()
-		var has_target: bool = _v2.debug_target.has(side)
-		var target: Vector3 = (_v2.debug_target.get(side, foot.origin) as Vector3)
-		var normal: Vector3 = _v2.debug_ground_normal.get(side, Vector3.UP)
-		# The target is the ANKLE (ground + normal * ankle_height); the sole point is that far down.
-		var sole_point := foot.origin + sole * _v2.ankle_height
-		# v2's stored target is the ankle position; pull it back along the normal for the ground.
-		var ground_y := (target - normal * _v2.ankle_height).y
-		var joints := {}
-		for role: String in ["hip", "knee", "foot", "toe"]:
-			var bone := int(leg[role])
-			if bone < 0:
-				continue
-			var pose: Transform3D = _pub(bone)
-			joints[role] = {
-				"position": _v3(pose.origin),
-				"rotation_quaternion": _q(pose.basis.get_rotation_quaternion()),
-			}
-		var tip := _tip_state(side)
-		_report_live_tip_event(side, tip)
-		frame["feet"][String(side)] = {
-			"foot_pos": _v3(foot.origin),
-			"toe_pos": _v3(toe.origin),
-			"tip": _v3(tip["point"]),
-			"tip_surface_y": tip["surface"],
-			"tip_clearance": tip["clearance"],
-			"tip_event": tip["event"],
-			"heel": _v3(_heel_point(side)),
-			"heel_clearance": _heel_clearance(side),
-			"sole_line_min": _sole_line_min(side),
-			"toe_wall": _toe_wall_depth(side),
-			"toe_gap": _toe_gap_ahead(side),
-			"sole_supported": _sole_supported(side),
-			"sole_low_y": _sole_lowest_y(side),
-			"sole_low_live": _sole_lowest_live(side),
-			"mid_ray": float(_mid_sole_ray(side, _heel_point(side), _tip_point(side))["distance"]),
-			"look_lift": _v2.debug_look_lift.get(side, 0.0),			"grounded": tip["grounded"],
-			"surface": _v2.debug_surface.get(side, ""),
-			"toe_tip_y": toe.origin.y,
-			"smoothed_target": _v3(target),
-			"target_corrected": has_target,
-			"skip_reason": _v2.debug_skip_reason.get(side, ""),
-			"gap": _v2.debug_solve.get(side, {}).get("residual", -1.0),
-			"sole_clearance": sole_point.y - ground_y,
-			"sole_tilt_deg": _v2.debug_align.get(side, {}).get("after_deg", -1.0),
-			"ground_normal": _v3(normal),
-			"animated_ankle": _v3(_v2.debug_animated_ankle.get(side, foot.origin)),
-			"ground": _v3(_v2.debug_ground.get(side, target - normal * _v2.ankle_height)),
-			"reach": _solve_fields(side),
-			"reach_check": _v2.debug_reach_check.get(side, {}),
-			"stance_shift": _v2.debug_stance_shift.get(side, 0.0),
-			"plant_weight": _v2.debug_plant_weight.get(side, 1.0),
-			"support_shift": _v2.debug_support_shift.get(side, 0.0),
-			"toe_lift": _v2.debug_toe_lift.get(side, 0.0),
-			"stance_plan": _v2.debug_stance_plan.get(side, []),
-			"state": _v2.debug_state.get(side, ""),
-			"align": _v2.debug_align.get(side, {}),
-			"joints": joints,
-			"pose": POSE_DUMP.describe(_v2, player.skeleton, side, -player.global_basis.z),
-		}
-	_trace.capture(JSON.stringify(frame))
-
-
-## Animation and heading; travel direction RELATIVE to facing (move_angle_deg 0 fwd, +90 right).
-func _motion_fields() -> Dictionary:
-	var anim := player.body.anim_player
-	var facing := -player.global_basis.z
-	var local_velocity := player.global_basis.inverse() * player.velocity
-	var horizontal := Vector2(local_velocity.x, -local_velocity.z)
-	return {
-		"animation": String(anim.current_animation) if anim != null else "",
-		"animation_time": anim.current_animation_position if anim != null else 0.0,
-		"facing": _v3(facing),
-		"facing_yaw_deg": rad_to_deg(atan2(-facing.x, -facing.z)),
-		"local_velocity": _v3(local_velocity),
-		"move_angle_deg": (rad_to_deg(atan2(horizontal.x, horizontal.y))
-				if horizontal.length() > 0.1 else null),
-	}
-
-
-## Pelvis and spine as published: position, rotation, and the pelvis's height above the root.
-func _body_fields() -> Dictionary:
-	var out := {}
-	for role: StringName in BODY_ROLES:
-		var bone := player.skeleton.find_bone(player.body.resolve_bone_name(role))
-		if bone < 0:
-			continue
-		var pose := _pub(bone)
-		out[String(role).to_lower()] = {"position": _v3(pose.origin),
-				"rotation_quaternion": _q(pose.basis.get_rotation_quaternion())}
-	var hips_bone := player.skeleton.find_bone(player.body.resolve_bone_name(&"Hips"))
-	if hips_bone >= 0:
-		out["hips_local_pose"] = _v3(player.skeleton.get_bone_pose(hips_bone).origin)
-		out["hips_rest"] = _v3(player.skeleton.get_bone_rest(hips_bone).origin)
-		out["hips_global_pose_now"] = _v3(player.skeleton.get_bone_global_pose(hips_bone).origin)
-		var hips_parent := player.skeleton.get_bone_parent(hips_bone)
-		out["hips_parent"] = String(player.skeleton.get_bone_name(hips_parent)) if hips_parent >= 0 else "" # (the parametric human's hips are the root)
-	var modifiers := {}
-	for child: Node in player.skeleton.get_children():
-		if child is SkeletonModifier3D:
-			modifiers[String(child.name)] = (child as SkeletonModifier3D).active
-	out["modifiers_active"] = modifiers
-	if out.has("hips"):
-		out["hips_above_root"] = (out["hips"]["position"][1] as float) - player.global_position.y
-	return out
-
-
-## JSON has no Vector3: [x, y, z] arrays, as v1's traces (the solver/reach dict, converted).
-func _solve_fields(side: StringName) -> Dictionary:
-	var out := {}
-	for key: String in _v2.debug_solve.get(side, {}):
-		var value: Variant = _v2.debug_solve[side][key]
-		out[key] = _v3(value) if value is Vector3 else value
-	return out
-
-
-static func _v3(value: Vector3) -> Array:
-	return [value.x, value.y, value.z]
-
-
-static func _q(value: Quaternion) -> Array:
-	return [value.x, value.y, value.z, value.w]
 
 
 ## Flat + ramps (lanes 0-3) run left of the spawn; the staircases (4-6) are just right of it.
@@ -2174,15 +1539,7 @@ func _measure_ramp() -> void:
 
 
 func _surface_above(point: Vector3) -> float:
-	var space := get_world_3d().direct_space_state
-	if space == null:
-		return NAN
-	var top := Vector3(point.x, player.global_position.y + 1.0, point.z)
-	var query := PhysicsRayQueryParameters3D.create(top, point - Vector3.UP * 1.0,
-			_v2.ground_mask)
-	query.exclude = [(player as CollisionObject3D).get_rid()]
-	var hit := space.intersect_ray(query)
-	return NAN if hit.is_empty() else (hit["position"] as Vector3).y
+	return _probe.surface_above(point)
 
 
 func _ground_hit(ankle: Vector3) -> Dictionary:

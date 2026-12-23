@@ -16,7 +16,6 @@ const KNOBS := [
 	["TOE_TIP_FWD", "toe tip forward past the toe bone (m)", 0.085, 0.0, 0.12, 0.005],
 	["TOE_CAP_DROP", "toe cap underside below the tip point (m)", 0.0, -0.02, 0.03, 0.001],
 	["LOOK_MARGIN", "look-ahead clearance margin (m)", 0.05, 0.0, 0.10, 0.005],
-	["LOOK_ALLOW", "look-ahead slope allowance (m/m)", 0.3, 0.0, 1.0, 0.05],
 	["LZ_MF", "landing zone front margin (m)", 0.05, 0.0, 0.12, 0.005],
 	["LZ_RAMP", "landing zone ramp (m)", 0.25, 0.0, 0.6, 0.01],
 	["ZONE_RATE", "landing zone max shift per tick (m)", 0.035, 0.005, 0.1, 0.005],

@@ -17,6 +17,7 @@ namespace {
 const double TREAD_PROBE_FORWARD = 0.04;
 const double TREAD_NORMAL_MIN_DOT = 0.9;
 const double REPEAT_CONTACT_DISTANCE = 1.0;
+const double SAME_PLANE = 0.01; // metres a tread must stand above the plane of the floor underfoot
 // Seamless authored stair proxies use this dedicated layer so ordinary slope motion, not discrete riser stepping, owns the physical root.
 const uint32_t CONTINUOUS_TRAVERSAL_LAYER = 1u << 4;
 const double CONTINUOUS_FLOOR_PROBE_UP = 0.1;
@@ -164,14 +165,9 @@ double PlayerStairControllerNative::apply_step_up(const Vector3 &p_motion, doubl
 	// Do not gate on is_on_floor(): touching the riser can unset it briefly.
 	Tread tread;
 	if (!p_motion.is_zero_approx()) {
-		// The climb used to start when the capsule hit the riser within this frame's motion (~2 cm): the swing foot was then already in the riser with the body still low
-		// (AGENT_TASKS/113). The riser is now looked for STEP_LOOKAHEAD ahead of the capsule, so the body is rising before the toe arrives.
-		const char *look_env = std::getenv("STEP_LOOKAHEAD"); // (experiment)
-		const double lookahead = look_env != nullptr ? std::atof(look_env) : 0.0;
-		const Vector3 probe_motion = p_motion.length() < (real_t)lookahead ? p_motion.normalized() * (real_t)lookahead : p_motion;
 		Ref<KinematicCollision3D> wall;
 		wall.instantiate();
-		if (body->test_move(body->get_global_transform(), probe_motion, wall)) {
+		if (body->test_move(body->get_global_transform(), p_motion, wall)) {
 			// A seamless proxy can have shallow transition facets that satisfy the tread-normal threshold. Treating each one as a tiny riser made
 			// climb_active alternate every frame and created a root-Y sawtooth.
 			if (uses_continuous_traversal(wall)) {
@@ -278,6 +274,10 @@ PlayerStairControllerNative::Tread PlayerStairControllerNative::find_step_up_tre
 	const double current_floor_y = ((Vector3)current_floor["position"]).y;
 	const double rise = tread_y - current_floor_y;
 	if ((double)tread_normal.dot(Vector3(0, 1, 0)) < TREAD_NORMAL_MIN_DOT) {
+		return Tread();
+	}
+	// A higher point of the same plane is a ramp further on, not a step: stepping onto it made the body hop up and down every other tick on a 15 degree ramp.
+	if ((double)((Vector3)hit["position"] - (Vector3)current_floor["position"]).dot((Vector3)current_floor["normal"]) < SAME_PLANE) {
 		return Tread();
 	}
 	const double repeated_contact = std::hypot((double)probe_xz.x - (double)last_contact.x, (double)probe_xz.z - (double)last_contact.z);
@@ -442,9 +442,7 @@ bool PlayerStairControllerNative::has_continuous_floor_contact() const {
 void PlayerStairControllerNative::apply_presentation_offsets() {
 	if (Node3D *body = node(body_id)) {
 		Vector3 position = body->get_position();
-		const char *share_env = std::getenv("STAIR_BODY_HOVER"); // (experiment, AGENT_TASKS/113)
-		const double share = share_env != nullptr ? std::atof(share_env) : 0.0;
-		position.y = (real_t)(body_rest_y + hover_offset_y * share);
+		position.y = (real_t)body_rest_y;
 		body->set_position(position);
 	}
 	if (Node3D *arm = node(arm_id)) {

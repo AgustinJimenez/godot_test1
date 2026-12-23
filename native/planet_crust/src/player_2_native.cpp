@@ -143,7 +143,7 @@ void Player::_physics_process(double p_delta) {
 	if (_mixers_off && !_dead) { // (not stunned, no ragdoll: the animation must be on; a ragdoll that ended any other way left it off)
 		_activate_mixers();
 	}
-	if (climb != nullptr && climb->update(delta)) {
+	if (climb.is_valid() && climb->update(delta)) {
 		return;
 	}
 	if (free_mode_enabled) {
@@ -211,7 +211,15 @@ void Player::_physics_process(double p_delta) {
 	// Only when a stair is close AND the character is moving there; a surface on the stair collision layer plays the stair clip, so it takes the stair pace too.
 	Vector3 vel = get_velocity();
 	const bool moving_here = Vector2(vel.x, vel.z).length() > 0.2;
-	const bool on_stairs = moving_here && ((_stair_controller->has_recent_transition() && _stair_controller->is_near_stairs()) || PlayerStairClips::on_staircase(this));
+	// A transition lasts only as long as its step's visual offset (8 ticks of the 15 a 0.3 m tread takes): without the hold the pace left the stair pace
+	// between two steps and came back, 1.2 -> 2.0 -> 1.2 m/s with the walk clip surging along (the user's "out of rhythm" log). Standing keeps the hold.
+	// (The hold does not ask to be near stairs: stepping down records no tread contact, so "near" is true only during the step itself.)
+	if (_stair_controller->has_recent_transition() && _stair_controller->is_near_stairs()) {
+		_stair_pace_hold = STAIR_PACE_HOLD;
+	} else if (moving_here) {
+		_stair_pace_hold = dmax(_stair_pace_hold - delta, 0.0);
+	}
+	const bool on_stairs = moving_here && (_stair_pace_hold > 0.0 || PlayerStairClips::on_staircase(this));
 	const Vector3 wish = _smoothed_input_dir.length_squared() > 0.01 ? look.xform(Vector3(_smoothed_input_dir.x, 0.0, _smoothed_input_dir.y)) : Vector3();
 	// The stair clip's steps cover little ground (PlayerStairClips.ref_speed); past STAIR_CLIP_MAX_RATE times that the legs step far faster than on the flat.
 	double stair_scale = stair_walk_speed_scale;
@@ -364,16 +372,9 @@ void Player::_physics_process(double p_delta) {
 	body->update_motion(_crouched, firearm_out().get_type() != Variant::NIL,
 			PlayerLedgeNudgeNative::speed(this, Vector2(vel.x, vel.z).length()), sprinting && !slide_mismatch,
 			report_on_floor, vel.y, delta, flashlight->is_visible(),
-			anim_input,
-			_safe_zone_descent_active && !is_on_floor());
-	if (climb != nullptr) {
+			anim_input);
+	if (climb.is_valid()) {
 		climb->balance_animate(); // (a body on a beam plays the generated beam clips over the locomotion's)
-	}
-	if (_safe_zone_descent_active && !is_on_floor()) {
-		_safe_zone_descent_was_airborne = true;
-	} else if (_safe_zone_descent_was_airborne && is_on_floor()) {
-		_safe_zone_descent_active = false;
-		_safe_zone_descent_was_airborne = false;
 	}
 	// Yaw: _look_yaw is already clamped to head_yaw_limit_deg in _apply_yaw. Pitch: the camera keeps orbiting past the neck's natural range, but the head
 	// still follows it up to the same anatomical limit first person uses.
@@ -511,8 +512,8 @@ void Player::_place_head() {
 		return;
 	}
 	Transform3D placed = body->get_transform() * body->get_visual_bone_global_pose(_head_bone_idx) * _eye_socket;
-	const bool climbing = climb != nullptr && climb->state != PlayerClimb::FREE;
-	if (climb != nullptr) {
+	const bool climbing = climb.is_valid() && climb->state != PlayerClimb::FREE;
+	if (climb.is_valid()) {
 		if (Object *hands = climb->get_hands()) {
 			hands->set("hide_head", climbing && camera->is_current());
 		}
