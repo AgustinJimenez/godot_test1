@@ -225,6 +225,9 @@ bool Player::_start_ragdoll(const Vector3 &p_impulse, bool p_limp) {
 		Object::cast_to<AnimationMixer>((Object *)mixers[i])->set_active(false);
 	}
 	_mixers_off = true;
+	if (Object *get_up = as_object(_get_up)) {
+		get_up->call("cancel"); // (hit while getting up: it falls from the pose on screen)
+	}
 	Ref<PlayerRagdoll> made_ragdoll;
 	made_ragdoll.instantiate();
 	_ragdoll = made_ragdoll;
@@ -266,9 +269,23 @@ void Player::_activate_mixers() {
 	}
 }
 
-// A hit that knocks the character down for a while: it goes ragdoll with `impulse` (N s) on the chest for `seconds`, then gets up where its body ended.
+// A hit that knocks the character down for a while: it goes ragdoll with `impulse` (N s) on the chest for `seconds`, then gets up where its body ended. A hit on
+// the body while it is down throws it again.
 bool Player::stun(const Vector3 &p_impulse, double p_seconds) {
-	if (_dead || _stun_left > 0.0 || !_start_ragdoll(p_impulse)) {
+	if (_dead) {
+		return false;
+	}
+	if (_stun_left > 0.0) {
+		Object *ragdoll = as_object(_ragdoll);
+		if (ragdoll == nullptr) {
+			return false;
+		}
+		ragdoll->call("push", p_impulse);
+		_stun_left = dmax(_stun_left, p_seconds);
+		emit_signal("stunned", p_impulse);
+		return true;
+	}
+	if (!_start_ragdoll(p_impulse)) {
 		return false;
 	}
 	_stun_left = p_seconds;
@@ -279,8 +296,11 @@ bool Player::stun(const Vector3 &p_impulse, double p_seconds) {
 // A blow on the body. A small one (about 2.6 m/s of speed) is only a stagger; a bigger one (up to 3.8 m/s) is the same stagger that ends in a fall, and a
 // hard one, a blow from below or one in the air is a stun at once. True if it hit.
 bool Player::hit(const Vector3 &p_impulse, double p_stun_seconds) {
-	if (_dead || _stun_left > 0.0) {
+	if (_dead) {
 		return false;
+	}
+	if (_stun_left > 0.0) { // (any blow on a body that is down moves it)
+		return stun(p_impulse, p_stun_seconds);
 	}
 	const Vector3 speed_given = p_impulse / BODY_MASS;
 	const Vector3 flat(speed_given.x, 0.0, speed_given.z);
@@ -374,6 +394,9 @@ void Player::_recover_from_stun() {
 		_ragdoll = Variant();
 	}
 	set_velocity(Vector3());
+	if (Object *get_up = as_object(_get_up)) {
+		get_up->call("restore"); // (if this fall cut a get-up short)
+	}
 	_activate_mixers();
 	const Variant get_up_clip = _prepare_get_up_clip(lying_world);
 	if (!lying_world.is_empty()) {

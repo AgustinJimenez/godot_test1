@@ -3,6 +3,7 @@
 // The stations of the general playground (they were GDScript in tests/manual/foot_ik_v2): teleport pads, the joint flash, the stun course, the dummy drops
 // and the hit reactions. Each one's header comment in its .cpp says what it does and how to check it.
 
+#include <godot_cpp/classes/area3d.hpp>
 #include <godot_cpp/classes/camera3d.hpp>
 #include <godot_cpp/classes/canvas_layer.hpp>
 #include <godot_cpp/classes/label.hpp>
@@ -94,6 +95,8 @@ class LabStunCourse : public Node3D {
 		double amplitude, speed, phase;
 		Vector3 velocity;
 		double omega;
+		Area3D *area;
+		double radius, height, next_hit;
 	};
 	Node3D *player = nullptr;
 	bool checking = false, connected = false, nan = false;
@@ -106,6 +109,7 @@ class LabStunCourse : public Node3D {
 	bool feet_seen = false;
 
 	void add_cylinder(bool p_slide, const Vector3 &p_origin, double p_amplitude, double p_speed, double p_phase);
+	bool touches(const Cylinder &p_cylinder) const;
 	void on_touched(Node *p_body, int64_t p_index);
 	void on_stunned(const Vector3 &p_impulse);
 	void on_recovered();

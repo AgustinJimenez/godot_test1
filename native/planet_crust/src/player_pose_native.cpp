@@ -190,6 +190,8 @@ void PlayerGetUpModifier::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("finished")); // the body is standing again (the get-up is over)
 	ClassDB::bind_method(D_METHOD("set_waypoint", "skeleton", "animation"), &PlayerGetUpModifier::set_waypoint);
 	ClassDB::bind_method(D_METHOD("begin", "locals", "clip"), &PlayerGetUpModifier::begin, DEFVAL(Ref<Animation>()));
+	ClassDB::bind_method(D_METHOD("cancel"), &PlayerGetUpModifier::cancel);
+	ClassDB::bind_method(D_METHOD("restore"), &PlayerGetUpModifier::restore);
 }
 
 void PlayerGetUpModifier::set_waypoint(Skeleton3D *p_skeleton, const Ref<Animation> &p_animation) {
@@ -210,6 +212,7 @@ void PlayerGetUpModifier::set_waypoint(Skeleton3D *p_skeleton, const Ref<Animati
 
 void PlayerGetUpModifier::begin(const Dictionary &p_locals, const Ref<Animation> &p_clip) {
 	_locals = p_locals;
+	_shown.clear();
 	_time = 0.0;
 	_elapsed = 0.0;
 	_clip = p_clip;
@@ -267,6 +270,7 @@ void PlayerGetUpModifier::_process_modification_with_delta(double p_delta) {
 		}
 	}
 	_clamp_to_floor(skeleton);
+	_remember(skeleton);
 	if (_time >= 1.0) {
 		_finish();
 	}
@@ -311,6 +315,46 @@ void PlayerGetUpModifier::_play_clip(Skeleton3D *p_skeleton, double p_delta) {
 		}
 	}
 	_clamp_to_floor(p_skeleton);
+	_remember(p_skeleton);
+}
+
+void PlayerGetUpModifier::_remember(Skeleton3D *p_skeleton) {
+	for (int bone = 0; bone < p_skeleton->get_bone_count(); bone++) {
+		_shown[bone] = p_skeleton->get_bone_pose(bone);
+	}
+}
+
+void PlayerGetUpModifier::cancel() {
+	if (!is_active()) {
+		return;
+	}
+	set_active(false);
+	Skeleton3D *skeleton = get_skeleton();
+	if (skeleton == nullptr) {
+		return;
+	}
+	const Array bones = _shown.keys();
+	for (int i = 0; i < bones.size(); i++) {
+		const int bone = bones[i];
+		const Transform3D pose = _shown[bone];
+		_before[bone] = skeleton->get_bone_pose(bone);
+		skeleton->set_bone_pose_position(bone, pose.origin);
+		skeleton->set_bone_pose_rotation(bone, pose.basis.get_rotation_quaternion());
+	}
+}
+
+void PlayerGetUpModifier::restore() {
+	Skeleton3D *skeleton = get_skeleton();
+	if (skeleton != nullptr) {
+		const Array bones = _before.keys();
+		for (int i = 0; i < bones.size(); i++) {
+			const int bone = bones[i];
+			const Transform3D pose = _before[bone];
+			skeleton->set_bone_pose_position(bone, pose.origin);
+			skeleton->set_bone_pose_rotation(bone, pose.basis.get_rotation_quaternion());
+		}
+	}
+	_before.clear();
 }
 
 void PlayerGetUpModifier::_finish() {

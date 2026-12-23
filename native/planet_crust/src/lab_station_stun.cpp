@@ -30,7 +30,9 @@ const double HIT_LIFT = 30.0; // N s straight up, so a hit lifts the body a litt
 const double STUN_SECONDS = 3.0;
 const double MAX_BODY_SPEED = 25.0; // m/s: faster is an explosion
 const Vector3 CHECK_START(0.0, 0.3, -13.0); // where --stun-check puts the character: on the sweeper's platform, where the bar comes round to it
-const double IMMUNE_SECONDS = 6.3; // after getting up the cylinders cannot stun again for this long (stun + get-up is longer than the sweeper's turn)
+const double IMMUNE_SECONDS = 6.3; // --stun-check only: after getting up the cylinders cannot stun again for this long, so that it can walk and be judged
+const double REHIT_SECONDS = 0.5; // one cylinder does not hit again sooner than this
+const double BONE_REACH = 0.12; // m: a lying body is touched when a part's centre is this close to the cylinder's surface
 const int64_t WALK_START_AFTER = 90; // frames after the recovery (the get-up blend is over)
 const int64_t WALK_FRAMES = 72;
 const double MIN_FOOT_TRAVEL = 0.12; // m the foot moves in the body's frame while walking (a walk stride is ~0.5 m)
@@ -99,8 +101,7 @@ void LabStunCourse::add_cylinder(bool p_slide, const Vector3 &p_origin, double p
 	body->add_child(area);
 	body->set_position(p_origin);
 	add_child(body);
-	cylinders.push_back({ body, p_slide, p_origin, p_amplitude, p_speed, p_phase, Vector3(), 0.0 });
-	area->connect("body_entered", callable_mp(this, &LabStunCourse::on_touched).bind((int64_t)cylinders.size() - 1));
+	cylinders.push_back({ body, p_slide, p_origin, p_amplitude, p_speed, p_phase, Vector3(), 0.0, area, radius, height, 0.0 });
 }
 
 void LabStunCourse::_physics_process(double p_delta) {
@@ -136,6 +137,11 @@ void LabStunCourse::_physics_process(double p_delta) {
 		player->set_rotation(Vector3());
 		player->set("movement_input_override", Vector2());
 	}
+	for (size_t i = 0; i < cylinders.size(); ++i) {
+		if (time >= cylinders[i].next_hit && touches(cylinders[i])) {
+			on_touched(player, (int64_t)i);
+		}
+	}
 	measure();
 	update_label();
 	if (checking) {
@@ -143,11 +149,35 @@ void LabStunCourse::_physics_process(double p_delta) {
 	}
 }
 
+// Standing or getting up, the character is its capsule. Down, it is the ragdoll's parts (the capsule stays upright over a body that lies under the bar).
+bool LabStunCourse::touches(const Cylinder &p_cylinder) const {
+	if (!(bool)player->call("is_stunned")) {
+		return p_cylinder.area->overlaps_body(player);
+	}
+	Object *ragdoll = player->get("_ragdoll");
+	if (ragdoll == nullptr || !(bool)ragdoll->call("is_active")) {
+		return false;
+	}
+	const Transform3D at = p_cylinder.body->get_global_transform();
+	const Vector3 axis = at.basis.get_column(p_cylinder.slide ? 1 : 0).normalized() * (real_t)(p_cylinder.height * 0.5);
+	const Vector3 from = at.origin - axis, along = axis * 2.0f;
+	const Array bodies = ((Dictionary)ragdoll->get("bodies")).values();
+	for (int i = 0; i < bodies.size(); ++i) {
+		const Vector3 part = Object::cast_to<PhysicalBone3D>((Object *)bodies[i])->get_global_position();
+		const real_t share = CLAMP((part - from).dot(along) / along.length_squared(), (real_t)0, (real_t)1);
+		if (part.distance_to(from + along * share) < p_cylinder.radius + BONE_REACH) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void LabStunCourse::on_touched(Node *p_body, int64_t p_index) {
-	if (p_body != player || (bool)player->call("is_stunned") || time < immune_until) {
+	if (p_body != player || time < immune_until) {
 		return;
 	}
-	const Cylinder &entry = cylinders[p_index];
+	Cylinder &entry = cylinders[p_index];
+	entry.next_hit = time + REHIT_SECONDS;
 	Vector3 velocity = entry.velocity;
 	if (!OS::get_singleton()->get_environment("DBG_STUN").is_empty()) {
 		UtilityFunctions::print(vformat("STUN_TOUCH kind=%s speed=%.2f", entry.slide ? "slide" : "sweep", velocity.length()));
@@ -171,7 +201,7 @@ void LabStunCourse::on_stunned(const Vector3 &p_impulse) {
 void LabStunCourse::on_recovered() {
 	++recoveries;
 	recovered_frame = frame;
-	immune_until = time + IMMUNE_SECONDS;
+	immune_until = checking ? time + IMMUNE_SECONDS : 0.0;
 	UtilityFunctions::print(vformat("STUN recovered #%d at t=%.1f s, the character stands at %s", recoveries, time, tenth(player->get_global_position())));
 }
 

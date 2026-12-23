@@ -98,6 +98,7 @@ private:
 	int _pending_frames = 0;
 	Vector3 _pending_velocity;
 	Vector3 _pending_impulse;
+	void _apply_blow(const Vector3 &p_impulse);
 	Dictionary _posed; // bone -> Vector3(flex, twist, swing) deg
 	bool _rebuilt = false;
 	std::vector<uint64_t> _exceptions;
@@ -164,6 +165,7 @@ public:
 	bool get_limp() const { return limp; }
 	void set_limp(bool p_value) { limp = p_value; }
 
+	void push(const Vector3 &p_impulse); // another blow on a body that is already down (or about to be): it is thrown again and lies from the start
 	double lying_seconds() const { return _limp_for; } // seconds since the body got down to the floor (0 while it falls)
 	String ik_check() const;
 	bool is_active() const { return _active; }

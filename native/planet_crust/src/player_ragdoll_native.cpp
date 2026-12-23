@@ -91,6 +91,7 @@ void PlayerRagdoll::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "limp", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_limp", "get_limp");
 
 	ClassDB::bind_method(D_METHOD("lying_seconds"), &PlayerRagdoll::lying_seconds);
+	ClassDB::bind_method(D_METHOD("push", "impulse"), &PlayerRagdoll::push);
 	ClassDB::bind_method(D_METHOD("ik_check"), &PlayerRagdoll::ik_check);
 	ClassDB::bind_method(D_METHOD("is_active"), &PlayerRagdoll::is_active);
 	ClassDB::bind_method(D_METHOD("build", "skeleton", "exceptions"), &PlayerRagdoll::build, DEFVAL(Array()));

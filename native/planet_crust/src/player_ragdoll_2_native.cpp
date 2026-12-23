@@ -457,18 +457,43 @@ void PlayerRagdoll::_begin_simulation() {
 	for (int i = 0; i < body_names.size(); i++) {
 		body_of(bodies, body_names[i])->set_linear_velocity(_pending_velocity);
 	}
-	if (_pending_impulse != Vector3() && body_of(bodies, "spine_03") != nullptr) {
-		// a blow moves the whole body, not one segment (all of it on the 10 kg chest whipped the limbs at 3 times the hit's speed): IMPULSE_SPREAD of it is shared by mass
-		double total_mass = 0.0;
-		for (int i = 0; i < body_names.size(); i++) {
-			total_mass += (double)body_of(bodies, body_names[i])->get_mass();
-		}
-		for (int i = 0; i < body_names.size(); i++) {
-			PhysicalBone3D *part = body_of(bodies, body_names[i]);
-			part->apply_central_impulse(_pending_impulse * (real_t)(IMPULSE_SPREAD * (double)part->get_mass() / total_mass));
-		}
-		body_of(bodies, "spine_03")->apply_central_impulse(_pending_impulse * (real_t)(1.0 - IMPULSE_SPREAD));
+	_apply_blow(_pending_impulse);
+}
+
+// A blow moves the whole body, not one segment (all of it on the 10 kg chest whipped the limbs at 3 times the hit's speed): IMPULSE_SPREAD of it is shared by mass.
+void PlayerRagdoll::_apply_blow(const Vector3 &p_impulse) {
+	if (p_impulse == Vector3() || body_of(bodies, "spine_03") == nullptr) {
+		return;
 	}
+	const Array body_names = bodies.keys();
+	double total_mass = 0.0;
+	for (int i = 0; i < body_names.size(); i++) {
+		total_mass += (double)body_of(bodies, body_names[i])->get_mass();
+	}
+	for (int i = 0; i < body_names.size(); i++) {
+		PhysicalBone3D *part = body_of(bodies, body_names[i]);
+		part->apply_central_impulse(p_impulse * (real_t)(IMPULSE_SPREAD * (double)part->get_mass() / total_mass));
+	}
+	body_of(bodies, "spine_03")->apply_central_impulse(p_impulse * (real_t)(1.0 - IMPULSE_SPREAD));
+}
+
+void PlayerRagdoll::push(const Vector3 &p_impulse) {
+	if (_pending_frames > 0) { // (the simulation has not started: the blows add up)
+		_pending_impulse += p_impulse;
+		return;
+	}
+	if (!_active) {
+		return;
+	}
+	_time_active = 0.0; // (the settling damping starts over: a damped body would hardly move)
+	_limp_for = 0.0;
+	const Array body_names = bodies.keys();
+	for (int i = 0; i < body_names.size(); i++) {
+		PhysicalBone3D *part = body_of(bodies, body_names[i]);
+		part->set_linear_damp((real_t)LINEAR_DAMP);
+		part->set_angular_damp((real_t)ANGULAR_DAMP);
+	}
+	_apply_blow(p_impulse);
 }
 
 void PlayerRagdoll::stop() {

@@ -52,6 +52,9 @@ class PlayerGetUpModifier : public SkeletonModifier3D {
 	static constexpr double LEAD_OUT = 0.5; // s: the clip's last frame into the animation
 
 	Dictionary _locals; // bone index -> Transform3D: the pose at the start, local to the parent bone
+	Dictionary _shown; // bone index -> Transform3D: the pose it last drew, local
+	Dictionary _before; // bone index -> Transform3D: the skeleton's own pose before a cancel wrote over it
+	void _remember(Skeleton3D *p_skeleton);
 	Dictionary _crouch; // bone index -> Quaternion: the crouch pose's rotations (local)
 	double _time = 1.0;
 	Ref<Animation> _clip;
@@ -70,6 +73,10 @@ public:
 	// The waypoint pose: the first frame of `p_animation` (rotation tracks named after the skeleton's bones).
 	void set_waypoint(Skeleton3D *p_skeleton, const Ref<Animation> &p_animation);
 	void begin(const Dictionary &p_locals, const Ref<Animation> &p_clip = Ref<Animation>());
+	// Stops the get-up where it is: the pose it last drew becomes the skeleton's pose (a modifier's output is otherwise undone after drawing).
+	void cancel();
+	// Puts back what cancel() wrote over: no animation moves the root bone, so it would keep the get-up's value for good.
+	void restore();
 	void _process_modification_with_delta(double p_delta) override;
 };
 

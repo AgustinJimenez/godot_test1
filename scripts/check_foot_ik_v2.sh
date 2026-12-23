@@ -491,6 +491,11 @@ done
 for ragdoll_scenario in push pushback pushside fast wall; do
 	run "Ragdoll lab, the game's path: $ragdoll_scenario" 		"RAGDOLL_RESULT PASS" 		godot --headless --fixed-fps 60 --quit-after 800 --path "$project_dir" 		res://tests/manual/ragdoll/ragdoll_lab.tscn -- --scenario=$ragdoll_scenario --real
 done
+# A blow on a character that is down, or getting up, throws it again, from the pose on screen (the stun course cylinders too).
+run "Second blow: a fallen or rising character reacts to another hit" \
+	"REHIT_RESULT PASS" \
+	godot --headless --fixed-fps 60 --quit-after 6000 --path "$project_dir" \
+	res://tests/manual/ragdoll/rehit_check.tscn
 # A small blow is a stagger (the body keeps its feet), a medium one a stagger that ends in a fall, a hard one a fall at once (Player.hit).
 run "Stagger: small blows only stagger, medium ones stagger then fall, hard ones fall" 	"STAGGER_RESULT PASS" 	godot --headless --fixed-fps 60 --quit-after 2000 --path "$project_dir" 	res://tests/manual/ragdoll/stagger_check.tscn
 
