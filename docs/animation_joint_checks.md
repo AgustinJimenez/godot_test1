@@ -1,7 +1,7 @@
 # Animation joint checks
 
 Two tools that watch every joint of the player's skeleton for snaps, the way the foot IK v2 lab's joint flash
-(`tests/manual/foot_ik_v2/foot_ik_v2_joint_flash.gd`) watches the legs, but over the whole body (fingers, arms, spine, neck, head, legs).
+(`LabJointFlash`, `native/planet_crust/src/lab_station_pad_flash.cpp`) watches the legs, but over the whole body (fingers, arms, spine, neck, head, legs).
 
 ## 1. The clips themselves: `animation_joint_check`
 

@@ -1,14 +1,14 @@
 extends Node
 ## Live whole-skeleton joint log: every time the skeleton's FINAL pose is published (after the animation, the foot IK, the hand and arm modifiers: what is drawn) each joint's local turn (against its
 ## parent) and its skeleton-space move since the last frame are measured, and a joint whose turn (or move) is more than MARGIN times the largest of its own last WINDOW frames (and over a floor) is a
-## snap: the same rule as the foot IK v2 lab's joint flash (`foot_ik_v2_joint_flash.gd`), over every bone of the body (fingers, arms, spine, neck, head, legs), not only the legs.
+## snap: the same rule as the foot IK v2 lab's joint flash (`LabJointFlash`), over every bone of the body (fingers, arms, spine, neck, head, legs), not only the legs.
 ## A frame over the reference is only a SNAP when the motion does not go on: the next frame's turn (or move) is under half of it (a spike that comes back or stops). A joint that goes on moving that fast
 ## is a fast motion starting (a swing, a roll, a fall) and is counted apart (`fast_count`). When BODY_WIDE joints or more are over their reference in one frame it is one body-wide jump (a teleport, a clip
 ## switch, the camera rig), not that many joint snaps.
 ## `setup` it with the skeleton; headless it prints each snap as it happens and a summary when it leaves the tree; with `trace_path` it also writes every frame's joints (JSONL, `scripts/analyze_joint_trace.gd`
 ## reads it back).
 ##
-## Attached to a lab by its `--joint-log` flag (item_lab.gd, general_playground.gd): `--joint-log` prints snaps, `--joint-log=trace` also writes user://skeleton_joints.jsonl.
+## Attached to a lab by its `--joint-log` flag (item_lab.gd, LabGeneralPlayground): `--joint-log` prints snaps, `--joint-log=trace` also writes user://skeleton_joints.jsonl.
 
 const WINDOW := 120
 const MARGIN := 1.5

@@ -1,6 +1,6 @@
 #pragma once
 
-// The foot IK lab's per-frame instrumentation (it was GDScript in general_playground.gd): the contact markers on each shoe, the measurements behind them and the
+// The foot IK lab's per-frame instrumentation (it was GDScript in the general playground): the contact markers on each shoe, the measurements behind them and the
 // trace row written every frame. Native because a debugger attached to the game (every Play from the editor) made the script cost ~60 ms a frame: 15 fps.
 
 #include <godot_cpp/classes/immediate_mesh.hpp>

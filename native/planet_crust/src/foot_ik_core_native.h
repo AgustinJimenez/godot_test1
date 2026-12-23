@@ -27,10 +27,10 @@ class FootIKV2CoreNative : public RefCounted {
 
 protected:
 	static void _bind_methods();
-	static void set_tunable(const String &p_name, double p_value); // (live knobs for the tuning lab)
-	static void clear_tunables();
 
 public:
+	static void set_tunable(const String &p_name, double p_value); // (live knobs for the tuning lab)
+	static void clear_tunables();
 	// One pass. `p_owner` is the shell (a SkeletonModifier3D node): its exported settings and shared Dictionaries are read from it.
 	void process(Skeleton3D *p_skeleton, Node *p_owner, double p_delta);
 	// The shell calls this after (re)building the legs: forgets the cached bone indices.

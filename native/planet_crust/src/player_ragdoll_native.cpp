@@ -184,7 +184,7 @@ void PlayerRagdoll::_map_names() {
 		if (skeleton->find_bone(entry.role) >= 0) {
 			continue;
 		}
-		for (const char *prefix : { "mixamorig_", "mixamorig:", "mixamorig" }) {
+		for (const char *prefix : { "mixamorig_", "mixamorig:", "mixamorig", "" }) { // ("": the Mixamo names as they are)
 			const String candidate = String(prefix) + String(entry.mixamo);
 			if (skeleton->find_bone(candidate) >= 0) {
 				_names[String(entry.role)] = candidate;

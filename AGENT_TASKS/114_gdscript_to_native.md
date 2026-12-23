@@ -46,8 +46,10 @@ script is deleted. Commit and push only when the user asks.
 - [ ] `tests/` (~43,000 lines): left in GDScript by the user's choice, except what runs every frame in a lab the user plays:
   - [x] `general_playground.gd` trace recorder, foot markers and their measurements (`lab_foot_probe*.cpp`): 990 trace rows identical to the script
     (one field 9 nm apart); 15 -> 59.6 fps under Play with the saved character (its sole has ~9000 vertices, the default one ~400).
-  - [ ] Rest of the general playground: `general_playground.gd` (lab setup, terrain, checks), `general_playground_climb.gd` and its stations
-    (`foot_ik_v2_hit_reactions`, `_dummy_drops`, `_stun_course`, `_joint_flash`, `_teleport_pad`, `ik_tune_panel`).
+  - [x] Rest of the general playground: the lab itself (`lab_gp_*.cpp`), the climb section, the tuning panel (`lab_ik_tune_*.cpp`) and the
+    stations (`lab_station_*.cpp`); the eight scripts are deleted. Compared with the scripts: the walk check and a sideways-walk check print
+    identical logs, the foot IK suite gives the same PASS/FAIL lines and figures (ragdoll and station lines differ from the ragdoll fix),
+    the panel's four headless tests match.
 - `real_planet_generator.gd`: cannot be ported (it extends an engine module class).
 
 ## Not to be ported

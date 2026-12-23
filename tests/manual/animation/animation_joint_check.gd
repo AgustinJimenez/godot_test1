@@ -1,7 +1,7 @@
 extends Node3D
 ## Animation joint check: every clip of the player's `moves` library is sampled frame by frame straight from its tracks (no modifier, no IK: the animation itself), the skeleton's joints are
 ## put through forward kinematics, and each joint's per-frame motion is compared with that same joint's motion over the rest of the clip, the way the foot IK v2 lab's joint flash does for the legs
-## (`foot_ik_v2_joint_flash.gd`): a turn (or move) of one frame that is more than MARGIN times the largest of every other frame of the clip, and over a floor, is a snap.
+## (`LabJointFlash`): a turn (or move) of one frame that is more than MARGIN times the largest of every other frame of the clip, and over a floor, is a snap.
 ## It also reads the loop seam (the pose at the end of the clip against its start, for a looping clip), joints that stretch or are not finite, and quaternions that are not unit length.
 ##
 ##   godot --headless --fixed-fps 60 --path . res://tests/manual/animation/animation_joint_check.tscn -- [flags]

@@ -189,7 +189,12 @@ void register_climb_probe_face();
 #include "foot_ik_ledge_native.h"
 #include "foot_ik_core_native.h"
 #include "foot_ik_modifier_native.h"
+#include "lab_climb_section_native.h"
 #include "lab_foot_probe_native.h"
+#include "lab_general_playground_native.h"
+#include "lab_ik_tune_panel_native.h"
+#include "lab_ik_tune_state.h"
+#include "lab_station_native.h"
 
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/defs.hpp>
@@ -320,6 +325,15 @@ void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(FootIKV2LimiterNative);
 	GDREGISTER_CLASS(FootIKV2StepperNative);
 	GDREGISTER_CLASS(LabFootProbe);
+	GDREGISTER_CLASS(LabTeleportPad);
+	GDREGISTER_CLASS(LabJointFlash);
+	GDREGISTER_CLASS(LabStunCourse);
+	GDREGISTER_CLASS(LabDummyStation);
+	GDREGISTER_CLASS(LabDummyDrops);
+	GDREGISTER_CLASS(LabHitReactions);
+	GDREGISTER_RUNTIME_CLASS(LabClimbSection); // (in a scene: nothing of it runs in the editor)
+	GDREGISTER_CLASS(LabIkTunePanel);
+	GDREGISTER_RUNTIME_CLASS(LabGeneralPlayground);
 	GDREGISTER_CLASS(FootIKV2LockNative);
 	GDREGISTER_CLASS(FootIKV2BodySmootherNative);
 	GDREGISTER_CLASS(FootIKV2GroundFilterNative);
@@ -565,6 +579,7 @@ void uninitialize_planet_crust_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
+	ik_tune::release_state();
 	HumanAvatar::clear_caches();
 }
 
