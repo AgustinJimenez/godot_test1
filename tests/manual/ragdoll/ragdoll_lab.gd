@@ -28,6 +28,7 @@ var _head_impact := 0.0 ## the fastest the head moves while it is within 0.25 m 
 var _head_height_min := INF
 var _scenario := "fall"
 var _real := false
+var _end := {} ## the body as last seen simulating (the game's own path takes the ragdoll down when the character gets up, before the lab's time is over)
 
 
 func _ready() -> void:
@@ -184,6 +185,9 @@ func _physics_process(_delta: float) -> void:
 		ragdoll.step(_delta)
 	if _frame > SETTLE_FRAMES and ragdoll != null and ragdoll.is_active():
 		_measure()
+	if _real and not _end.is_empty() and not ragdoll.is_active(): # (it has lain long enough and got up: the verdict is on the body as it lay)
+		_finish()
+		return
 	if OS.get_environment("RAG_SHOT") != "" or "--real" in OS.get_cmdline_user_args():
 		for lab_camera in find_children("*", "Camera3D", false, false):
 			(lab_camera as Camera3D).make_current() # (the player's own camera takes over otherwise)
@@ -235,20 +239,28 @@ func _measure() -> void:
 			if excess > _worst_excess:
 				_worst_excess = excess
 				_worst_excess_name = "f%d %s.%s=%.0f [%.0f,%.0f]" % [_frame - SETTLE_FRAMES, bone_name, ["flex", "twist", "swing"][axis], value, lower, upper]
+	_end = {
+		"fastest": fastest,
+		"knee": (float((angles.get("calf_l", Vector3.ZERO) as Vector3).x) + float((angles.get("calf_r", Vector3.ZERO) as Vector3).x)) * 0.5,
+		"hip": (float((angles.get("thigh_l", Vector3.ZERO) as Vector3).x) + float((angles.get("thigh_r", Vector3.ZERO) as Vector3).x)) * 0.5,
+		"pelvis": (ragdoll.bodies["pelvis"] as PhysicalBone3D).global_position.y,
+	}
 
 
 func _finish() -> void:
-	if ragdoll == null: # (a stagger scenario that never fell: it only has to have stayed on its feet)
-		print("RAGDOLL_RESULT %s stagger only" % ("PASS" if not player.is_stunned() else "FAIL"))
-		get_tree().quit(0)
+	if ragdoll == null: # (a small blow that only staggers: it has to have stayed on its feet. Any other scenario without a ragdoll has tested nothing)
+		var stayed: bool = _scenario.begins_with("stagger") and not player.is_stunned()
+		print("RAGDOLL_RESULT %s" % ("PASS stagger only" if stayed else "FAIL no ragdoll was started"))
+		get_tree().quit(0 if stayed else 1)
 		return
-	var fastest := 0.0
-	for bone_name: String in ragdoll.bodies:
-		fastest = maxf(fastest, (ragdoll.bodies[bone_name] as PhysicalBone3D).linear_velocity.length())
-	var angles := ragdoll.joint_angles()
-	var knee := (float((angles.get("calf_l", Vector3.ZERO) as Vector3).x) + float((angles.get("calf_r", Vector3.ZERO) as Vector3).x)) * 0.5
-	var hip := (float((angles.get("thigh_l", Vector3.ZERO) as Vector3).x) + float((angles.get("thigh_r", Vector3.ZERO) as Vector3).x)) * 0.5
-	var pelvis_height: float = (ragdoll.bodies["pelvis"] as PhysicalBone3D).global_position.y
+	if _end.is_empty():
+		print("RAGDOLL_RESULT FAIL the ragdoll never simulated")
+		get_tree().quit(1)
+		return
+	var fastest: float = _end["fastest"]
+	var knee: float = _end["knee"]
+	var hip: float = _end["hip"]
+	var pelvis_height: float = _end["pelvis"]
 	var problems: PackedStringArray = []
 	if _nan:
 		problems.append("NaN")
