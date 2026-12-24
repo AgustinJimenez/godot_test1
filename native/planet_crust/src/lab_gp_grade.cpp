@@ -1,5 +1,6 @@
 // LabGeneralPlayground: how a walked frame is graded (toe tip, heel, planted and swinging feet, ankle error, sole tilt, clipping).
 
+#include "lab_foot_ik_native.h"
 #include "lab_gp_common.h"
 
 #include <godot_cpp/classes/character_body3d.hpp>
@@ -138,7 +139,7 @@ String LabGeneralPlayground::tip_summary() const {
 }
 
 double LabGeneralPlayground::pose_fault(const StringName &p_side) const {
-	return script("pose_dump")->call("pose_fault", _v2, p_side);
+	return lab_foot_ik::pose_fault(Object::cast_to<FootIKV2Modifier>(_v2), p_side);
 }
 
 // Largest single-frame foot movement per surface (a snap shows even when every pose is clean).

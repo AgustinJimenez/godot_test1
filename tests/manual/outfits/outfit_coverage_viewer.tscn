@@ -1,6 +1,4 @@
-[gd_scene load_steps=5 format=3]
-
-[ext_resource type="Script" path="res://tests/manual/outfits/outfit_coverage_viewer.gd" id="1_script"]
+[gd_scene load_steps=4 format=3]
 
 [sub_resource type="Environment" id="Environment_comparison"]
 background_mode = 1
@@ -17,8 +15,7 @@ roughness = 0.9
 material = SubResource("FloorMaterial")
 size = Vector2(14, 8)
 
-[node name="OutfitCoverageComparison" type="Node3D"]
-script = ExtResource("1_script")
+[node name="OutfitCoverageComparison" type="OutfitCoverageViewer"]
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_comparison")

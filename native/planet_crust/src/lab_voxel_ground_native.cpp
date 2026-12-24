@@ -140,29 +140,13 @@ void LabVoxelGround::setup(PlanetWorld *p_planet, Node3D *p_player, int p_view) 
 			map_steep = args[i].trim_prefix("--voxel-steep=").to_float();
 		}
 	}
-	Object *made = nullptr;
-	if (ClassDBSingleton::get_singleton()->class_exists("VoxelGeneratorPlanet") && !args.has("--voxel-gdscript")) {
-		// (C++, built into the engine: scripts/install_voxel_planet_module.sh)
-		generator = ClassDBSingleton::get_singleton()->instantiate("VoxelGeneratorPlanet");
-		made = generator;
-		made->call("set_radius", radius);
-		made->call("set_noise", planet->get_noise());
-		made->call("set_caves", !args.has("--no-voxel-caves")); // (on unless asked off: the lab is run with Play Scene, no flags)
-		made->call("set_cave_seed", settings->get_world_seed());
-	} else {
-		// (the script generator: it extends a voxel class the extension cannot, and only this engine can load it)
-		const Ref<Script> script = ResourceLoader::get_singleton()->load("res://tests/manual/voxel/real_planet_generator.gd");
-		generator = script->call("new");
-		made = generator;
-		made->set("radius", radius);
-		made->set("noise", planet->get_noise());
-		made->set("lattice", env_int("LAB_VOXEL_LATTICE", 2));
-		made->set("exact_lods", env_int("LAB_VOXEL_EXACT", 1));
-		if (!args.has("--no-voxel-caves")) {
-			made->call("setup_caves", settings->get_world_seed());
-		}
-	}
-	UtilityFunctions::print("VOXEL generator: ", made->get_class() != "Resource" ? made->get_class() : String("GDScript"));
+	generator = ClassDBSingleton::get_singleton()->instantiate("VoxelGeneratorPlanet"); // (C++, built into the engine)
+	Object *made = generator;
+	ERR_FAIL_NULL_MSG(made, "This engine has no VoxelGeneratorPlanet (scripts/install_voxel_planet_module.sh).");
+	made->call("set_radius", radius);
+	made->call("set_noise", planet->get_noise());
+	made->call("set_caves", !args.has("--no-voxel-caves")); // (on unless asked off: the lab is run with Play Scene, no flags)
+	made->call("set_cave_seed", settings->get_world_seed());
 	terrain = Object::cast_to<Node3D>(instantiate("VoxelLodTerrain"));
 	terrain->set("lod_count", radius > 1.0e6 ? 12 : 9);
 	terrain->set("generator", generator);

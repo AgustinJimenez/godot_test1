@@ -149,6 +149,18 @@ void IdleVariationNative::start() {
 	int side = rng->randi_range(0, 1);
 	sway_side = side ? "_sway_left" : "_sway_right";
 	cycle = 1;
+	reschedule_first();
+}
+
+void IdleVariationNative::reschedule_deep() {
+	until_deep = (int)(double)settings.get("deep_gap", 4) + rng->randi_range(0, 3);
+}
+
+void IdleVariationNative::reschedule_turn() {
+	until_turn = (int)(double)settings.get("turn_gap", 4) + rng->randi_range(0, 4);
+}
+
+void IdleVariationNative::reschedule_first() {
 	int deep_gap = (int)(double)settings.get("deep_gap", 4);
 	int turn_gap = (int)(double)settings.get("turn_gap", 4);
 	// start partway through the first deep interval so a deep breath comes early

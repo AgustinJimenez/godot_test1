@@ -1,7 +1,7 @@
 #pragma once
 
 // A standing idle made of one-breath clips (task 109, generated idle clips): the variants of a breath (a deep one, a head turn either way, a body sway either way) are baked from the clip by editing its
-// rotation tracks, and a scheduler picks the next breath (its variant and length) with the same random draws as the viewer's script (tests/manual/animation/hy_idle_preview.gd).
+// rotation tracks, and a scheduler picks the next breath (its variant and length) at random (the clip viewer of tests/manual/animation plays them too, lab_clip_layers_native.h).
 // Static functions bake; an instance schedules.
 
 #include <godot_cpp/classes/animation.hpp>
@@ -50,6 +50,10 @@ public:
 	void set_seed(int64_t p_seed);
 	void start(); // the first breath's variant draws (a deep breath early, a turn soon)
 	Dictionary next_breath(); // {suffix, seconds, cycle}: called at the end of each breath
+	// for a panel that changes the settings while it plays: a new gap to the next deep breath, to the next turn, or both from the beginning
+	void reschedule_deep();
+	void reschedule_turn();
+	void reschedule_first();
 	int get_cycle() const { return cycle; }
 	int get_until_deep() const { return until_deep; }
 	int get_until_turn() const { return until_turn; }

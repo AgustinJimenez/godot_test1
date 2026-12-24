@@ -1,6 +1,3 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3]
 
-[ext_resource type="Script" path="res://tests/manual/locomotion/direction_change_lab.gd" id="1"]
-
-[node name="DirectionChangeLab" type="Node"]
-script = ExtResource("1")
+[node name="DirectionChangeLab" type="LocomotionDirectionLab"]

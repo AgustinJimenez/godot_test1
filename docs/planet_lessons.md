@@ -161,7 +161,7 @@ repeated runs.
 - **Measure, then convert what costs.** The tile build was already native (grid and heights 10.9 ms, the rest about 4 ms);
   the real costs were plant placement, plant meshes (1-4 s on the first tiles), the quadtree selection (20 ms while loading)
   and a few per-pixel script loops in the map. `PLANET_TIMING=1`, the chart profile (`PLANET_CHART_PROFILE=1`,
-  `tests/manual/planet/chart_times.gd`) and the lab's FPS line (it shows the render thread's CPU and GPU time) found them.
+  `tests/manual/planet/chart_times.tscn`) and the lab's FPS line (it shows the render thread's CPU and GPU time) found them.
 - **Godot's `RandomNumberGenerator` is PCG32 with the default increment**, so a native `Rng` with the same constants draws
   the same numbers: a ported builder gives the very same meshes (`PlantMeshNative.scenery`), and the old script is a
   true reference. Do not rely on it for planet shape (see the double build rule in `AGENTS.md`).
@@ -184,7 +184,7 @@ repeated runs.
 ` when reading and match the file's real
   indentation (tabs). Keep edits that matter to behaviour in the repo's checks, not in scratch scripts.
 - **Keep files under the lint limits as you add**: the lab went past 1000 lines twice; move a check into
-  `tests/manual/planet/planet_lab_checks.gd` instead of squeezing.
+  `planet_lab_checks.cpp` instead of squeezing.
 - **Reporting a place** (a wall, a hole, a wrong plant): press F9 where it is. `PlanetRecorder` keeps the last 10 s of play (position
   in planet space, altitude, fps, weather, errors) in `user://planet_live.jsonl`, and since F9 also copies it to
   `user://planet_marks/mark_<time>_<n>.jsonl` (the 20 newest), with a first `world` line: the seed, the radius, the

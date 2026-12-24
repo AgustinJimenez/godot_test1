@@ -253,7 +253,7 @@ was seen after. Newest work at the end. Nothing is committed unless the user ask
 
 ## How to take a picture that shows what the user sees
 
-A plain Play Scene is NOT what the lab does when given flags. With no user args `planet_lab.gd` starts on foot, with plants, ground detail 3 and
+A plain Play Scene is NOT what the lab does when given flags. With no user args `planet_lab.tscn` starts on foot, with plants, ground detail 3 and
 the procedural surfaces; any flag (even `--shot=`) drops all that. So test runs use `LAB_PLAIN=1` in the environment and
 `--plants --grounded --procedural`. The helper `scratchpad/shot.sh NAME [flags]` does that on the custom engine (voxel ground) and saves
 `scratchpad/shots/NAME.png` and `.log`. New lab flags for this work:
@@ -318,7 +318,7 @@ Order now: 7 (the patchwork), 2 and 9 (impostor colour), 8, then 3 (the wash on 
   block is made (`ShaderMaterialPool`), so a value set later on the lab's material never reached the blocks already there. After a rebase or a
   recentre the old blocks kept the old `world_to_planet`, read their height wrong and turned to snow; blocks older than the colour map never got it.
   Fix: `voxel_ground.gdshader` takes the planet's space from the global `planet_from_world` (the uniform is gone), and
-  `lab_voxel_ground.gd` `_push_material()` hands the terrain a fresh copy of the material when the colour map or the colour window changes.
+  `lab_voxel_ground_native.cpp` `_push_material()` hands the terrain a fresh copy of the material when the colour map or the colour window changes.
   Also a second, finer colour map for small planets (4096 x 2048, 30 m a pixel, 31 s on a worker after the ground is ready).
   Known: a "set_pixel on a null value" script error at quit when a window bake is still running (only at exit).
 
@@ -395,7 +395,7 @@ multiple scattering table), section 2 B (baked Worley noise for the cloud shape)
 
 - Far sea waves and reflection (3 E, second try): `planet_water.gdshader` `long_keep` now falls only to 0.75 far out (was 0.3) and SPECULAR drops
   to 0.7 of itself between 1.5 and 8 km. Shot `dusk_sea_waves`: NO visible change in the pale slab, so what is drawn there is probably not this
-  shader's output. The sea is the voxel sea (`lab_voxel_ground.gd` `_make_water(1, 4096, PlanetTile.water_material())`, a LOD terrain with
+  shader's output. The sea is the voxel sea (`lab_voxel_ground_native.cpp` `_make_water(1, 4096, PlanetTile.water_material())`, a LOD terrain with
   `planet_water.gdshader`), whose far blocks may be the coarse LODs with flat or missing normals, or the environment's own sky reflection
   (a screen-space or reflection-probe term) may be what saturates it. Next: debug the slab with the shader's ALBEDO/EMISSION forced to one colour
   at `away > 3000` to see which part of the shader the pixels come from. The two edits are harmless and stay, but are unverified.
@@ -439,7 +439,7 @@ the depth texture may contain the water's own surface (thickness 0), or the scre
 (4096) and the ground's. This is worth more than anything else in the water section.
 - First try on the voxel sea: `depth_draw_never` instead of `depth_draw_opaque` (shot `wedge_nodepth`): NO change at all (same grey-blue mirror, same
   black wedge), so the water's own depth writes are not the cause; reverted. Next: print `thickness`, `t` and `foam` as colours on the voxel sea
-  (EMISSION debug) to see whether the depth read gives 0 or garbage; check `lab_voxel_ground.gd` `_make_water` (`VoxelLodTerrain` with a
+  (EMISSION debug) to see whether the depth read gives 0 or garbage; check `lab_voxel_ground_native.cpp` `_make_water` (`VoxelLodTerrain` with a
   `VoxelMesherTransvoxel`, whose mesh may carry NO vertex colour and a different `NORMAL` convention) and whether `texture(depth_texture, ...)` sees
   the ground (it is another terrain drawn in the same pass: the sea is drawn in the transparent pass after the opaque ground, so it should).
 - Voxel sea debugged with the shader's thickness, scene depth and distance written out as colours (shot `sea_dbg`): at the coast the water's
@@ -447,7 +447,7 @@ the depth texture may contain the water's own surface (thickness 0), or the scre
   beside the black wedge. So the water thinks the sea is deep right off the beach: the seabed under the voxel sea is NOT in the depth texture
   (the voxel ground under the water is not drawn, or is the missing black wedge), and the depth read falls through to something far behind. The sea
   at the left horizon is not drawn by this shader at all (unchanged blue). Fix direction: give the water the seabed depth from the planet itself:
-  a coarse height map of the planet around the camera (the same `heights_of` bake the colour window already does, `lab_voxel_ground.gd`
+  a coarse height map of the planet around the camera (the same `heights_of` bake the colour window already does, `lab_voxel_ground_native.cpp`
   `_bake_window`) as a texture the water reads (`roll_area`/`roll_map` already exist for this, set only by the tiled sea), so thickness =
   sea level minus ground height, not a depth-buffer difference. That also removes the "bottomless" look from any angle. Effort M.
 - Voxel sea, second debug (shot `sea_dbg2`, 500 m, pitch -30, facing inland-to-sea): the sea beyond the coast, filling the upper third, shows the
@@ -460,7 +460,7 @@ the depth texture may contain the water's own surface (thickness 0), or the scre
   sea level) drawn with `planet_water.gdshader` under the voxel terrain as the far sea. The sphere is the simplest: one `SphereMesh` node, no
   voxels, and the shader's depth read then works against the seabed that IS drawn.
 
-- FAR SEA SPHERE DONE and seen (the fix of the two entries above). `lab_voxel_ground.gd` `_make_far_sea()`: a `SphereMesh` (384 x 192) at sea level
+- FAR SEA SPHERE DONE and seen (the fix of the two entries above). `lab_voxel_ground_native.cpp` `_make_far_sea()`: a `SphereMesh` (384 x 192) at sea level
   minus half a metre, drawn with `PlanetTile.water_material()`, placed with the terrain like the voxel water (added to `_water`). From 1500 m
   (shot `farsea_1500` against `wedge_vox`): the coast now has turquoise shallows fading to deep blue, white surf along the beach, the sea reaches the
   horizon as water, and the black wedge of missing blocks is gone (the sphere covers the gap). From 500 m the far sea is a hazy pale blue
@@ -698,7 +698,7 @@ Next: cloud/terrain shadow map, then Gerstner waves.
   They are a tint pattern of the shallow water, regular, ~5-10 m, with lighter outlines. Candidates left: the bed seen through the water
   (refraction of the screen texture, the sand/bed colour map), z-fighting between the far sea sphere (`_make_far_sea`) and the voxel water
   surface near the coast, or the water mesh's own facets (this material was "water_lowpoly": `flat_normal` mixed 0.1 into the normal). Next test: hide
-  the far sea sphere (`_water` list in `lab_voxel_ground.gd`) and re-shoot; if the cells go, it is the sphere/voxel overlap.
+  the far sea sphere (`_water` list in `lab_voxel_ground_native.cpp`) and re-shoot; if the cells go, it is the sphere/voxel overlap.
 - Hexagon cells in the shallows, SOLVED as to cause (`hex_nosphere`: far sea sphere hidden for one shot, line restored after): with the sphere gone the
   cells are dry sand: the voxel water has holes where the seabed pokes above the sea level, in a regular cell pattern. So they are the seabed's own
   relief (the generator's sand ripples, `5e3af15` "sand ripples and soft patches") at 0.0-0.5 m below/above the surface, not a water shader bug and not
@@ -711,7 +711,7 @@ Next: cloud/terrain shadow map, then Gerstner waves.
 - LOD test of the cells (`hex_40`, 40 m, yaw 110): inconclusive, the walker's own spot is inland and at 40 m the forest hides the shore, so no sea is in view.
   The lab pose lifts the player straight up from the start spot; to see the shore from a low LOD the player must be walked to the coast (needs a
   position flag, e.g. `--pos-yaw` or teleport to the beach), which the lab does not have yet. Parked: the cells are minor and seen only from the air.
-- Lab flag `--walk=METRES` added (`planet_lab.gd`, after `--pose`): moves the player level that far the way it looks. `walk1` (`--pose=40,-10,110 --walk=450`):
+- Lab flag `--walk=METRES` added (`planet_lab.tscn`, after `--pose`): moves the player level that far the way it looks. `walk1` (`--pose=40,-10,110 --walk=450`):
   the player moved (the view changed) but is still in forest, no shore in view; the coast from the 300 m picture is further than 450 m or the yaw
   sign is the other way. Next: try `--walk=900` and yaw 70, or log `planet.water_at_world` along the line to find the shore, then rerun the
   cell test at ~10 m above the beach.
@@ -842,7 +842,7 @@ Next: cloud/terrain shadow map, then Gerstner waves.
   +0.22 by 800 m (was +0.14): `glintnow2` the lattice and the dots are gone, the far sea is a calm soft sheet (the price: less sparkle far out; near water keeps its chop).
   Also added: `thickness_bias` (the far sea sphere adds its 0.5 m back to its depth tint) and the roll-map window edge fades into the open sea; neither removed the one straight
   vertical-edged patch of lighter shallows left of centre in the pictures (so it is neither): it stays, unexplained; candidates: a coarser/finer voxel LOD block of the bed
-  under the water (the bed seen through it changes at the block edge), or the hand-over of the voxel water to the far sphere (`_water` in lab_voxel_ground.gd).
+  under the water (the bed seen through it changes at the block edge), or the hand-over of the voxel water to the far sphere (`_water` in lab_voxel_ground_native.cpp).
   Online research was not needed: all of this is local rendering behaviour that I reproduce and measure. It does need the game RELAUNCHED to take the native fix.
 - CLOUDS FOLLOWED THE PLAYER UP (user: "when I move up the clouds move away, you cannot reach one, it was possible before"): REPRODUCED and FIXED. Pictures at 50/400/700/1100 m,
   same yaw (`rise_*`): the same big cloud stays at the same size and place on screen at every altitude. Cause: the double-precision engine draws camera-relative, so the sky shader's
@@ -876,7 +876,7 @@ Next: cloud/terrain shadow map, then Gerstner waves.
   for both terrains (`shore_lod`): a perfectly clean shore, one continuous surf line, smooth shallows, no bricks. Split test (350 m, yaw 195, 11 h): water only 160 -> clean (`lodcost_water160`);
   ground only 160 -> bricks stay (`lodcost_terr160`). So the coarse water blocks cut the thin shallow slab into bricks; the ground was never the problem (the height blur and the generator lattice
   tests were side roads; the blur is harmless and stays). Costs measured uncapped (RTX 4090, Vulkan): both 160: ground ready after 180 s vs 20 s, 22 FPS vs 325, 1.7 GB vs 0.7 GB (unusable);
-  water only 160: ready after 40 s, 312 FPS, 744 MB (almost free); water 100: 30 s, 318 FPS, residual dotted circles far right; chosen 160. `lab_voxel_ground.gd`: `WATER_LOD_DISTANCE := 160.0`
+  water only 160: ready after 40 s, 312 FPS, 744 MB (almost free); water 100: 30 s, 318 FPS, residual dotted circles far right; chosen 160. `lab_voxel_ground_native.cpp`: `WATER_LOD_DISTANCE := 160.0`
   set on the water terrains (sea and rivers); the ground keeps the default. Needs the game relaunched (it is a lab script, not a shader). The straight-edged hole in the voxel water is probably the
   same coarse-block cause (not re-checked at 160).
 - The straight-edged lighter patch in the sea, checked at `WATER_LOD_DISTANCE` 160 (`patch_lod`, 8.5 h, 200 m, yaw 205, same pose as `seam3`): GONE. The sea is one uniform sheet from the shore to the horizon, no
@@ -890,7 +890,7 @@ Next: cloud/terrain shadow map, then Gerstner waves.
   (`planet_clouds.gdshader`, needs a history texture) or a small blur of the shell's output; both bigger jobs.
 - Stock engine check (the standing rule: the lab must still compile there): `Godot_v4.7.2-stable_win64.exe --headless planet_lab.tscn` with `--plants --grounded --procedural --shot-frame=200`: no Parse Error, no
   shader error, the lab runs its frames (the only script error is `save_png` on a null image, which is the headless renderer having no picture; the run was stopped by the 120 s timeout). The voxel code stays
-  behind `ClassDB` checks and the new lab code (`--walk`, `--height-line`, `SUN_YAW`, `WATER_LOD_DISTANCE` only used by the voxel script) names no voxel class in `planet_lab.gd`.
+  behind `ClassDB` checks and the new lab code (`--walk`, `--height-line`, `SUN_YAW`, `WATER_LOD_DISTANCE` only used by the voxel script) names no voxel class in `planet_lab.tscn`.
 - Native libraries all rebuilt with the day's native changes (`graphics_lookup.h` thread-safe settings lookup, the shore height blur, the Caves map layer): debug single and double (built 10 Nov 18:00), release single
   and release double (`scripts/build_native.sh --release`, `--double --release`, 12 Nov 01:40). So the stock engine's library and an exported game's library are current too. (The `bin/` files are build outputs.)
 
@@ -1002,7 +1002,7 @@ Order of work if wanted: (a) first, as a cheap test of the look; then decide on 
 
 - User: the coasts in the screenshots show lines at a distance. Seen at 700 m up (`ts_h0`): the shallows are cut into rows and dashes of water and sand, and fine rows run over the sea.
 - Isolated with the lab flags at the same view: `--voxel-no-far-sea` (the voxel water only) shows the rows; `--voxel-no-water-mesh` (the far sea's sphere only) shows a clean sea and a natural shoreline. So the rows come from the voxel water's coarse levels of detail (the thin slab the mesher cannot cut: the cause already in the findings above), which `WATER_LOD_DISTANCE` only pushes out at a cost.
-- A water terrain's `view_distance` did NOT limit it (48 m or 200 m gave the same picture as 1024), so the limit is done in the shader: `planet_water.gdshader` has `cut_beyond` (metres, 0 = off; dithered over its last fifth, so no hard line), and `lab_voxel_ground.gd` gives the voxel sea a copy of the water material with `SEA_MESH_CUT` = 140 m. Beyond that the sphere (the same water shader) is the sea. Result (`ts_sea6` against `ts_h0`): no rows, a clean shoreline.
+- A water terrain's `view_distance` did NOT limit it (48 m or 200 m gave the same picture as 1024), so the limit is done in the shader: `planet_water.gdshader` has `cut_beyond` (metres, 0 = off; dithered over its last fifth, so no hard line), and `lab_voxel_ground_native.cpp` gives the voxel sea a copy of the water material with `SEA_MESH_CUT` = 140 m. Beyond that the sphere (the same water shader) is the sea. Result (`ts_sea6` against `ts_h0`): no rows, a clean shoreline.
 - Also: the sphere sits `FAR_SEA_DROP` = 0.08 m under the level (was 0.5), so where the sphere shows through it covers the shallows to within a hand's breadth of the shore.
 - Not checked: the hand-over at 140 m from the ground at a real coast (a tint step or a seam is possible); the first shot at 700 m up does not show it. Also the proper cure (a slab at least 2 voxels thick at coarse levels in `VoxelGeneratorPlanet::generate_water`) needs the voxel module rebuilt into the engine, which needs the editor closed: not done.
 
@@ -1022,7 +1022,7 @@ Order of work if wanted: (a) first, as a cheap test of the look; then decide on 
 ## Polygon holes on the shore (user screenshot, 2026-11-13)
 
 - User picture: light-blue polygons lying on the sand and darker polygon holes in the shallows near the player. In the lab (`holes_a`, same coast, 14 m up, pitch -38) the same polygons; with `--voxel-calm` (no wave height) the shore is clean, so the cause is the swell moving the water MESH (vertices up and down by `waves() * roll * near_swell`) in water too shallow for it, plus my earlier 0.08 m drop of the far sea sphere (its 100 m facets dip up to 6 cm under a true sphere and its own waves move them, so they poked through).
-- Fixes: `roll = COLOR.r * smoothstep(0.45, 0.95, map_roll(...))` in `planet_water.gdshader` (the swell dies out well before the shore); `FAR_SEA_DROP` back to 0.5 in `lab_voxel_ground.gd`. `holes_c`/`holes_e`: clean shore. Both changes are in the working copy, not tested over many coasts.
+- Fixes: `roll = COLOR.r * smoothstep(0.45, 0.95, map_roll(...))` in `planet_water.gdshader` (the swell dies out well before the shore); `FAR_SEA_DROP` back to 0.5 in `lab_voxel_ground_native.cpp`. `holes_c`/`holes_e`: clean shore. Both changes are in the working copy, not tested over many coasts.
 
 ## Voxel sea slab fixed in the engine (2026-11-13)
 

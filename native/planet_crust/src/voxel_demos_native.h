@@ -47,7 +47,7 @@ class VoxelWalk : public Node3D {
 	double radius = 6371000.0, ground = 0.0, secs = 60.0, fly = 0.0, t = 0.0, stable = 0.0, loaded_at = -1.0, walk_t0 = -1.0, dig_y = 0.0, dig_at = -1.0, mem0 = 0.0,
 		   next_report = 60.0, min_above = 0.0, worst_above = 0.0, worst_frame = 0.0;
 	int64_t lods = 12, view = 2048, lattice = 2, seed = 1337, exact_lods = 1, mid_lods = 3, lattice_far = 4, on_floor = 0, frames = 0, slow = 0;
-	bool native_gen = false, caves = false, dig = false, seams = false, dig_many = false, jump = false, did_special = false, visit = false;
+	bool caves = false, dig = false, seams = false, dig_many = false, jump = false, did_special = false, visit = false;
 	String shot;
 	Variant noise, gen;
 	Basis frame;

@@ -9,7 +9,7 @@
 //
 // Like the body hair, every hair vertex follows the body vertex nearest its root in the height / weight / muscle blend shapes.
 //
-// Limits (enforced here, tested by tests/manual/humans/human_brows_native_check.gd): hairs per brow 300-1200, a hair 2.5-22 mm long and 0.25-1.5 mm wide, roots
+// Limits (enforced here, tested by tests/manual/humans/human_brows_native_check.tscn): hairs per brow 300-1200, a hair 2.5-22 mm long and 0.25-1.5 mm wide, roots
 // 8-58 mm from the midline and 3-30 mm over the eye centre, a band at most 14 mm high, a hair lifts at most 2 mm off the skin, 8 vertices per hair (4 points, a ribbon of 3 quads).
 
 #include <godot_cpp/classes/ref.hpp>

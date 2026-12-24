@@ -41,7 +41,6 @@ class LabIkTunePanel : public CanvasLayer {
 	String arg_value(const char *p_prefix) const; // "" when absent
 	int64_t rt_arg(const char *p_prefix, int64_t p_default) const;
 	Node3D *lab_player() const;
-	Object *lab_session() const;
 	String session_detail() const;
 	void session_set_detail(const String &p_text) const;
 

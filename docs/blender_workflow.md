@@ -202,7 +202,7 @@ Every garment is a recipe and every outfit a list of them (design: `docs/superpo
 - `shaders/human_hair.gdshader` draws strands, ragged tips, a colour and a tip lightening; vertex colour red = brightness, green = density dice, blue = cap, alpha = cap fade.
   Alpha scissor, no sorting needed. Lab: presets Buzz/Short/Bob/Long/Curly, length, volume, curl, fringe, parting, fall, density, hair colour, "New hair" (other dice);
   capture flags `--hair-preset= --hair-colour= --hair-set=key:value --nohair`. The lab rebuilds the hair in `_process` after a slider moves. Measured (debug build, the check prints them): growing 50-100 ms and making the mesh 20-40 ms per rebuild, the first on any thread.
-- Check: `godot --headless --path . -s res://tests/manual/humans/human_hair_check.gd` (PASS: vertices, finite, on the head, same blend shape names as the body,
+- Check: `godot --headless --path . res://tests/manual/humans/human_hair_check.tscn` (PASS: vertices, finite, on the head, same blend shape names as the body,
   deterministic, longer length hangs lower).
 - Build state: the single-precision DEBUG library was rebuilt (`scripts/build_native.sh`). The release and double-precision libraries are NOT rebuilt yet (AGENTS.md
   says to rebuild both after a C++ change); do that before the double engine build or an export uses the new class.
@@ -260,7 +260,7 @@ Every garment is a recipe and every outfit a list of them (design: `docs/superpo
 - Hair shader: no highlight on the scalp cap (its tangent is arbitrary: the grey patch over the ear), `return` is not allowed in `light()` (a compile error made the hair render white).
 - `HumanHair` changes: body read once (`prepare`), blend shapes by head fit (above), the combing direction no longer collapses where it is parallel to the surface normal, dead code removed.
 - Landmarks: `tools/blender/landmarks/{male,female}_landmarks.json` (the eye centres, lid vertices; `make_eyes.py` and `make_face_hair.py` need them, pass that folder). The default `eye_drop` of each body is checked
-  against them by `tests/manual/humans/human_hair_check.gd` (male 0.108, female 0.107 m).
+  against them by `tests/manual/humans/human_hair_check.tscn` (male 0.108, female 0.107 m).
 - Check: `scripts/humans_check.sh` (the hair check on the double engine; needs the double library built).
 - Not done: B7 (patterns in model space slide once the body is skinned: store rest-pose coordinates in a custom vertex channel when the rig exists), scalp constants in absolute metres, ear-rim vertices count as scalp,
   collision against clothing beyond the nearest-vertex push, LOD.
@@ -276,7 +276,7 @@ Every garment is a recipe and every outfit a list of them (design: `docs/superpo
   weighted sum of its stored moves (its orientation stays the base one), the local rests are rebuilt, and the skin's bind poses are set to the inverse of the new global rests (checked: at rest they equal
   the inverse of the global rests to 1e-6, so this is what keeps the mesh unchanged at rest while the bones move). The skin resource is copied per rig. `HumanRig.shape_weights(height, weight, muscle)` is the
   one slider mapping (the old lab constants). Use: `rig.setup(skeleton, [mesh_instance], HumanRig.load_data("res://assets/models/humans/male_rig.json")); rig.apply(weights)`.
-- Checks: `tests/manual/humans/human_rig_check.gd` (in `scripts/humans_check.sh`): data matches the skeleton, bind poses are the inverse global rests after every shape, every joint is inside the shaped body at
+- Checks: `tests/manual/humans/human_rig_check.tscn` (in `scripts/humans_check.sh`): data matches the skeleton, bind poses are the inverse global rests after every shape, every joint is inside the shaped body at
   every extreme (largest joint-to-surface distance 0.11 m, the same as at rest), a turned arm bone moves the vertices skinned to it. Lab: `tests/manual/humans/human_rig_lab.tscn` (keys 1 rest, 2 arms up,
   3 squat, B bones, G gender, Up/Down height; capture flags in the script header). Seen: bones lie in the body at height -1 and +1; arms raised and a squat deform naturally on both bodies.
 - Engine quirk met while checking: reading a bone's global pose before setting a pose, outside the frame loop, returns the old pose until the next frame; read poses after `await process_frame`.
@@ -303,7 +303,7 @@ Fixed (checked by `scripts/humans_check.sh`; `--render` also draws the rig lab a
 - A hair attached after `HumanRig.setup` moved twice (its bind pose never followed `apply`): `HumanRig.adopt(mesh)` joins it to the rig; `setup` may be called again on a skeleton `apply` has moved (the base rest is kept in the skeleton's meta `human_rig_base_rest`).
 - Curly locks flipped their ribbon side every coil (crossed quads): the side is carried from point to point. The check counts normals of consecutive points that face opposite ways.
 - Below the eyes the follow of the nearest body vertex searched 4 cm but faded out at 9 cm: a second grid with 9 cm cells finds the nearest vertex within the reach.
-- HairSway kicked the hair in proportion to the turning SPEED (pinned at max_swing above 1.4 rad/s) and let the velocity pile up at the limit: the kick follows the CHANGE of the turning speed (`turn_gain` is now m/s per rad/s of change, 0.3), the outward velocity is dropped at the limit; `human_sway_check.gd` covers acceleration, a turn starting, a steady turn, coming back to rest, a huge kick and the instance uniform. HairSway is a runtime class (no spring running in the editor).
+- HairSway kicked the hair in proportion to the turning SPEED (pinned at max_swing above 1.4 rad/s) and let the velocity pile up at the limit: the kick follows the CHANGE of the turning speed (`turn_gain` is now m/s per rad/s of change, 0.3), the outward velocity is dropped at the limit; `human_sway_check.tscn` covers acceleration, a turn starting, a steady turn, coming back to rest, a huge kick and the instance uniform. HairSway is a runtime class (no spring running in the editor).
 - Seeds: the dice mixes the seed first (seed + 1 used to be seed shifted by one number; "New hair" re-rolled by one number). All hair changes with this (seed 1 gives other locks than before).
 - `side_trim` 1 wrote zero-length locks with zero normals: locks under 4 mm are skipped. `locks` is clamped to 9000 (the real cap). The determinism claim is now "same on the same build" (float precision and maths libraries differ across platforms).
 - The scalp cap has plain wrapped diffuse (no strand diffuse from an arbitrary tangent, no highlight); the cap's noise and the wind phase use the rest place in UV2 (x + y, z + y) and no longer swim when the head moves. A light blond hair looks cream instead of neon yellow (the cap was very bright).

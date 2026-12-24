@@ -17,9 +17,7 @@
 #include <godot_cpp/classes/label3d.hpp>
 #include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/classes/performance.hpp>
-#include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/classes/scene_tree.hpp>
-#include <godot_cpp/classes/script.hpp>
 #include <godot_cpp/classes/skeleton3d.hpp>
 #include <godot_cpp/variant/callable_method_pointer.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
@@ -60,11 +58,9 @@ void LabClimbSection::_ready() {
 	}
 	Node *lab = get_parent();
 	player = Object::cast_to<Node3D>(lab->get_node_or_null(NodePath("Player")));
-	const Ref<Script> script = ResourceLoader::get_singleton()->load("res://tests/manual/climb/climb_course.gd");
-	course = script->call("new");
-	Node3D *course_node = Object::cast_to<Node3D>(course);
-	course_node->set_position(ORIGIN);
-	lab->call_deferred("add_child", course_node);
+	course = memnew(ClimbCourse);
+	course->set_position(ORIGIN);
+	lab->call_deferred("add_child", course);
 	get_tree()->connect("process_frame", callable_mp(this, &LabClimbSection::after_frames), CONNECT_ONE_SHOT);
 }
 
@@ -83,7 +79,7 @@ void LabClimbSection::after_frames() {
 	}
 	Object *body = player->get("body");
 	body->set("generated_idle_enabled", !arg("--old-idle")); // (the generated idle with its breaths, head turns, sways and weight shifts)
-	course->call("attach_player", player);
+	course->pool->set_target(Object::cast_to<CharacterBody3D>(player));
 	area_signs(lab);
 	pads(lab);
 	hud(lab);
@@ -106,12 +102,10 @@ void LabClimbSection::pads(Node *p_lab) {
 	entry->set("target", back);
 	back->set("target", entry);
 	double x = -30.0;
-	const Array stations = course->get("stations");
-	for (int i = 0; i < stations.size(); ++i) {
-		const Array station = stations[i];
-		Node3D *to = pad(p_lab, station[0], Color(1.0, 0.85, 0.3), ORIGIN + Vector3(x, 0.0, 16.0));
+	for (const ClimbCourse::Station &station : ClimbCourse::stations()) {
+		Node3D *to = pad(p_lab, station.label, Color(1.0, 0.85, 0.3), ORIGIN + Vector3(x, 0.0, 16.0));
 		to->set("target", to);
-		to->set("arrival_position", ORIGIN + (Vector3)station[1]);
+		to->set("arrival_position", ORIGIN + station.from);
 		to->set("arrival_yaw", 0.0); // (looking north, at the station)
 		x += 6.0;
 	}
@@ -203,9 +197,8 @@ void LabClimbSection::_physics_process(double p_delta) {
 // leaves by the steps. Prints POOL_CHECK.
 void LabClimbSection::pool_step() {
 	const int64_t f = frames;
-	Object *pool = course->get("pool");
 	const double y = player->get_global_position().y - ORIGIN.y;
-	const bool swimming = pool->get("swimming");
+	const bool swimming = course->pool->get_swimming();
 	const auto walk = [this](double p_x) { player->set("movement_input_override", Vector2(p_x, 0.0)); };
 	if (f == 1) {
 		teleport(ORIGIN + Vector3(60.5, 0.05, 6.0), 0.0);

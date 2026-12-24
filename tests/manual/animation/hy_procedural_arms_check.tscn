@@ -1,4 +1,2 @@
 [gd_scene format=3]
-[ext_resource type="Script" path="res://tests/manual/animation/hy_procedural_arms_check.gd" id="1"]
-[node name="HyProceduralArmsCheck" type="Node"]
-script = ExtResource("1")
+[node name="HyProceduralArmsCheck" type="ClipArmsCheck"]

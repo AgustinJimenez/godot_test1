@@ -1,4 +1,5 @@
 #include "flat_world_life_native_internal.h"
+#include "sky3d_native.h"
 
 void WorldScatter::rocks() {
 	grid(ROCK_SPACING, [this](double x, double z, double ground, int biome, double steep) {
@@ -337,9 +338,7 @@ void WorldAtmosphere::enter_sky3d() {
 	remove_child(world_environment);
 	sun->set_visible(false);
 	moon->set_visible(false);
-	const Ref<Script> script = ResourceLoader::get_singleton()->load("res://addons/sky_3d/src/Sky3D.gd");
-	const Variant made = script->call("new");
-	sky3d = Object::cast_to<Node>((Object *)made);
+	sky3d = memnew(Sky3D);
 	sky3d->set_name("Sky3D");
 	add_child(sky3d);
 	sky3d->set("game_time_enabled", false); // `time_of_day` drives the clock

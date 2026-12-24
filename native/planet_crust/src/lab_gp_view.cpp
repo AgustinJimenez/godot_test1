@@ -1,5 +1,6 @@
 // LabGeneralPlayground: the per-frame ticks, the recording cameras, the numbers of the overlay and the contact markers (native: LabFootProbe).
 
+#include "lab_foot_ik_native.h"
 #include "lab_foot_probe_native.h"
 #include "lab_gp_common.h"
 #include "lab_ik_tune_panel_native.h"
@@ -134,9 +135,9 @@ void LabGeneralPlayground::update_side_cam() {
 	}
 	CharacterBody3D *character = Object::cast_to<CharacterBody3D>(player);
 	AnimationPlayer *anim = Object::cast_to<AnimationPlayer>((Object *)body()->get("anim_player"));
-	script("session")->set("detail", vformat("f%d clip %s | speed %.1f (fwd %+.1f side %+.1f) m/s | hips %.2f m | floor %.0f deg | keys:%s",
+	LabSession::get().detail = vformat("f%d clip %s | speed %.1f (fwd %+.1f side %+.1f) m/s | hips %.2f m | floor %.0f deg | keys:%s",
 			(int64_t)Engine::get_singleton()->get_physics_frames(), String(anim->get_current_animation()).get_file(), flat_speed(), (double)-local_v.z, (double)local_v.x, hips_h,
-			character->is_on_floor() ? (double)Math::rad_to_deg(character->get_floor_normal().angle_to(Vector3(0, 1, 0))) : -1.0, keys.is_empty() ? String(" -") : keys) + overlay);
+			character->is_on_floor() ? (double)Math::rad_to_deg(character->get_floor_normal().angle_to(Vector3(0, 1, 0))) : -1.0, keys.is_empty() ? String(" -") : keys) + overlay;
 }
 
 // One foot's numbers for the recording's overlay (--cam-feet): how far the sole, the toe tip and the heel are from the surface (CLIP below -1 cm, FLOAT above 3 cm

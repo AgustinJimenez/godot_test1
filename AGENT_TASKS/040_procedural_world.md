@@ -127,7 +127,7 @@ Do not use `sin()`-based hashes in shaders here.
 ## Sky3D as an optional sky (2026-10-15, uncommitted, waiting for the user's look)
 
 Added the Sky3D add-on (TokisanGames/Sky3D v2.1, MIT, commit 6e151bc of 2026-05-19, source read
-first: no network or file access) as `addons/sky_3d/` (demo folder left out; `.gdlintrc` excludes it).
+first: no network or file access) as `addons/sky_3d/` (demo folder left out; since 2026-12-24 its scripts are C++, `sky3d_*.cpp`, see [114](114_gdscript_to_native.md)).
 The plugin is NOT enabled in project.godot (not needed, the classes load by `class_name`).
 
 `WorldAtmosphere.use_sky3d(on)` switches the sky: World menu page, "Sky" row (Built-in / Sky3D).

@@ -3,6 +3,7 @@
 
 #include "character_store_native.h"
 #include "human_hair_native.h"
+#include "lab_human_tools_native.h"
 #include "human_lab_hair_native.h"
 #include "human_lab_tools_native.h"
 
@@ -814,19 +815,17 @@ void HumanBodyLab::finish_hair_task() {
 			old->queue_free();
 		}
 		tfx_root = nullptr;
-		const Ref<Script> bridge = ResourceLoader::get_singleton()->load("res://tests/manual/humans/tressfx_bridge.gd");
 		// our own locks are not drawn, but the solid dark scalp layer under them is (TressFX draws only strands)
 		const Ref<ShaderMaterial> scalp_only = head_hair_material->duplicate();
 		scalp_only->set_shader_parameter("density", 0.0);
 		scalp_only->set_shader_parameter("use_sim", false);
 		scalp_only->set_shader_parameter("wind", Vector3());
-		if ((double)((Dictionary)bridge->get("options")).get("showours", 0.0) < 0.5) {
+		if ((double)lab_tressfx::options().get("showours", 0.0) < 0.5) {
 			made->set_material_override(scalp_only);
 		}
 		if (sim != nullptr) {
 			sim->set("hair", Variant());
 		}
-		Variant attached;
 		if (tfx_library) {
 			const Ref<ShaderMaterial> library_scalp = head_hair_material->duplicate();
 			library_scalp->set_shader_parameter("hair_color", Color(0.36f, 0.11f, 0.04f));
@@ -834,11 +833,10 @@ void HumanBodyLab::finish_hair_task() {
 			library_scalp->set_shader_parameter("use_sim", false);
 			library_scalp->set_shader_parameter("wind", Vector3());
 			made->set_material_override(library_scalp);
-			attached = bridge->call("attach_library", body.get(), built, mesh->get_mesh());
+			tfx_root = lab_tressfx::attach_library(body.get(), built, mesh->get_mesh());
 		} else {
-			attached = bridge->call("attach", body.get(), built, mesh->get_mesh(), head_hair_color);
+			tfx_root = lab_tressfx::attach(body.get(), built, mesh->get_mesh(), head_hair_color);
 		}
-		tfx_root = Object::cast_to<Node3D>((Object *)attached);
 		hair_info = String("TressFX: ") + thousands(guides) + String(" strands (guides x 8)");
 	}
 	apply();

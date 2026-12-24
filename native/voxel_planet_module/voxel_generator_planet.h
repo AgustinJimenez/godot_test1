@@ -4,7 +4,7 @@
 // The planet's ground as voxels (task 096): the signed distance to the ground is |p| - (radius + the planet's height in the
 // direction of p), solid is negative. The heights come from the planet's own native `PlanetNoise.heights_of` (the planet_crust
 // extension; called by name, one call a block), sampled on a lattice and interpolated between (the lattice widens with the LOD),
-// and the caves are the crossing of two simplex noises. The GDScript twin is tests/manual/voxel/real_planet_generator.gd.
+// and the caves are the crossing of two simplex noises.
 
 #include "../voxel/generators/voxel_generator.h"
 #include "../voxel/storage/voxel_buffer.h"

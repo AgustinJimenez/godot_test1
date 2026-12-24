@@ -78,7 +78,7 @@ private:
 	std::vector<int> row_clip;
 	std::vector<int> row_frame;
 	std::vector<char> row_valid; // not the last frames of a clip that does not loop
-	// weights tuned on the lab's scenarios (tests/manual/animation/pose_search_lab.gd): the trajectory leads (the stick), the pose only keeps the jump continuous
+	// weights tuned on the lab's scenarios (tests/manual/animation/pose_search_lab.tscn): the trajectory leads (the stick), the pose only keeps the jump continuous
 	Group groups[5] = { { 0, POSE_POS, 0.4 }, { POSE_POS, POSE_VEL, 0.6 }, { POSE_POS + POSE_VEL, TRAJ_VEL, 2.0 }, { POSE_POS + POSE_VEL + TRAJ_VEL, TRAJ_POS, 8.0 }, { POSE_POS + POSE_VEL + TRAJ_VEL + TRAJ_POS, TRAJ_DIR, 1.2 } };
 
 	void track_indices(const Ref<Animation> &p_anim, std::vector<BoneTrack> &r_tracks) const;

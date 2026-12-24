@@ -8,7 +8,6 @@
 #include <godot_cpp/classes/input_event.hpp>
 #include <godot_cpp/classes/label.hpp>
 #include <godot_cpp/classes/node3d.hpp>
-#include <godot_cpp/classes/script.hpp>
 #include <godot_cpp/classes/skeleton3d.hpp>
 #include <godot_cpp/classes/static_body3d.hpp>
 #include <godot_cpp/variant/array.hpp>
@@ -50,7 +49,6 @@ class LabGeneralPlayground : public Node3D {
 	// --- shared helpers (lab_gp_setup) ---
 	bool has_arg(const char *p_flag) const;
 	PackedStringArray user_args() const;
-	Ref<Script> script(const char *p_name) const; // a script of tests/manual/foot_ik_v2 (their static functions)
 	Skeleton3D *skeleton() const;
 	Object *body() const;
 	Node *profile() const;

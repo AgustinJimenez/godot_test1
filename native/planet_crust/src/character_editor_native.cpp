@@ -46,6 +46,7 @@ bool is_character_kind(const String &p_kind) {
 
 void CharacterEditor::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("_on_mcp_debugger_message", "message", "data"), &CharacterEditor::on_mcp_message);
+	ClassDB::bind_method(D_METHOD("load_character", "kind"), &CharacterEditor::load_character);
 	ClassDB::bind_method(D_METHOD("get_body"), &CharacterEditor::get_body);
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "body", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE, "CharacterAdapter"), "", "get_body");
 	ClassDB::bind_method(D_METHOD("get_animation_group_picker"), &CharacterEditor::get_animation_group_picker);

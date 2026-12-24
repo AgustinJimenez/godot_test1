@@ -5,17 +5,18 @@ A from-scratch third-person locomotion model built on the reverse-engineered
 it does not touch the game's `player.tscn`.
 
 - Scene: `dg_game_sample_locomotion_lab.tscn`
-- Test: `res://tests/automated/dg_game_sample_locomotion/dg_game_sample_locomotion_test.gd`
+- Test: `res://tests/automated/dg_game_sample_locomotion/dg_game_sample_locomotion_test.tscn`
+- Code: `native/planet_crust/src/lab_dg_*_native.cpp`
 
 ## Run
 
 Editor: open the lab scene and press F6.
 
-Headless checks with Godot 4.7.2:
+Headless checks:
 
 ```sh
-E:/Godot/4.7.2/Godot_v4.7.2-stable_win64_console.exe --headless --fixed-fps 60 \
-  --path . --script res://tests/automated/dg_game_sample_locomotion/dg_game_sample_locomotion_test.gd
+godot --headless --fixed-fps 60 \
+  --path . res://tests/automated/dg_game_sample_locomotion/dg_game_sample_locomotion_test.tscn
 ```
 
 Controls: WASD, Shift sprint, Ctrl crouch, Space jump, mouse look, Esc cursor,
@@ -28,9 +29,9 @@ stairs, a 1.4 m tunnel that forces a crouch, and pillars for turn-in-place.
 ## Character and animation
 
 Two visual layers exist. The lab uses the game's own character by default
-(`USE_PLAYER_MODEL = true` in the lab script); set it to false for the Y Bot.
+; `-- --ybot` shows the Y Bot.
 
-### Game rig (`dg_player_visual.gd`)
+### Game rig (`DGPlayerVisual`)
 
 `assets/models/dg_game_sample/player_locomotion.glb` holds the player's four body
 parts, his hands, the 547-bone PSA skeleton and **37 clips** decoded from the game
@@ -55,16 +56,16 @@ either name. Two quirks worth knowing:
   counter-rotated while a turn plays (otherwise the character spins twice).
 - The model is exported facing +Z and is yawed 180 deg to match Godot's -Z forward.
 
-### Y Bot fallback (`dg_game_sample_locomotion_visual.gd`)
+### Y Bot fallback (`DGYBotVisual`)
 
 The project's retargeted clip set `assets/models/als_retarget_test/*_on_ybot.res`
 on the Mixamo Y Bot rig, with the same state mapping. The turn clips were verified
-**in-place** (`inspect_turn_clips.gd`: the hips quaternion is identical at both
+**in-place** (`probe=turns` of `DGLocomotionCheck`: the hips quaternion is identical at both
 ends), so they layer on top of the capsule yaw without double-rotating.
 
 ```sh
 godot --headless --path . \
-  --script res://tests/manual/dg_game_sample_locomotion/inspect_turn_clips.gd
+  res://tests/automated/dg_game_sample_locomotion/dg_game_sample_locomotion_test.tscn -- probe=turns
 ```
 
 ## Ground and steps
@@ -90,13 +91,13 @@ free fall). `_stick_to_floor()` runs UE4's downward sweep instead, limited to
 
 | UE4 (recovered) | Here |
 | --- | --- |
-| `OnGroundIdle_Entered/Left`, `OnGroundMove_Entered/Left` | `State.IDLE` / `State.MOVE` in `dg_game_sample_locomotion_state_machine.gd` |
+| `OnGroundIdle_Entered/Left`, `OnGroundMove_Entered/Left` | `State.IDLE` / `State.MOVE` in `DGLocomotionMachine` |
 | `WantsToTransitionIdleToMove` | `_wants_to_transition_idle_to_move()` |
 | `WantsToTransitionIdleToTurn` | `_wants_to_transition_idle_to_turn()` |
 | `WantsToTransitionMoveToIdle_NEW` | `_wants_to_transition_move_to_idle()` |
 | `WantsToTransitionMoveToTurn` | `_wants_to_transition_move_to_turn()` |
 | `CanEarlyOutAnyTurnInProgress` | `_can_early_out_any_turn_in_progress()` |
-| `HasTurnInPlaceTapRequest` / `ConsumeTurnInPlaceTap` | tap window + `_tap_queued` chaining |
+| `HasTurnInPlaceTapRequest` / `ConsumeTurnInPlaceTap` | not ported (the script's version was never connected to an input) |
 | `UpdateTurnStatus`, `OnTurnStart/End`, anchored turns | `_begin_turn()` / `yaw_delta()` (windup, eased rotation, settle) |
 | `GetMoveSpeedForAnimationSelectionAndScaling` | `get_speed_ratio()` (0..1 blend parameter) |
 | `BendCharacterMovementTurnRateScaleVsStrafeAngleCurve` | `DGGameSampleLocomotionTuning.turn_rate_scale_for_angle()` |

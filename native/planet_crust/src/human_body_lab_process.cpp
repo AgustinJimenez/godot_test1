@@ -1,6 +1,8 @@
 // HumanBodyLab: every frame (rebuilds, levels of detail, turning, captures and benchmarks), input, the frame rate label and the flash log.
 #include "human_body_lab_native.h"
 
+#include "lab_human_tools_native.h"
+
 #include <godot_cpp/classes/dir_access.hpp>
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/input.hpp>
@@ -189,7 +191,7 @@ void HumanBodyLab::update_fps_label(double p_delta) {
 	}
 }
 
-// --cloth-legs / --cloth-overlap: the overlap probe (debug script) on the render thread.
+// --cloth-legs / --cloth-overlap: the overlap measures on the render thread.
 void HumanBodyLab::probe_cloth() {
 	const int64_t frame = Engine::get_singleton()->get_process_frames();
 	const bool legs = cloth_legs_arg && frame % 6 == 0;
@@ -197,7 +199,6 @@ void HumanBodyLab::probe_cloth() {
 	if (!legs && !overlap) {
 		return;
 	}
-	const Ref<Script> probe = ResourceLoader::get_singleton()->load("res://tests/manual/humans/cloth_overlap_probe.gd");
 	RenderingServer *server = RenderingServer::get_singleton();
 	Object *legs_solver = nullptr; // (the garment covering the shins)
 	for (int64_t i = 0; i < cloth_solvers.size(); i++) {
@@ -216,14 +217,14 @@ void HumanBodyLab::probe_cloth() {
 				collider = candidate;
 			}
 		}
-		server->call_on_render_thread(Callable(probe.ptr(), "legs").bind(legs_solver, collider));
+		server->call_on_render_thread(callable_mp_static(&lab_cloth_overlap::legs).bind(legs_solver, collider));
 	}
 	if (overlap && cloth_solvers.size() >= 2 && ready(cloth_solvers[0])) {
-		server->call_on_render_thread(Callable(probe.ptr(), "measure_layers").bind(cloth_solvers));
+		server->call_on_render_thread(callable_mp_static(&lab_cloth_overlap::measure_layers).bind(cloth_solvers));
 		for (int64_t i = 0; i < cloth_solvers.size(); i++) { // (every garment with a hem over the hips)
 			Object *solver = cloth_solvers[i];
 			if (solver != nullptr && ((Dictionary)solver->get_meta("garment", Dictionary())).has("bottom")) {
-				server->call_on_render_thread(Callable(probe.ptr(), "back_hem").bind(solver));
+				server->call_on_render_thread(callable_mp_static(&lab_cloth_overlap::back_hem).bind(solver));
 			}
 		}
 	}

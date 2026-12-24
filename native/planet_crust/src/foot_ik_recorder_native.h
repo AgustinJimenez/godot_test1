@@ -2,14 +2,18 @@
 
 // Debug recorder for how the feet meet the ground, in any scene. Off by default: F10 (or the "Record foot IK"
 // switch of the Esc debug page) starts and stops it, F11 marks "this looks wrong right now". While on, every
-// frame writes one JSON line through FootIkTraceWriter (tests/manual/foot_ik/foot_ik_trace_writer.gd, a rolling
+// frame writes one JSON line through FootIkTraceWriter (a rolling
 // window of the last WINDOW_FRAMES frames) to user://foot_ik_live.jsonl. It measures from the outside, with its
 // own rays. Native port of actors/player/foot_ik/foot_ik_recorder.gd.
+
+#include "foot_ik_trace_writer_native.h"
 
 #include <godot_cpp/classes/input_event.hpp>
 #include <godot_cpp/classes/node.hpp>
 #include <godot_cpp/classes/physics_direct_space_state3d.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+
+#include <memory>
 
 namespace godot {
 
@@ -17,7 +21,7 @@ class FootIkRecorder : public Node {
 	GDCLASS(FootIkRecorder, Node)
 
 	bool recording = false;
-	Variant writer;
+	std::unique_ptr<FootIkTraceWriter> writer;
 	String run_id;
 	int64_t frames = 0;
 	int64_t marks = 0;

@@ -1,5 +1,6 @@
 // LabGeneralPlayground: the walk over every surface (`--foot-ik-v2-check`) and the scripted replays (ramp / idle check), with their verdicts.
 
+#include "lab_foot_ik_native.h"
 #include "lab_gp_common.h"
 #include "player_pose_native.h"
 #include "player_slope_clips_native.h"
@@ -32,9 +33,8 @@ void LabGeneralPlayground::move_to_spot(int64_t p_index) {
 		probe_stance();
 	}
 	const Spot &spot = SPOTS[p_index];
-	const Ref<Script> session = script("session");
-	if ((bool)session->get("active")) {
-		session->set("detail", vformat("surface %d of %d: %s", p_index + 1, SPOT_COUNT, spot.name));
+	if (LabSession::get().active) {
+		LabSession::get().detail = vformat("surface %d of %d: %s", p_index + 1, SPOT_COUNT, spot.name);
 	}
 	if (_spot_down && String(spot.kind) == "ramp") { // --spot-down: start near the ramp's top, facing down it
 		const double theta = Math::deg_to_rad(RAMP_ANGLES[spot.index]);
@@ -115,13 +115,13 @@ void LabGeneralPlayground::run_check() {
 			vformat("clip=%.4f@%s limits=%.3f/%.1f/%.3f foot_step=%.3f@%s faults=%d %s", _worst_clip, _worst_clip_spot, ANKLE_TOLERANCE, TILT_TOLERANCE_DEG, CLIP_TOLERANCE, _worst_step,
 					_worst_step_spot, _pose_faults, tip_summary()));
 	_finished = true;
-	script("session")->call("finish", get_tree(), passed);
+	LabSession::finish(get_tree(), passed);
 }
 
 // --- user scenario: replay of the live session on the closest ramp ---
 void LabGeneralPlayground::place_on_ramp() {
 	if (_stairs_walk_lane >= 0) {
-		script("stairs_walk")->call("place", player, lane_x(_stairs_walk_lane), _replay[0], STAIR_HEIGHTS[0] * STAIR_STEPS, RAMP_RUN * 0.5, TREAD, STAIR_STEPS);
+		lab_foot_ik::stairs_walk_place(Object::cast_to<CharacterBody3D>(player), lane_x(_stairs_walk_lane), _replay[0], STAIR_HEIGHTS[0] * STAIR_STEPS, RAMP_RUN * 0.5, TREAD, STAIR_STEPS);
 		_settle = 0;
 		_walk = 0;
 		return;
@@ -288,7 +288,7 @@ void LabGeneralPlayground::finish_ramp_check() {
 	UtilityFunctions::print(vformat("FOOT_IK_V2_%s %s frames=%d %s foot_step_max=%.3f limits=clip<=%.3f,float<=%.3f", _idle_checking ? "IDLE_CHECK" : "RAMP_CHECK",
 			passed ? "PASS" : "FAIL", _walk, tip_summary(), _foot_step_max, TIP_CLIP_LIMIT, _float_limit));
 	_finished = true;
-	script("session")->call("finish", get_tree(), passed);
+	LabSession::finish(get_tree(), passed);
 }
 
 // Independent of the modifier: casts its own ray from high above and compares the sole to that.
@@ -348,7 +348,6 @@ void LabGeneralPlayground::measure_ramp() {
 	if (_walk < MEASURE_AFTER) {
 		return;
 	}
-	const Ref<Script> turn = script("turn_check");
 	for (int s = 0; s < 2; ++s) {
 		const StringName &side = sides()[s];
 		const Dictionary bones = leg(side);
@@ -358,7 +357,7 @@ void LabGeneralPlayground::measure_ramp() {
 		// the IK's CORRECTION (final foot minus the animated ankle) in the published frame: the body turning, swaying or lagging moves both alike and is not a pop
 		const Basis final_basis = _v2->get("final_basis");
 		const Vector3 correction = final_basis.inverse().xform(pub(bones["foot"]).origin - (Vector3)dbg("debug_animated_ankle", side, Vector3()));
-		_foot_step_max = std::max(_foot_step_max, (double)turn->call("step", _turn_prev, side, correction, _grade_now, dbg("debug_stepping", side, false), pose_fault(side)));
+		_foot_step_max = std::max(_foot_step_max, lab_foot_ik::turn_step(_turn_prev, side, correction, _grade_now, dbg("debug_stepping", side, false), pose_fault(side)));
 		if (_look_sides) {
 			grade_planted(side);
 		}

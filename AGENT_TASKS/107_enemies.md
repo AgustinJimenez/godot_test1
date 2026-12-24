@@ -58,11 +58,11 @@ their AI and attacks, using the animation packs we have or ones found online. No
 - Run the checks below before and after changes; `enemy_defs_check` also fights every def for 10 s.
 
 ## Run
-- `godot --headless --path . -s tests/manual/enemies/damage_check.gd` -> DAMAGE_CHECK PASS
-- `godot --headless --path . -s tests/manual/enemies/enemy_ai_check.gd` -> ENEMY_AI_CHECK PASS
-- `godot --headless --path . -s tests/manual/enemies/enemy_defs_check.gd` -> ENEMY_DEFS_CHECK PASS (every def builds, has its clips, fights, dies)
+- `godot --headless --path . res://tests/manual/enemies/damage_check.tscn` -> DAMAGE_CHECK PASS
+- `godot --headless --path . res://tests/manual/enemies/enemy_ai_check.tscn` -> ENEMY_AI_CHECK PASS
+- `godot --headless --path . res://tests/manual/enemies/enemy_defs_check.tscn` -> ENEMY_DEFS_CHECK PASS (every def builds, has its clips, fights, dies)
 - `godot --headless --fixed-fps 60 --quit-after 3600 --path . res://tests/manual/enemies/enemy_arena_check.tscn` -> ENEMY_ARENA_RESULT PASS (the real player against the enemies)
-- `godot --headless --path . -s tests/manual/enemies/enemy_arena_smoke.gd` -> ARENA_SMOKE PASS
+- `godot --headless --path . res://tests/manual/enemies/enemy_arena_smoke.tscn` -> ARENA_SMOKE PASS
 - `godot --path . res://levels/enemy_arena.tscn` to play against all of them
 - `godot --path . --windowed res://tests/manual/enemies/enemy_lab.tscn -- --enemy=wolf,zombie_walker --count=4` to see and fight them (K kills, Space shoots the nearest, N makes a noise)
 - `godot --headless --fixed-fps 60 --quit-after 1800 --path . res://tests/manual/weapons/weapons_check.tscn` -> WEAPONS_RESULT PASS

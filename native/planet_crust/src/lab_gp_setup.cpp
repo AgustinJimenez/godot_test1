@@ -6,9 +6,11 @@
 #include "foot_ik_modifier_native.h"
 #include "foot_ik_v2_install_native.h"
 #include "human_avatar_native.h"
+#include "lab_foot_ik_native.h"
 #include "lab_foot_probe_native.h"
 #include "lab_gp_common.h"
 #include "lab_ik_tune_panel_native.h"
+#include "lab_joint_recorder_native.h"
 #include "lab_station_native.h"
 #include "player_pose_native.h"
 #include "player_stair_clips_native.h"
@@ -92,15 +94,11 @@ void LabGeneralPlayground::_bind_methods() {
 // --- shared helpers ---
 
 PackedStringArray LabGeneralPlayground::user_args() const {
-	return script("session")->call("user_args");
+	return LabSession::user_args();
 }
 
 bool LabGeneralPlayground::has_arg(const char *p_flag) const {
 	return user_args().has(p_flag);
-}
-
-Ref<Script> LabGeneralPlayground::script(const char *p_name) const {
-	return ResourceLoader::get_singleton()->load(String("res://tests/manual/foot_ik_v2/foot_ik_v2_") + String(p_name) + String(".gd"));
 }
 
 Skeleton3D *LabGeneralPlayground::skeleton() const {
@@ -428,7 +426,7 @@ void LabGeneralPlayground::setup_replay() {
 	for (const String &arg : args) {
 		if (arg.begins_with("--stairs-walk=")) { // one continuous walk up a staircase (0 = 0.10 m, 1 = 0.20 m, 2 = 0.35 m)
 			_stairs_walk_lane = 4 + arg.trim_prefix("--stairs-walk=").to_int();
-			_replay = script("stairs_walk")->call("replay", arg.get_slice(":", 1), arg.get_slice(":", 2).to_float());
+			_replay = lab_foot_ik::stairs_walk_replay( arg.get_slice(":", 1), arg.get_slice(":", 2).to_float());
 		}
 		if (arg.begins_with("--walk-frames=") && _stairs_walk_lane >= 0) { // longer walk (for a video)
 			Dictionary last = _replay[_replay.size() - 1];
@@ -441,15 +439,13 @@ void LabGeneralPlayground::setup_replay() {
 		if (arg.begins_with("--stairs-turn=")) { // yaw sweep in place: `=dz` m along the treads, `:x`
 			_stairs_start = true;
 			const PackedStringArray at = arg.trim_prefix("--stairs-turn=").split(":");
-			const Ref<Script> turn = script("turn_check");
-			const Dictionary constants = turn->get_script_constant_map();
 			_stairs_z += at[0].to_float();
 			_stairs_x = at.size() > 1 ? (double)at[1].to_float() : _stairs_x;
-			const double yaw = at.size() > 2 ? (double)at[2].to_float() : (double)constants["START_YAW_DEG"];
-			_foot_step_limit = constants["FOOT_STEP_LIMIT"];
+			const double yaw = at.size() > 2 ? (double)at[2].to_float() : lab_foot_ik::TURN_START_YAW_DEG;
+			_foot_step_limit = lab_foot_ik::TURN_FOOT_STEP_LIMIT;
 			const String mode = at.size() > 3 ? at[3] : String(); // :quick = fuzz, :hold = stand
 			_fuzz = mode == "quick";
-			_replay = turn->call("replay", yaw, mode);
+			_replay = lab_foot_ik::turn_replay(yaw, mode);
 		}
 	}
 	if (args.has("--stairs-edge")) { // stairs' right edge, one foot on step 3, the other off the side over the floor 0.38 m down
@@ -478,13 +474,7 @@ void LabGeneralPlayground::start_modifier() {
 	_v2 = FootIKV2InstallNative::install(Object::cast_to<Node>(body()), bones);
 	LabJointFlash *flash = memnew(LabJointFlash); // red flash on a joint snap
 	add_child(flash->setup(_v2, bones));
-	for (const String &arg : args) { // (`--joint-log`: every joint of the final pose watched for a snap, `=trace` also writes user://skeleton_joints.jsonl)
-		if (arg == "--joint-log" || arg == "--joint-log=trace") {
-			const Ref<Script> recorder = ResourceLoader::get_singleton()->load("res://tests/manual/animation/skeleton_joint_recorder.gd");
-			Object *made = recorder->call("new");
-			add_child(Object::cast_to<Node>((Object *)made->call("setup", bones, "foot_ik_v2_lab", arg == "--joint-log=trace", body()->get("anim_player"))));
-		}
-	}
+	LabJointRecorder::from_arguments(this, args, bones, "foot_ik_v2_lab", Object::cast_to<AnimationPlayer>((Object *)body()->get("anim_player"))); // `--joint-log`
 	_v2->set("enabled", !args.has("--foot-ik-v2-off"));
 	if (args.has("--foot-lock")) {
 		_v2->set("foot_lock", true);
@@ -503,7 +493,7 @@ void LabGeneralPlayground::start_modifier() {
 	if (args.has("--foot-ik-v2-perf")) {
 		FootIKV2Debug::set_enabled(true);
 	}
-	add_child(Object::cast_to<Node>((Object *)script("perf_probe")->call("new"))); // no-op unless FOOT_IK_V2_PERF_LOG=1 or --foot-ik-v2-perf
+	add_child(memnew(LabFootIkPerfProbe)); // no-op unless FOOT_IK_V2_PERF_LOG=1
 }
 
 void LabGeneralPlayground::_ready() {
@@ -559,7 +549,7 @@ void LabGeneralPlayground::_ready() {
 		_lab_player = player;
 		update_station_activity();
 	}
-	script("spawn")->call("place", player);
+	lab_foot_ik::spawn(player);
 	build_toe_spheres();
 	callable_mp(this, &LabGeneralPlayground::start_third_person).call_deferred();
 	CanvasLayer *layer = memnew(CanvasLayer);

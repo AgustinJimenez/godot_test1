@@ -2,6 +2,7 @@
 # Builds the planet crust extension against godot-cpp (GODOT_CPP, default E:/Godot/cpp/godot-cpp).
 # See README.md. Floating point precision follows `precision=single|double`, like the engine's.
 import os
+import re
 
 godot_cpp = os.environ.get("GODOT_CPP", "E:/Godot/cpp/godot-cpp")  # (set GODOT_CPP elsewhere)
 env = SConscript(godot_cpp + "/SConstruct")
@@ -11,7 +12,22 @@ env.Append(CPPPATH=["src/"])
 _defs = os.path.join(godot_cpp, "include", "godot_cpp", "core", "math_defs.hpp")
 if os.path.exists(_defs) and "Math_PI" not in open(_defs).read():
     env.Append(CPPDEFINES=[("Math_PI", "3.1415926535897932384626433833"), ("Math_TAU", "6.2831853071795864769252867666")])
-sources = Glob("src/*.cpp")
+# The labs that wait inside their methods (lab_script.h: coroutines) need C++20; everything else stays on godot-cpp's C++17.
+env20 = env.Clone()
+env20["CXXFLAGS"] = [flag for flag in env["CXXFLAGS"] if "-std=" not in str(flag)] + ["-std=gnu++20"]
+def includes_of(path):
+    text = open(path, encoding="utf-8", errors="replace").read()
+    return set(re.findall(r'^#include "([^"]+)"', text, re.M))
+_headers = {os.path.basename(str(node)): includes_of(node.srcnode().abspath) for node in Glob("src/*.h")}
+_waiting = {"lab_script.h"} # the headers that bring it in, directly or through another
+while True:
+    more = {name for name, included in _headers.items() if included & _waiting} - _waiting
+    if not more:
+        break
+    _waiting |= more
+def object_of(node):
+    return env20.SharedObject(node) if includes_of(node.srcnode().abspath) & _waiting else node
+sources = [object_of(node) for node in Glob("src/*.cpp")]
 suffix = env["suffix"].replace(".dev", "")
 env["SHLIBPREFIX"] = ""  # macOS adds "lib"; the .gdextension names the file without it
 if env["platform"] == "windows":

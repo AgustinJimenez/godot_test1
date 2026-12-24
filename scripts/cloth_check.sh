@@ -28,7 +28,7 @@ printf '[display]\nwindow/size/no_focus=true\n' > override.cfg
 status=0
 for check in normals lifecycle sleeves_male sleeves_female \
 		motion_male motion_female motion_male_150 motion_female_150; do
-	args=(-s res://tests/manual/humans/cloth_normals_check.gd)
+	args=(res://tests/manual/humans/cloth_normals_check.tscn)
 	marker="CLOTH_NORMALS_CHECK PASS"
 	if [[ "${check}" == lifecycle ]]; then
 		args=(res://tests/manual/humans/human_cloth_check.tscn)
@@ -39,7 +39,7 @@ for check in normals lifecycle sleeves_male sleeves_female \
 		[[ "${check}" == motion_female* ]] && gender=Female
 		frame=90
 		[[ "${check}" == *_150 ]] && frame=150
-		args=(--fixed-fps 60 -s res://tests/manual/humans/cloth_sleeve_motion_check.gd --
+		args=(--fixed-fps 60 res://tests/manual/humans/cloth_sleeve_motion_check.tscn --
 			--pose=walk --sweep=40 "--gender=${gender}" "--sample-frame=${frame}")
 		marker="CLOTH_MOTION_CHECK PASS"
 	fi

@@ -34,7 +34,6 @@ using namespace godot;
 
 namespace {
 
-const char *GENERATOR = "res://tests/manual/voxel/real_planet_generator.gd";
 
 PackedStringArray user_args() {
 	return OS::get_singleton()->get_cmdline_user_args();
@@ -42,12 +41,6 @@ PackedStringArray user_args() {
 
 Variant instantiate(const char *p_class) {
 	return ClassDBSingleton::get_singleton()->instantiate(p_class);
-}
-
-// (the script generator: it extends a voxel class the extension cannot)
-Variant script_generator() {
-	const Ref<Script> script = ResourceLoader::get_singleton()->load(GENERATOR);
-	return script->call("new");
 }
 
 int64_t voxel_tasks() {
@@ -135,11 +128,13 @@ void VoxelRealPlanet::_ready() {
 	radius = ((Object *)settings)->get("radius");
 	const Variant noise = ClassDBSingleton::get_singleton()->class_call_static("PlanetNoise", "create", settings);
 	pick_land(noise);
-	gen = script_generator();
+	gen = instantiate("VoxelGeneratorPlanet"); // (C++, built into the engine: scripts/install_voxel_planet_module.sh)
 	Object *generator = gen;
-	generator->set("radius", radius);
-	generator->set("noise", noise);
-	generator->set("lattice", lattice);
+	ERR_FAIL_NULL_MSG(generator, "This engine has no VoxelGeneratorPlanet (scripts/install_voxel_planet_module.sh).");
+	generator->call("set_radius", radius);
+	generator->call("set_noise", noise);
+	generator->call("set_lattice_mid", lattice);
+	generator->call("set_lattice_far", lattice);
 	terrain = Object::cast_to<Node>((Object *)instantiate("VoxelLodTerrain"));
 	terrain->set("lod_count", lods);
 	terrain->set("generator", gen);
@@ -207,8 +202,7 @@ void VoxelRealPlanet::_process(double p_delta) {
 		stable = voxel_tasks() == 0 && t > 2.0 ? stable + p_delta : 0.0;
 		if (stable > 2.0) {
 			loaded_at = t;
-			UtilityFunctions::print("REAL loaded after ", snapped(t, 0.1), " s  blocks=", generator->get("blocks_asked"), " ms_heights=", generator->get("msec_heights"), " ms_filling=",
-					generator->get("msec_asking"));
+			UtilityFunctions::print("REAL loaded after ", snapped(t, 0.1), " s  blocks=", generator->call("get_blocks_made"));
 			if (ball_on) {
 				drop_ball();
 			}
@@ -267,7 +261,7 @@ void VoxelRealPlanet::report() {
 	UtilityFunctions::print("REAL flight frames=", n, " avg_ms=", snapped(sum / MAX((double)n, 1.0), 0.01), " p99_ms=", snapped(p99, 0.01), " worst_ms=", snapped(worst, 0.1));
 	UtilityFunctions::print("REAL mem static_MB=", snapped(monitor(Performance::MEMORY_STATIC) / 1048576.0, 0.1), " video_MB=", snapped(monitor(Performance::RENDER_VIDEO_MEM_USED) / 1048576.0, 0.1),
 			" tris=", (int64_t)monitor(Performance::RENDER_TOTAL_PRIMITIVES_IN_FRAME));
-	UtilityFunctions::print("REAL generator: blocks=", generator->get("blocks_asked"), " ms_heights=", generator->get("msec_heights"), " ms_filling=", generator->get("msec_asking"));
+	UtilityFunctions::print("REAL generator: blocks=", generator->call("get_blocks_made"));
 	if (ball != nullptr) {
 		UtilityFunctions::print("REAL ball final height above radius=", snapped((double)ball->get_position().length() - radius, 0.1));
 	}
@@ -326,35 +320,21 @@ void VoxelWalk::_ready() {
 	side = side.normalized();
 	const Vector3 third = side.cross(up);
 	frame = Basis(side.x, up.x, third.x, side.y, up.y, third.y, side.z, up.z, third.z); // turns +Y into the chosen direction
-	native_gen = ClassDBSingleton::get_singleton()->class_exists("VoxelGeneratorPlanet") && !args.has("--gdscript-gen");
-	if (native_gen) {
-		gen = instantiate("VoxelGeneratorPlanet");
-		Object *g = gen;
-		g->call("set_radius", radius);
-		g->call("set_noise", noise);
-		g->call("set_frame", frame);
-		g->call("set_caves", caves);
-		g->call("set_cave_seed", seed);
-		g->call("set_exact_lods", exact_lods);
-		g->call("set_mid_lods", mid_lods);
-		g->call("set_lattice_mid", lattice);
-		g->call("set_lattice_far", lattice_far);
-	} else {
-		gen = script_generator();
-		Object *g = gen;
-		g->set("radius", radius);
-		g->set("noise", noise);
-		g->set("lattice", lattice);
-		g->set("exact_lods", exact_lods);
-		g->set("frame", frame);
-		if (caves) {
-			g->call("setup_caves", seed);
-		}
-	}
+	gen = instantiate("VoxelGeneratorPlanet");
+	Object *g = gen;
+	ERR_FAIL_NULL_MSG(g, "This engine has no VoxelGeneratorPlanet (scripts/install_voxel_planet_module.sh).");
+	g->call("set_radius", radius);
+	g->call("set_noise", noise);
+	g->call("set_frame", frame);
+	g->call("set_caves", caves);
+	g->call("set_cave_seed", seed);
+	g->call("set_exact_lods", exact_lods);
+	g->call("set_mid_lods", mid_lods);
+	g->call("set_lattice_mid", lattice);
+	g->call("set_lattice_far", lattice_far);
 	if (visit) {
 		find_cave();
 	}
-	UtilityFunctions::print("WALK generator: ", native_gen ? "C++ module" : "GDScript");
 	terrain = Object::cast_to<Node>((Object *)instantiate("VoxelLodTerrain"));
 	terrain->set("lod_count", lods);
 	terrain->set("generator", gen);
@@ -560,7 +540,7 @@ void VoxelWalk::find_cave() {
 				if (ground_above(p) > -15.0) {
 					continue;
 				}
-				const double c = g->call(native_gen ? "get_cave_field" : "cave_field", p);
+				const double c = g->call("get_cave_field", p);
 				if (c < best) {
 					best = c;
 					cave_at = p;

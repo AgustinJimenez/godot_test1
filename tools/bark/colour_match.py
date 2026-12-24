@@ -1,4 +1,4 @@
-"""Measures how each bake's colour differs from its photograph and writes ColourMatch.FITS (systems/world_gen/colour_match.gd).
+"""Measures how each bake's colour differs from its photograph and writes MATCH_FITS (native/planet_crust/src/bakers_native.cpp; rebuild after).
 
 Usage: python tools/bark/colour_match.py <folder with the raw bakes allbake_<surface>.png>
 Make the raw bakes with square_compare_viewer --no-match --surface=<i> --save-bake=<folder>/allbake_<i>.png (all surfaces).
@@ -12,8 +12,8 @@ from scipy.ndimage import uniform_filter
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 folder = sys.argv[1]
-src = open(os.path.join(root, 'tests/manual/world/square_compare_viewer.gd')).read()
-rows = re.findall(r'\["([^"]+)", "([^"]+)", "([^"]+)", "([^"]*)"\]', src)[:15]
+src = open(os.path.join(root, 'native/planet_crust/src/lab_square_compare_native.cpp'), encoding='utf8').read().replace('BOULDER,', '"rock_boulder_dry",')
+rows = re.findall(r'\{ "([^"]+)", "([^"]+)", "([^"]+)", "([^"]*)"', src.split('SURFACES[] = {')[1].split('};')[0])
 SKIP = {'rock_boulder_dry'}  # (already fitted to the photograph by hand)
 KEY_PREFIX = {'plate': 'plate_'}
 
@@ -54,18 +54,18 @@ for i, (label, photo, kind, baked) in enumerate(rows):
     out[key] = (mb, ma / mb, low, detail, sat)
     print(i, key, 'gain', (ma / mb).round(3), 'low %.2f detail %.2f' % (low, detail))
 
-path = os.path.join(root, 'systems/world_gen/colour_match.gd')
-text = open(path, newline='').read()
+path = os.path.join(root, 'native/planet_crust/src/bakers_native.cpp')
+text = open(path, newline='', encoding='utf8').read()
 nl = '\r\n' if '\r\n' in text else '\n'
-lines = ['const FITS := {']
+lines = ['const MatchFit MATCH_FITS[] = {']
 # surfaces with no raw bake in the folder keep their current fit (so one surface can be refitted alone)
-old = re.search(r'const FITS := \{(.*?)\n\}', text, flags=re.S).group(1)
+old = re.search(r'const MatchFit MATCH_FITS\[\] = \{(.*?)\n\};', text, flags=re.S).group(1)
 kept = [l for l in old.split(nl) if l.strip() and l.split('"')[1] not in out]
 for key, (mean, gain, low, detail, sat) in out.items():
-    lines.append('\t"%s": {"mean": Vector3(%.4f, %.4f, %.4f), "gain": Vector3(%.4f, %.4f, %.4f), "low": %.3f, "detail": %.3f, "sat": %.3f},'
+    lines.append('\t{ "%s", { %.4ff, %.4ff, %.4ff }, { %.4ff, %.4ff, %.4ff }, %.3ff, %.3ff, %.3ff },'
                  % ((key,) + tuple(mean) + tuple(gain) + (low, detail, sat)))
 lines.extend(kept)
-lines.append('}')
+lines.append('};')
 block = nl.join(lines)
-text = re.sub(r'const FITS := \{.*?\n\}', lambda m: block, text, count=1, flags=re.S)
-open(path, 'w', newline='').write(text)
+text = re.sub(r'const MatchFit MATCH_FITS\[\] = \{.*?\n\};', lambda m: block, text, count=1, flags=re.S)
+open(path, 'w', newline='', encoding='utf8').write(text)

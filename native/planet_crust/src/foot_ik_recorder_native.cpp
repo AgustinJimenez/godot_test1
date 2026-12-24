@@ -102,8 +102,7 @@ void FootIkRecorder::mark() {
 
 void FootIkRecorder::start() {
 	run_id = Time::get_singleton()->get_datetime_string_from_system(false, true).replace(" ", "T") + "_" + String::num_int64(Time::get_singleton()->get_ticks_msec());
-	Ref<Resource> script = ResourceLoader::get_singleton()->load("res://tests/manual/foot_ik/foot_ik_trace_writer.gd");
-	writer = script.is_valid() ? script->call("new", String(TRACE_PATH), WINDOW_FRAMES) : Variant();
+	writer = std::make_unique<FootIkTraceWriter>(TRACE_PATH, WINDOW_FRAMES);
 	frames = 0;
 	marks = 0;
 	say("Foot IK recording ON (F10 stop, F11 mark)");
@@ -112,7 +111,7 @@ void FootIkRecorder::start() {
 void FootIkRecorder::stop() {
 	const String where = ProjectSettings::get_singleton()->globalize_path(TRACE_PATH);
 	say(String("Foot IK recording OFF: ") + String::num_int64(frames) + " frames, " + String::num_int64(marks) + " marks -> " + where);
-	writer = Variant();
+	writer.reset();
 }
 
 void FootIkRecorder::_process(double) {
@@ -246,10 +245,8 @@ Dictionary FootIkRecorder::ik_state(Object *p_body) {
 }
 
 void FootIkRecorder::write(const Dictionary &p_frame) {
-	if (writer.get_type() == Variant::OBJECT) {
-		if (Object *w = writer) {
-			w->call("capture", JSON::stringify(p_frame));
-		}
+	if (writer) {
+		writer->capture(JSON::stringify(p_frame));
 	}
 }
 

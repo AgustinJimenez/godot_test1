@@ -3,6 +3,7 @@
 
 #include "character_store_native.h"
 #include "human_hair_native.h"
+#include "lab_human_tools_native.h"
 
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/os.hpp>
@@ -208,8 +209,7 @@ void HumanBodyLab::parse_argument(const String &a) {
 		tressfx = true;
 		tfx_library = true;
 	} else if (on("--tfx=")) {
-		const Ref<Script> bridge = ResourceLoader::get_singleton()->load("res://tests/manual/humans/tressfx_bridge.gd");
-		Dictionary options = bridge->get("options");
+		Dictionary &options = lab_tressfx::options();
 		pairs("--tfx=", [&options](const String &k, const String &v) { options[k] = v.to_float(); });
 	} else if (on("--weight=")) {
 		weight = number(a, "--weight=");

@@ -262,7 +262,7 @@ Two formulation details matter and cost the most time to get right:
 ```
 E:\Godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe --path . --headless --import
 E:\Godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe --path . --headless ^
-  -s res://tests/automated/dg_game_sample_locomotion/dg_game_sample_locomotion_test.gd
+  res://tests/automated/dg_game_sample_locomotion/dg_game_sample_locomotion_test.tscn
 E:\Temp\opencode\gdlint-venv\Scripts\gdlint.exe tests/manual/dg_game_sample_locomotion/
 ```
 

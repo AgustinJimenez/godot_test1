@@ -42,6 +42,8 @@
 #include "plant_species_native.h"
 #include "register_types.h"
 
+#include "sky3d_native.h"
+
 #include "plant_flora_tools_native.h"
 #include "planet_crust_native.h"
 #include "planet_map_ui_native.h"
@@ -154,6 +156,7 @@
 #include "gpu_cloth_native.h"
 #include "tool_trace_native.h"
 #include "tool_nodes_native.h"
+#include "register_labs.h"
 #include "tool_viewers_native.h"
 #include "human_body_lab_native.h"
 #include "planet_ik_soak_native.h"
@@ -429,6 +432,9 @@ void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(WorldScatter);
 	GDREGISTER_CLASS(TerrainChunk);
 	GDREGISTER_CLASS(WorldGenerator);
+	GDREGISTER_CLASS(SkyDome);
+	GDREGISTER_CLASS(TimeOfDay);
+	GDREGISTER_CLASS(Sky3D);
 	GDREGISTER_CLASS(WorldAtmosphere);
 	GDREGISTER_CLASS(FaunaAnimal);
 	GDREGISTER_CLASS(WorldFauna);
@@ -492,6 +498,7 @@ void initialize_planet_crust_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(ToolBuildBarkAtlas);
 	GDREGISTER_CLASS(ToolRetargetCli);
 	GDREGISTER_CLASS(ToolBuildUassetScenes);
+	register_lab_classes();
 	GDREGISTER_CLASS(GripAreaEditor);
 	GDREGISTER_CLASS(ObjectLibrary);
 	GDREGISTER_CLASS(UassetClipViewer);

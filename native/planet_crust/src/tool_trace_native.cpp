@@ -595,10 +595,6 @@ void ToolParseAll::scan(const String &p_dir, PackedStringArray &r_bad) {
 			continue;
 		}
 		const String path = p_dir.path_join(files[i]);
-		// The voxel generator extends a class only the voxel engine build has.
-		if (files[i] == "real_planet_generator.gd" && !ClassDBSingleton::get_singleton()->class_exists("VoxelGeneratorScript")) {
-			continue;
-		}
 		// load() hands back a script that failed to compile too; only can_instantiate() tells.
 		const Ref<Script> script = ResourceLoader::get_singleton()->load(path);
 		if (script.is_null() || (!script->can_instantiate() && !script->is_abstract())) {

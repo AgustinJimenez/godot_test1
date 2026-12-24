@@ -20,43 +20,43 @@ for test in test_recipe test_freedom; do
 	fi
 done
 
-out="$(timeout 300 "${GODOT}" --headless --path . -s res://tests/manual/humans/human_hair_check.gd 2>&1)"
+out="$(timeout 300 "${GODOT}" --headless --path . res://tests/manual/humans/human_hair_check.tscn 2>&1)"
 echo "${out}" | grep -a "HUMAN_HAIR_CHECK\|build times|beard 0"
 echo "${out}" | grep -aq "HUMAN_HAIR_CHECK PASS" || status=1
 
-out="$(timeout 300 "${GODOT}" --headless --path . -s res://tests/manual/humans/human_rig_check.gd 2>&1)"
+out="$(timeout 300 "${GODOT}" --headless --path . res://tests/manual/humans/human_rig_check.tscn 2>&1)"
 echo "${out}" | grep -a "HUMAN_RIG_CHECK"
 echo "${out}" | grep -aq "HUMAN_RIG_CHECK PASS" || status=1
 
-out="$(timeout 120 "${GODOT}" --headless --path . -s res://tests/manual/humans/human_cloth_native_check.gd 2>&1)"
+out="$(timeout 120 "${GODOT}" --headless --path . res://tests/manual/humans/human_cloth_native_check.tscn 2>&1)"
 echo "${out}" | grep -a "HUMAN_CLOTH_NATIVE_CHECK"
 echo "${out}" | grep -aq "HUMAN_CLOTH_NATIVE_CHECK PASS" || status=1
 
-out="$(timeout 120 "${GODOT}" --headless --path . -s res://tests/manual/humans/hair_style_store_check.gd 2>&1)"
+out="$(timeout 120 "${GODOT}" --headless --path . res://tests/manual/humans/hair_style_store_check.tscn 2>&1)"
 echo "${out}" | grep -a "HAIR_STYLE_STORE_CHECK"
 echo "${out}" | grep -aq "HAIR_STYLE_STORE_CHECK PASS" || status=1
 
-out="$(timeout 120 "${GODOT}" --headless --path . -s res://tests/manual/humans/human_body_hair_check.gd 2>&1)"
+out="$(timeout 120 "${GODOT}" --headless --path . res://tests/manual/humans/human_body_hair_check.tscn 2>&1)"
 echo "${out}" | grep -a "HUMAN_BODY_HAIR_CHECK"
 echo "${out}" | grep -aq "HUMAN_BODY_HAIR_CHECK PASS" || status=1
 
-out="$(timeout 120 "${GODOT}" --headless --path . -s res://tests/manual/humans/human_brows_native_check.gd 2>&1)"
+out="$(timeout 120 "${GODOT}" --headless --path . res://tests/manual/humans/human_brows_native_check.tscn 2>&1)"
 echo "${out}" | grep -a "HUMAN_BROWS_CHECK PASS\|HUMAN_BROWS_CHECK FAIL"
 echo "${out}" | grep -aq "HUMAN_BROWS_CHECK PASS" || status=1
 
-out="$(timeout 120 "${GODOT}" --headless --path . -s res://tests/manual/humans/human_eyes_check.gd 2>&1)"
+out="$(timeout 120 "${GODOT}" --headless --path . res://tests/manual/humans/human_eyes_check.tscn 2>&1)"
 echo "${out}" | grep -a "HUMAN_EYES_CHECK PASS\|HUMAN_EYES_CHECK FAIL"
 echo "${out}" | grep -aq "HUMAN_EYES_CHECK PASS" || status=1
 
-out="$(timeout 120 "${GODOT}" --headless --path . -s res://tests/manual/humans/human_avatar_check.gd 2>&1)"
+out="$(timeout 120 "${GODOT}" --headless --path . res://tests/manual/humans/human_avatar_check.tscn 2>&1)"
 echo "${out}" | grep -a "HUMAN_AVATAR_CHECK PASS\|HUMAN_AVATAR_CHECK FAIL"
 echo "${out}" | grep -aq "HUMAN_AVATAR_CHECK PASS" || status=1
 
-out="$(timeout 120 "${GODOT}" --headless --path . -s res://tests/manual/humans/character_store_check.gd 2>&1)"
+out="$(timeout 120 "${GODOT}" --headless --path . res://tests/manual/humans/character_store_check.tscn 2>&1)"
 echo "${out}" | grep -a "CHARACTER_STORE_CHECK"
 echo "${out}" | grep -aq "CHARACTER_STORE_CHECK PASS" || status=1
 
-out="$(timeout 120 "${GODOT}" --headless --fixed-fps 60 --path . -s res://tests/manual/humans/human_sway_check.gd 2>&1)"
+out="$(timeout 120 "${GODOT}" --headless --fixed-fps 60 --path . res://tests/manual/humans/human_sway_check.tscn 2>&1)"
 echo "${out}" | grep -a "HUMAN_SWAY_CHECK"
 echo "${out}" | grep -aq "HUMAN_SWAY_CHECK PASS" || status=1
 

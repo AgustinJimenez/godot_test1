@@ -301,7 +301,7 @@ User: "use 5 mins loop to remind you to continue, try to use native cpp, is fast
   (`scripts/install_voxel_planet_module.sh`, then rebuild the engine: `scons platform=windows target=editor precision=double arch=x86_64 d3d12=yes debug_symbols=no`, ~18 s incremental).
   Why a module and not a GDExtension: a GDExtension needs godot-cpp bindings regenerated from the voxel engine's API dump (the voxel classes are not in godot-cpp-double's) and the
   voxel generator classes are not meant to be extended that way; a module subclasses `VoxelGenerator` directly and calls the planet's native `PlanetNoise.heights_of` by name (one call a block).
-  The stock engine does not have the class: the lab and the walking test fall back to the GDScript generator (`--voxel-gdscript` / `--gdscript-gen` force it).
+  The stock engine does not have the class: the lab and the walking test no longer have a GDScript generator to fall back to (removed 2026-12-24, with `--voxel-gdscript` / `--gdscript-gen`).
 - GOTCHA that cost an hour: the voxel module adds its option defines (`VOXEL_ENABLE_GPU`, ...) only to its OWN build environment, and its headers change layout with them. A class derived
   from `VoxelGenerator` built without them SEGFAULTS when assigned to a terrain (`_terrain.set("generator", g)`). The module's SCsub calls the voxel module's `common.get_sources(env)` for the defines.
 - Properties: `radius`, `noise` (the lab's `PlanetNoise`), `frame` (Basis, the walking test), `exact_lods` (1), `mid_lods` (3), `lattice_mid` (2), `lattice_far` (4), `caves`, `cave_seed`;

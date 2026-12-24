@@ -1,5 +1,6 @@
 // LabIkTunePanel: recording the ticks, showing a recorded one (pose, markers, lines and overlay), and the panel's test hooks (--ik-tune-replaytest, -dump).
 
+#include "lab_foot_ik_native.h"
 #include "lab_ik_tune_state.h"
 
 #include <godot_cpp/classes/base_material3d.hpp>
@@ -9,7 +10,6 @@
 #include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/classes/scene_tree.hpp>
-#include <godot_cpp/classes/script.hpp>
 #include <godot_cpp/classes/skeleton3d.hpp>
 #include <godot_cpp/classes/skeleton_modifier3d.hpp>
 #include <godot_cpp/classes/time.hpp>
@@ -38,18 +38,12 @@ Node3D *LabIkTunePanel::lab_player() const {
 	return Object::cast_to<Node3D>((Object *)get_parent()->get("player"));
 }
 
-// (the session runner's shared text: a static variable of a script)
-Object *LabIkTunePanel::lab_session() const {
-	const Ref<Script> script = ResourceLoader::get_singleton()->load("res://tests/manual/foot_ik_v2/foot_ik_v2_session.gd");
-	return script.ptr();
-}
-
 String LabIkTunePanel::session_detail() const {
-	return lab_session()->get("detail");
+	return LabSession::get().detail; // (the session runner's shared text)
 }
 
 void LabIkTunePanel::session_set_detail(const String &p_text) const {
-	lab_session()->set("detail", p_text);
+	LabSession::get().detail = p_text;
 }
 
 void LabIkTunePanel::navigate(int64_t p_tick) { // show a tick: a recorded one at once, any other by re-running the walk (the scene reloads, see go_to)

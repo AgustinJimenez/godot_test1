@@ -2,6 +2,8 @@
 
 // The climb area of the general playground (it was general_playground_climb.gd); see the .cpp.
 
+#include "lab_climb_course_native.h"
+
 #include <godot_cpp/classes/label.hpp>
 #include <godot_cpp/classes/node.hpp>
 #include <godot_cpp/classes/node3d.hpp>
@@ -16,7 +18,7 @@ namespace godot {
 class LabClimbSection : public Node {
 	GDCLASS(LabClimbSection, Node)
 
-	Object *course = nullptr;
+	ClimbCourse *course = nullptr;
 	Node3D *player = nullptr;
 	int64_t frames = 0, fps_frames = 0, pool_hard = 0;
 	int waits = 2;

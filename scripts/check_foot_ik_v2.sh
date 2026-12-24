@@ -95,14 +95,12 @@ run "Project checks" "Project checks passed" \
 run "Foot IK v2 slope sweep (still or slide, never walk)" "FOOT_IK_V2_SLOPE_SWEEP PASS" 	godot --headless --fixed-fps 60 --path "$project_dir" 	res://tests/manual/foot_ik_v2/foot_ik_v2_slope_sweep.tscn
 
 run "Foot IK v2 solver regression" "FOOT_IK_V2_SOLVER_CHECK PASS" \
-	godot --headless --path "$project_dir" --script \
-	res://tests/manual/foot_ik_v2/foot_ik_v2_solver_check.gd
+	godot --headless --path "$project_dir" res://tests/manual/foot_ik_v2/foot_ik_v2_solver_check.tscn
 
-run "Torch arm hold (stays up while the chest twists; switches on from influence 0)" "TORCH_ARM_CHECK PASS" 	godot --headless --path "$project_dir" --script 	res://tests/manual/player/torch_arm_check.gd
+run "Torch arm hold (stays up while the chest twists; switches on from influence 0)" "TORCH_ARM_CHECK PASS" 	godot --headless --path "$project_dir" res://tests/manual/player/torch_arm_check.tscn
 
 run "Foot IK v2 native maths (matches the GDScript; SKIP when not built)" "FOOT_IK_V2_NATIVE_CHECK \(PASS\|SKIP\)" \
-	godot --headless --path "$project_dir" --script \
-	res://tests/manual/foot_ik_v2/foot_ik_v2_native_check.gd
+	godot --headless --path "$project_dir" res://tests/manual/foot_ik_v2/foot_ik_v2_native_check.tscn
 
 # (the lab on the UAL walk was dropped: the game plays the temp walk, and the stairs' walk pace is now the clip's own, AGENT_TASKS/113: the UAL walk on stairs is a clip nobody sees at a pace nobody uses. The lab below walks the real one)
 

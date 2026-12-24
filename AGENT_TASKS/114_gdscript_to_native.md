@@ -32,7 +32,7 @@ script is deleted. Commit and push only when the user asks.
 - Fixed on the way: `HumanAvatarHairJob` was freed while its worker thread still grew the hair (crash when switching characters
   quickly). It now waits for the task before being deleted.
 - [x] **Voxel lab** (`tests/manual/voxel`): `LabVoxelGround`, `VoxelRealPlanet`, `VoxelWalk`. Not committed. Compared on the double engine, windowed.
-  `real_planet_generator.gd` stays: it extends the engine module class `VoxelGeneratorScript`, which a GDExtension cannot subclass
+  `real_planet_generator.gd` stayed then: it extends the engine module class `VoxelGeneratorScript`, which a GDExtension cannot subclass
   (the module's C++ `VoxelGeneratorPlanet` is what the lab uses). Not checked: G/H/F5 keys, `--voxel-save`, the colour window by eye.
   The game can hang on quit after a `--voxel` check (seen with the old script too).
 
@@ -43,19 +43,29 @@ script is deleted. Commit and push only when the user asks.
 - [x] GPU cloth gizmos (`editor_cloth_gizmo_native.cpp`): 46 line-geometry checks, 0 differences. Not looked at in the editor viewport.
 - [x] MCP editor bridge (`editor_mcp_bridge_native.cpp`): 51 of 52 replies identical to the script bridge in a temporary headless editor
   (only the `reload_bridge` text differs). No live reload any more. `project.godot` no longer lists `mcp_bridge` (that one line).
-- [ ] `tests/` (~43,000 lines): left in GDScript by the user's choice, except what runs every frame in a lab the user plays:
+- [x] `tests/`: first left in GDScript by the user's choice; ported on 2026-12-24 when the user asked for all of it. Every scene keeps its path, a former `-s script.gd` is now
+  the scene of the same name (older task files still say `.gd`). Code: `lab_*_native`, `check_*_native`, base classes `LabCheck` and the coroutine helper `lab_script.h` (C++20),
+  registered in `register_labs.cpp`. Each group was run old against new. Not committed. Earlier pieces:
   - [x] `general_playground.gd` trace recorder, foot markers and their measurements (`lab_foot_probe*.cpp`): 990 trace rows identical to the script
     (one field 9 nm apart); 15 -> 59.6 fps under Play with the saved character (its sole has ~9000 vertices, the default one ~400).
   - [x] Rest of the general playground: the lab itself (`lab_gp_*.cpp`), the climb section, the tuning panel (`lab_ik_tune_*.cpp`) and the
     stations (`lab_station_*.cpp`); the eight scripts are deleted. Compared with the scripts: the walk check and a sideways-walk check print
     identical logs, the foot IK suite gives the same PASS/FAIL lines and figures (ragdoll and station lines differ from the ragdoll fix),
     the panel's four headless tests match.
-- `real_planet_generator.gd`: cannot be ported (it extends an engine module class).
+- [x] `real_planet_generator.gd`: deleted. Its C++ twin is the engine module's `VoxelGeneratorPlanet`, now the only generator (`--voxel-gdscript` and `--gdscript-gen` are gone; the walk test
+  gave the same result with both).
+
+- [x] Sky3D (`addons/sky_3d/src`, 7 scripts, 2,548 lines; the procedural world's default sky): now `sky3d_*.cpp` with the same class, property and signal
+  names (`Sky3D`, `SkyDome`, `TimeOfDay`). The addon folder keeps the shaders, textures and license; `plugin.cfg` is gone (native classes need no plugin).
+  Checked against the scripts with a 76,669-line dump (all properties, shader parameters, lights and signals over dates, places and hours) on both engines:
+  equal to rounding; pictures at 6 hours x 3 directions differ by 0.5/255 or less on average. One intended difference: `wind_direction` keeps the angle that was
+  set even when it is a full turn away from -180..180 (the script's comparison flipped with rounding). Updates of the add-on now have to be ported by hand.
 
 ## Not to be ported
 
-- Third-party addons: `godot_ai` (~59,000 lines, editor plugin), `sky_3d` (~2,500 lines).
-- The user's untracked work in progress (animation and climbing tools and labs).
+- `addons/godot_ai` (161 files, a third-party editor plugin that updates itself): the user decided on 2026-12-24 to leave it alone for now. A started port is parked,
+  unused and untested, in `native/godot_ai` (its README has the state) and `tools/gd_to_cpp`.
+- (The user's untracked animation scripts were ported too; the originals are in `../godot_test1_old_gdscript`.)
 
 ## Notes
 
