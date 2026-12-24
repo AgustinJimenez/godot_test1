@@ -115,8 +115,8 @@ Ref<Animation> PlayerStairClips::retargeted(const Ref<AnimationLibrary> &p_libra
 	const bool up = p_name == StringName("unarmed_stair_up");
 	const String path = String("res://assets/models/stair_clips/") + String(up ? "Walking Up The Stairs.fbx" : "Descending Stairs.fbx");
 	Skeleton3D *skeleton = Object::cast_to<Skeleton3D>((Object *)p_body->get("skeleton"));
-	if (skeleton == nullptr || skeleton->find_bone("Hips") >= 0 || !p_library->has_animation("unarmed_walk")) {
-		return Ref<Animation>(); // a Mixamo-named character plays the .res as it is
+	if (skeleton == nullptr || !p_library->has_animation("unarmed_walk")) {
+		return Ref<Animation>();
 	}
 	const Variant map = p_body->get("_target_humanoid_map");
 	const Dictionary map_dict = map;
@@ -137,14 +137,10 @@ void PlayerStairClips::add_to(const Ref<AnimationLibrary> &p_library, Object *p_
 		PlayerTempWalk::apply(p_library, p_body); // the Mixamo walk
 	}
 	const char *names[2] = { "unarmed_stair_up", "unarmed_stair_down" };
-	const char *files[2] = { "stair_walk_up", "stair_walk_down" };
 	for (int i = 0; i < 2; i++) {
 		Ref<Animation> clip;
 		if (p_body != nullptr) {
 			clip = retargeted(p_library, p_body, names[i]);
-		}
-		if (clip.is_null()) { // the .res clips are named for a Mixamo-named skeleton and animate nothing on any other (the UAL one)
-			clip = ResourceLoader::get_singleton()->load(String("res://assets/models/stair_clips/") + String(files[i]) + String(".res"));
 		}
 		if (clip.is_valid()) {
 			p_library->add_animation(names[i], clip);

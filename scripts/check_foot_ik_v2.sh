@@ -79,8 +79,8 @@ snap_check() {
 	fi
 }
 
-# The checks' limits were measured on the profile's catalog character (the default MotusMan mesh sinks its soles 3.7 cm below the origin and fails ~9 of them): only the saved
-# parametric human (HumanAvatar) is switched off, so the results do not depend on whether this machine has one. PLAYER_STOCK_CHARACTER=1 forces the default mesh.
+# The checks' limits were measured on the profile's catalog character (a Superhero body): only the saved
+# parametric human (HumanAvatar) is switched off, so the results do not depend on whether this machine has one. PLAYER_STOCK_CHARACTER=1 forces the default human.
 export PLAYER_HUMAN_CHARACTER=
 
 # A stale script-class cache (a class_name added since the editor last ran) makes the avatar fail to compile and the whole suite silently runs on the fallback player.

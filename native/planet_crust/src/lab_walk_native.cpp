@@ -5,7 +5,7 @@
 
 #include <godot_cpp/classes/animation_library.hpp>
 #include <godot_cpp/classes/button.hpp>
-#include <godot_cpp/classes/canvas_layer.hpp>
+#include <godot_cpp/classes/grid_container.hpp>
 #include <godot_cpp/classes/h_box_container.hpp>
 #include <godot_cpp/classes/input_event_key.hpp>
 #include <godot_cpp/classes/input_event_mouse_button.hpp>
@@ -19,6 +19,7 @@ using namespace godot;
 namespace {
 constexpr double MAX_STAIR_CYCLES = 8.0;
 constexpr double RIG_LIFT_RATE = 1.2; // m/s (a tread is 0.18 m at once: without it the body of a rig that only plays its clip hops)
+constexpr double FEET_APART = 0.85; // of the distance between the hip joints
 const char *const REFERENCES = "references/";
 
 Ref<StandardMaterial3D> flat_paint(const Color &p_color) {
@@ -55,6 +56,7 @@ CheckBox *add_box(Node *p_list, const String &p_text, bool p_on, const Callable 
 
 void WalkLab::_ready() {
 	build_stage();
+	body.choose(this);
 	build_character();
 	build_reference();
 	build_joints();
@@ -70,7 +72,9 @@ void WalkLab::_physics_process(double p_delta) {
 	if (playing && moving) {
 		advance_moving(p_delta);
 	} else if (playing) {
-		set_frame(frame + p_delta * 60.0 * speed);
+		const double next = frame + p_delta * 60.0 * speed_now(walk->walked);
+		laps += Math::floor(next / FRAMES);
+		set_frame(next);
 	}
 }
 
@@ -147,13 +151,13 @@ void WalkLab::build_stage() {
 }
 
 void WalkLab::build_character() {
-	character = lab_scene<Node3D>(WALK_IDLE_MODEL);
-	character->set_name("MotusMan");
+	character = body.make(true);
+	character->set_name("Human");
 	character->set_rotation(Vector3(0.0, Math_PI, 0.0)); // (as in player.tscn)
 	add_child(character);
 	skeleton = Object::cast_to<Skeleton3D>(character->find_child("Skeleton3D", true, false));
 	AnimationPlayer *player = Object::cast_to<AnimationPlayer>(character->find_child("AnimationPlayer", true, false));
-	player->play("W1_Stand_Relaxed_Idle_IPC"); // one still pose: a frame is always the same however it is reached
+	player->play(WALK_IDLE); // one still pose: a frame is always the same however it is reached
 	player->advance(0.0);
 	player->pause();
 	walk = memnew(WalkLabModifier);
@@ -161,9 +165,11 @@ void WalkLab::build_character() {
 	walk->bank = &bank;
 	walk->on_pose = [this]() { trace.capture(character, walk); };
 	for (int side = 0; side < 2; side++) {
-		walk->neutral[side] = skeleton->get_bone_global_pose(skeleton->find_bone(WALK_JOINT_NAMES[side * 4 + WALK_ANKLE])).origin;
+		walk->neutral[side] = skeleton->get_bone_global_pose(walk_bone(skeleton, WALK_JOINT_NAMES[side * 4 + WALK_ANKLE])).origin;
 	}
+	stand_level();
 	skeleton->add_child(walk);
+	skeleton->move_child(walk, 0); // (before the human's own correctives, which follow the pose)
 	marks = memnew(WalkStepMarks);
 	marks->set_name("FootstepPlanDebug");
 	marks->walk = walk;
@@ -172,9 +178,28 @@ void WalkLab::build_character() {
 	skeleton->advance(0.0); // (or the first picture has the bind pose)
 }
 
+// The human stands with his feet flat and side by side under his hips, each with its own shoe on the floor: his idle has one foot ahead, which the walk would keep in every step.
+void WalkLab::stand_level() {
+	const std::vector<Transform3D> level = walk_level_poses(skeleton);
+	WalkShoes shoes;
+	shoes.prepare(character, skeleton);
+	const std::array<double, 2> low = shoes.sample(skeleton, level);
+	double ahead = 0.0;
+	for (int side = 0; side < 2; side++) {
+		ahead += skeleton->get_bone_global_pose(walk_bone(skeleton, WALK_JOINT_NAMES[side * 4 + WALK_HIP])).origin.z * 0.5;
+	}
+	for (int side = 0; side < 2; side++) {
+		const int ankle = walk_bone(skeleton, WALK_JOINT_NAMES[side * 4 + WALK_ANKLE]);
+		const double hip_x = skeleton->get_bone_global_rest(walk_bone(skeleton, WALK_JOINT_NAMES[side * 4 + WALK_HIP])).origin.x;
+		walk->neutral[side] = Vector3(hip_x * FEET_APART, level[ankle].origin.y - low[side], ahead);
+		walk->level_foot[side] = level[ankle].basis;
+	}
+	walk->knees_ahead = true;
+}
+
 void WalkLab::build_reference() {
-	ERR_FAIL_COND_MSG(!bank.build(this, skeleton), "Procedural walk lab: could not build reference pose bank");
-	reference = lab_scene<Node3D>(WALK_IDLE_MODEL);
+	ERR_FAIL_COND_MSG(!bank.build(this, body, skeleton), "Procedural walk lab: could not build reference pose bank");
+	reference = body.make(false);
 	reference->set_rotation(Vector3(0.0, Math_PI, 0.0));
 	reference->set_position(Vector3(LANE, 0.0, 0.0));
 	add_child(reference);
@@ -208,12 +233,13 @@ void WalkLab::build_joints() {
 // --- the walk ---
 
 double WalkLab::travel_per_cycle() const {
-	return !walk->on_stair && mode != WALK_ORIGINAL ? bank.travel(mode) : walk->travel();
+	return walk_is_flat(mode) ? bank.travel(mode) : walk->travel(); // (as its feet are planned)
 }
 
 void WalkLab::set_frame(double p_frame) {
 	frame = Math::fposmod(p_frame, (double)FRAMES);
 	walk->phase = Math::fposmod(frame * Math_TAU / 60.0, Math_TAU);
+	walk->walked = moving ? travelled : laps * (FRAMES / 60.0) + frame / 60.0;
 	pose_reference();
 	frame_slider->set_value_no_signal(Math::round(frame));
 	update_info();
@@ -252,7 +278,8 @@ void WalkLab::select_mode(int p_mode) {
 		}
 	}
 	metrics.start(mode);
-	walk->bob = mode == WALK_ORIGINAL ? 0.025 : 0.0; // (a clip has its own)
+	walk->bob = mode == WALK_ORIGINAL ? 0.025 : 0.0; // (a clip has its own; so has the style)
+	style_panel->set_visible(mode == WALK_ORIGINAL);
 	if (mode == WALK_ORIGINAL) {
 		reference_player->stop();
 	}
@@ -272,14 +299,17 @@ void WalkLab::set_speed(double p_speed) {
 	speed_slider->set_value_no_signal(p_speed);
 	speed = speed_slider->get_value(); // (as the slider rounds it)
 	for (Parameter &parameter : parameters) {
-		parameter.initial = parameter.slider == speed_slider ? speed : parameter.initial;
+		if (parameter.slider == speed_slider) {
+			parameter.initial = parameter.plain = speed;
+			name_parameter(parameter);
+		}
 	}
 }
 
 void WalkLab::advance_moving(double p_delta) {
 	const bool plain_stair = walk->on_stair && !course;
 	const double before = travelled;
-	travelled = plain_stair ? MIN(MAX_STAIR_CYCLES, travelled + p_delta * speed) : travelled + p_delta * speed;
+	travelled = plain_stair ? MIN(MAX_STAIR_CYCLES, travelled + p_delta * speed_now(travelled)) : travelled + p_delta * speed_now(travelled);
 	Vector3 at = character->get_global_position();
 	at.z -= (travelled - before) * travel_per_cycle();
 	double height = walk->root_height(at.z);
@@ -315,7 +345,7 @@ void WalkLab::follow_floor() {
 
 void WalkLab::set_moving(bool p_moving) {
 	moving = p_moving;
-	travelled = 0.0;
+	travelled = laps = 0.0;
 	const double z = course ? course->start_z + WalkCourse::APPROACH : walk->on_stair ? 1.4 : 0.0;
 	character->set_global_position(Vector3(0.0, walk->root_height(z), z));
 	follow_floor();
@@ -337,6 +367,7 @@ void WalkLab::spawn_course() {
 	walk->course = nullptr;
 	course = std::make_unique<WalkCourse>(character->get_global_position().z);
 	walk->course = course.get();
+	walk->replan();
 	trace.begin();
 	course->build(stairs);
 	stairs->set_visible(true);
@@ -449,28 +480,102 @@ void WalkLab::build_ui() {
 	joint_label = add_label(list, String(), 52.0);
 	metric_label = add_label(list, String(), 52.0);
 	add_label(list, "Drag empty space: orbit   Wheel: zoom   Space: pause\nIn-place: scrub/step both ways   Moving: step forward/reset");
+	build_style_ui(layer);
 	update_camera();
 	update_info();
 }
 
-HSlider *WalkLab::add_parameter(VBoxContainer *p_list, const String &p_title, double p_low, double p_high, double *p_value) {
-	add_label(p_list, p_title);
+// What makes it look like a person: only of the walk that is made.
+void WalkLab::build_style_ui(CanvasLayer *p_layer) {
+	style_panel = memnew(PanelContainer);
+	style_panel->set_anchors_and_offsets_preset(Control::PRESET_TOP_RIGHT);
+	style_panel->set_h_grow_direction(Control::GROW_DIRECTION_BEGIN);
+	style_panel->set_offset(SIDE_TOP, 16.0);
+	style_panel->set_offset(SIDE_RIGHT, -16.0);
+	p_layer->add_child(style_panel);
+	VBoxContainer *list = memnew(VBoxContainer);
+	style_panel->add_child(list);
+	style_box = add_box(list, "Natural motion (off: the plain walk)", walk->style.on, callable_mp(this, &WalkLab::on_style));
+	GridContainer *grid = memnew(GridContainer);
+	grid->set_columns(2);
+	list->add_child(grid);
+	WalkStyle &style = walk->style;
+	add_parameter(grid, "Foot roll", 0.0, 1.5, &style.foot_roll);
+	add_parameter(grid, "Step width", 0.3, 1.3, &style.width);
+	add_parameter(grid, "Hip turn (deg)", 0.0, 12.0, &style.pelvis_turn, 0.1);
+	add_parameter(grid, "Hip tilt (deg)", 0.0, 8.0, &style.pelvis_tilt, 0.1);
+	add_parameter(grid, "Hip sway (m)", 0.0, 0.06, &style.sway, 0.001);
+	add_parameter(grid, "Hip bob (m)", 0.0, 0.07, &style.bob, 0.001);
+	add_parameter(grid, "Torso turn (deg)", 0.0, 15.0, &style.chest_turn, 0.1);
+	add_parameter(grid, "Lean ahead (deg)", -5.0, 12.0, &style.lean, 0.1);
+	add_parameter(grid, "Steady head", 0.0, 1.0, &style.head_steady);
+	add_parameter(grid, "Elbow bend (deg)", 0.0, 50.0, &style.elbow, 0.5);
+	add_parameter(grid, "Arm lag (% of cycle)", 0.0, 12.0, &style.arm_lag, 0.1);
+	add_parameter(grid, "Loose hands", 0.0, 1.0, &style.loose_hands);
+	add_parameter(grid, "Vary arms", 0.0, 1.0, &style.arm_variety);
+	add_parameter(grid, "Vary steps", 0.0, 1.0, &style.step_variety);
+	add_parameter(grid, "Vary pace", 0.0, 1.0, &style.pace);
+	add_parameter(grid, "Vary torso + head", 0.0, 1.0, &style.drift);
+	add_parameter(grid, "Left / right uneven", 0.0, 1.0, &style.uneven);
+	add_parameter(grid, "Look aside (deg)", 0.0, 45.0, &style.glance, 0.5);
+	add_parameter(grid, "Steps between looks", 6.0, 60.0, &style.glance_steps, 1.0);
+	add_button(list, "Another variation", callable_mp(this, &WalkLab::on_new_variation));
+}
+
+HSlider *WalkLab::add_parameter(Container *p_list, const String &p_title, double p_low, double p_high, double *p_value, double p_step) {
+	Label *name = add_label(p_list);
 	HSlider *slider = memnew(HSlider);
 	slider->set_min(p_low);
 	slider->set_max(p_high);
-	slider->set_step(0.01);
+	slider->set_step(p_step);
 	slider->set_value(*p_value);
+	slider->set_custom_minimum_size(Vector2(190.0, 0.0));
+	slider->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	slider->connect("value_changed", callable_mp(this, &WalkLab::on_parameter).bind((int)parameters.size()));
 	p_list->add_child(slider);
-	parameters.push_back({ slider, *p_value, p_value });
+	const double plain = p_value == &walk->stride ? WalkLabModifier::PLAIN_STRIDE : p_value == &walk->arm_swing ? WalkLabModifier::PLAIN_ARM_SWING : *p_value;
+	parameters.push_back({ slider, *p_value, p_value, plain, name, p_title });
+	name_parameter(parameters.back());
 	return slider;
+}
+
+void WalkLab::name_parameter(const Parameter &p_parameter) {
+	p_parameter.name->set_text(vformat("%s  %s", p_parameter.title, String::num(p_parameter.slider->get_value(), 3)));
+}
+
+void WalkLab::on_parameter(double p_value, int p_index) {
+	*parameters[p_index].value = p_value;
+	name_parameter(parameters[p_index]);
+	if (!playing) {
+		skeleton->advance(0.0);
+	}
 }
 
 void WalkLab::on_reset_parameters() {
 	for (Parameter &parameter : parameters) {
-		parameter.slider->set_value_no_signal(parameter.initial);
+		parameter.slider->set_value_no_signal(walk->style.on ? parameter.initial : parameter.plain);
 		*parameter.value = parameter.slider->get_value();
+		name_parameter(parameter);
 	}
+	if (!playing) {
+		skeleton->advance(0.0);
+	}
+}
+
+// With the stride and the arms that go with it: the plain walk keeps its own.
+void WalkLab::on_style(bool p_on) {
+	walk->style.on = p_on;
+	for (Parameter &parameter : parameters) {
+		if (parameter.plain != parameter.initial && parameter.slider != speed_slider) {
+			parameter.slider->set_value(p_on ? parameter.initial : parameter.plain);
+		}
+	}
+	set_moving(moving);
+}
+
+void WalkLab::on_new_variation() {
+	walk->style.seed++;
+	walk->replan();
 	if (!playing) {
 		skeleton->advance(0.0);
 	}

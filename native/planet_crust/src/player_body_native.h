@@ -69,7 +69,6 @@ public:
 	Ref<AnimationLibrary> _lib;
 	bool generated_idle_enabled = false;
 	Variant _idle_variation; // PlayerIdleVariation (GDScript RefCounted)
-	Ref<Animation> _held_pose;
 	Object *_look_pose_modifier = nullptr; // PlayerLookPoseModifier
 	Object *_hand_grip_modifier = nullptr; // PlayerHandGripModifier
 	Object *_torch_arm_modifier = nullptr; // PlayerTorchArmModifier
@@ -133,7 +132,6 @@ public:
 	X(stair_balance_offset, double, Variant::FLOAT) \
 	X(_lib, Ref<AnimationLibrary>, Variant::OBJECT) \
 	X(_idle_variation, Variant, Variant::NIL) \
-	X(_held_pose, Ref<Animation>, Variant::OBJECT) \
 	X(_look_pose_modifier, Object *, Variant::OBJECT) \
 	X(_hand_grip_modifier, Object *, Variant::OBJECT) \
 	X(_torch_arm_modifier, Object *, Variant::OBJECT) \
@@ -248,14 +246,13 @@ public:
 	void _apply_stored_profile_cosmetics();
 	void _build_character_visuals();
 	bool _is_arm_track(const NodePath &p_path) const;
-	Ref<Animation> _retarget_clip(const String &p_path, const StringName &p_anim_name, const Ref<Animation> &p_held_pose, bool p_force_loop = false);
+	Ref<Animation> _retarget_clip(const String &p_path, const StringName &p_anim_name, bool p_force_loop = false);
 	void _update_action_contact();
 	StringName _slope_walk(const StringName &p_target, double p_delta);
 	void _setup_generated_idle();
 	void _play_motion(const StringName &p_target, double p_blend_time, double p_speed = 1.0);
 	double _stride_phase(const String &p_from, const String &p_to) const;
 	int _clip_strides(const String &p_clip) const;
-	void _apply_skin_texture_fallback();
 	void _setup_held_flashlight();
 	Dictionary _load_flashlight_grip_pose() const;
 	void _fit_palm_held_model(Object *p_item);

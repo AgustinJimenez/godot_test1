@@ -3,8 +3,9 @@
 // The procedural walk lab (tests/manual/procedural_walk/procedural_walk_lab.tscn): a walk made from an idle pose, or taken from a source clip with its feet held where they land, on flat ground, on a stair or over a course
 // of stairs. It opens walking; the panel has the source, the parameters and the frame. docs/procedural_walk_experiment.md has what was tried and measured.
 //   godot --headless --fixed-fps 60 --path . res://tests/manual/procedural_walk/procedural_walk_lab.tscn -- --lab-check
-// Checks (one a run; they quit with 0 or 1): --lab-check --moving-check --reference-check --profile-check --pose-match-check --flat-mesh-check --infinite-check --stair-check --toe-check --clip-check
-//   --course-check [--course-walk-only | --course-original-only]; and reports: --stair-source-report --contact-report --source-report
+// The body is the general playground's: the saved human. A check takes the default male, whose the limits are (--saved-character: with the saved one).
+// Checks (one a run; they quit with 0 or 1): --lab-check --moving-check --reference-check --profile-check --pose-match-check --flat-mesh-check --infinite-check --stair-check --toe-check --clip-check --natural-check
+//   --course-check [--course-walk-only | --course-original-only | --course-only=NAME]; and reports: --stair-source-report --contact-report --source-report
 
 #include "foot_ik_trace_writer_native.h"
 #include "lab_script.h"
@@ -12,7 +13,9 @@
 
 #include <godot_cpp/classes/animation_player.hpp>
 #include <godot_cpp/classes/camera3d.hpp>
+#include <godot_cpp/classes/canvas_layer.hpp>
 #include <godot_cpp/classes/check_box.hpp>
+#include <godot_cpp/classes/container.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/h_slider.hpp>
 #include <godot_cpp/classes/immediate_mesh.hpp>
@@ -132,6 +135,9 @@ class WalkLab : public Node3D {
 		HSlider *slider;
 		double initial;
 		double *value;
+		double plain; // of the walk with no style; the same as `initial` for what it does not have
+		Label *name;
+		String title;
 	};
 
 	Node3D *character = nullptr, *reference = nullptr, *floor = nullptr, *stairs = nullptr;
@@ -139,6 +145,7 @@ class WalkLab : public Node3D {
 	AnimationPlayer *reference_player = nullptr;
 	WalkLabModifier *walk = nullptr;
 	WalkStepMarks *marks = nullptr;
+	WalkBody body;
 	WalkBank bank;
 	std::unique_ptr<WalkCourse> course;
 	WalkRawActor raw;
@@ -148,11 +155,12 @@ class WalkLab : public Node3D {
 
 	int mode = WALK_ORIGINAL;
 	bool playing = true, moving = false, dragging = false, show_reference = false, show_joints = true;
-	double speed = 1.0, frame = 0.0, travelled = 0.0, reference_lift = 0.0; // cycles/s, frames, cycles, m
+	double speed = 1.0, frame = 0.0, laps = 0.0, travelled = 0.0, reference_lift = 0.0; // cycles/s, frames, cycles, m
 	double yaw = Math_PI * 0.5, pitch = 0.12, distance = 3.7;
 
 	Camera3D *camera = nullptr;
-	PanelContainer *panel = nullptr;
+	PanelContainer *panel = nullptr, *style_panel = nullptr;
+	CheckBox *style_box = nullptr;
 	Label *info = nullptr, *joint_label = nullptr, *metric_label = nullptr;
 	HSlider *frame_slider = nullptr, *speed_slider = nullptr;
 	CheckBox *moving_box = nullptr, *raw_box = nullptr;
@@ -164,10 +172,14 @@ class WalkLab : public Node3D {
 
 	void build_stage();
 	void build_character();
+	void stand_level();
 	void build_reference();
 	void build_joints();
 	void build_ui();
-	HSlider *add_parameter(VBoxContainer *p_list, const String &p_title, double p_low, double p_high, double *p_value);
+	void build_style_ui(CanvasLayer *p_layer);
+	HSlider *add_parameter(Container *p_list, const String &p_title, double p_low, double p_high, double *p_value, double p_step = 0.01);
+	void name_parameter(const Parameter &p_parameter);
+	double speed_now(double p_cycles) const { return speed * (mode == WALK_ORIGINAL && walk->style.on ? walk->style.pace_at(p_cycles) : 1.0); }
 	void set_speed(double p_speed); // and its slider's default
 
 	double travel_per_cycle() const;
@@ -188,7 +200,9 @@ class WalkLab : public Node3D {
 	void on_show_raw(bool p_on);
 	void on_show_marks(bool p_on) { marks->show_marks(p_on); }
 	void on_show_joints(bool p_on) { show_joints = p_on; }
-	void on_parameter(double p_value, int p_index) { *parameters[p_index].value = p_value; }
+	void on_parameter(double p_value, int p_index);
+	void on_style(bool p_on);
+	void on_new_variation();
 	void on_reset_parameters();
 	void reset_walk() { set_moving(moving); }
 	void spawn_course();
@@ -209,6 +223,7 @@ class WalkLab : public Node3D {
 	LabValue<bool> infinite_check();
 	LabValue<bool> toe_check();
 	LabValue<bool> clip_check();
+	LabValue<bool> natural_check();
 	LabValue<bool> stair_check();
 	LabValue<bool> course_check();
 	LabValue<bool> stair_source_report();

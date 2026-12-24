@@ -2,8 +2,10 @@
 
 #include "character_editor_native.h"
 #include "gvhmr_pack_native.h"
+#include "human_avatar_native.h"
 #include "lab_clip_layers_native.h"
 #include "lab_stage_native.h"
+#include "lab_walk_body_native.h"
 
 #include <godot_cpp/classes/dir_access.hpp>
 #include <godot_cpp/classes/file_access.hpp>
@@ -258,7 +260,7 @@ LabTask GvhmrEditorCheck::play() {
 	const AnimationPlayer *player = editor->get_body()->get_anim_player();
 	const Skeleton3D *skeleton = editor->get_body()->get_skeleton();
 	UtilityFunctions::print("current: ", editor->get_current_animation_name(), " playing=", player->is_playing(), " anim=", player->get_current_animation());
-	const int arm = MAX(skeleton->find_bone("mixamorig_LeftArm"), 0);
+	const int arm = skeleton->find_bone("LeftArm");
 	const Quaternion before = skeleton->get_bone_pose_rotation(arm);
 	double moved = 0.0;
 	for (int i = 0; i < 30; i++) {
@@ -272,17 +274,18 @@ LabTask GvhmrEditorCheck::play() {
 
 LabTask GvhmrLibraryCheck::play() {
 	verdict = "GVHMR_LIBRARY_CHECK";
-	for (const char *path : { "res://assets/models/mixamo_characters/Y Bot.character.json", "res://assets/models/pistol_starter/MotusMan/MotusMan_v55.character.json" }) {
-		const Dictionary manifest = json_file(path);
-		const String name = manifest.get("display_name", path);
-		Node *root = lab_scene(manifest["model_path"]);
+	for (const bool human : { false, true }) {
+		const Dictionary manifest = human ? Dictionary() : json_file("res://assets/models/mixamo_characters/Y Bot.character.json");
+		const String name = human ? "the default human" : "Y Bot";
+		Node *root = human ? HumanAvatar::build(HumanAvatar::default_look(), 1) : lab_scene(manifest["model_path"]);
 		add_child(root);
 		Skeleton3D *skeleton = skeleton_of(root);
-		check(neutral_torso(skeleton, manifest["humanoid_map"]), name + String(": a source that does not move bends the character"));
+		const Dictionary roles = human ? lab_roles(skeleton) : Dictionary(manifest["humanoid_map"]);
+		check(neutral_torso(skeleton, roles), name + String(": a source that does not move bends the character"));
 		const uint64_t started = Time::get_singleton()->get_ticks_msec();
 		Ref<AnimationLibrary> library;
 		library.instantiate();
-		const int added = GvhmrPack::add_to(library, skeleton, manifest["humanoid_map"]);
+		const int added = GvhmrPack::add_to(library, skeleton, roles);
 		const double seconds = (Time::get_singleton()->get_ticks_msec() - started) / 1000.0;
 		int wanted = 0, bad = 0;
 		const Array catalog = GvhmrPack::catalog();
@@ -390,7 +393,7 @@ Ref<Animation> looping_copy(const Ref<Animation> &p_clip) {
 
 void AlsRetargetViewer::_ready() {
 	players[0] = player_of(get_node_or_null("AlsStandalone"));
-	players[1] = player_of(get_node_or_null("MotusManRetargeted"));
+	players[1] = player_of(get_node_or_null("Retargeted"));
 	Ref<AnimationLibrary> own, retargeted;
 	own.instantiate();
 	retargeted.instantiate();
@@ -454,15 +457,12 @@ void AnimationViewer::_ready() {
 	AnimationPlayer *boss = Object::cast_to<AnimationPlayer>(get_node_or_null("TheBoss/AnimationPlayer"));
 	boss->add_animation_library("pack", pack);
 	boss->play(String("pack/") + String(boss_clip));
-	// MotusMan's FBX names textures of its author's machine: the diffuse map that ships with the pack goes on again.
-	const Ref<StandardMaterial3D> skin = lab_paint(Color(1, 1, 1));
-	skin->set_texture(BaseMaterial3D::TEXTURE_ALBEDO, lab_load<Texture2D>("res://assets/models/pistol_starter/MotusMan/sourceimages/MCG_diff.jpg"));
-	skin->set_roughness(0.8);
-	const TypedArray<Node> meshes = get_node_or_null("MotusMan")->find_children("*", "MeshInstance3D", true, false);
-	for (int i = 0; i < meshes.size(); i++) {
-		Object::cast_to<MeshInstance3D>(meshes[i])->set_material_override(skin);
-	}
-	AnimationPlayer *motus = Object::cast_to<AnimationPlayer>(get_node_or_null("MotusMan/AnimationPlayer"));
-	motus->get_animation("W1_Stand_Aim_Idle_IPC")->set_loop_mode(Animation::LOOP_LINEAR);
-	motus->play("W1_Stand_Aim_Idle_IPC");
+	// the player's human, in the player's idle
+	WalkBody human;
+	human.choose(this);
+	Node3D *body = human.make(true);
+	ERR_FAIL_NULL(body);
+	body->set_position(Vector3(1.2, 0.0, -1.0));
+	add_child(body);
+	Object::cast_to<AnimationPlayer>(body->find_child("AnimationPlayer", true, false))->play(WALK_IDLE);
 }

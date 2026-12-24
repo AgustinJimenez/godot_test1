@@ -144,7 +144,7 @@ void LabGeneralPlayground::_enter_tree() {
 }
 
 // Run by hand (no check flag), the player is the parametric human the game uses (task 106): the character saved by the editor (the profile's, else the first one
-// in user://characters, else the editor's default male). The checks keep the stock character (their numbers were measured on it); `--stock-character` keeps it by
+// in user://characters, else the editor's default male). The checks keep the profile's character, or the default human with PLAYER_STOCK_CHARACTER; `--stock-character` does the same by
 // hand too. The player is built in its own _ready, after this.
 void LabGeneralPlayground::use_parametric_human() {
 	const PackedStringArray args = user_args();
@@ -174,10 +174,7 @@ void LabGeneralPlayground::use_parametric_human() {
 		player_body = found;
 	}
 	if (player_body != nullptr && player_body->is_class("PlayerBody")) { // (the editor's default: the villager clothes, simulated)
-		Dictionary state;
-		state["gender"] = "male";
-		state["clothes"] = "villager";
-		player_body->set("_avatar", HumanAvatar::build(state, 1, player_body->get("simulate_avatar_cloth")));
+		player_body->set("_avatar", HumanAvatar::build(HumanAvatar::default_look(), 1, player_body->get("simulate_avatar_cloth")));
 	}
 }
 

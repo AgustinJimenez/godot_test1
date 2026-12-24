@@ -3,6 +3,8 @@
 // What the procedural walk lab (lab_walk_native.h) knows of the clips and of the shoes: the poses of each source clip at 120 even phases, where and when its feet touch the ground, and how far the skinned shoe reaches
 // below the ankle. The measured figures behind the constants are in docs/procedural_walk_experiment.md.
 
+#include "lab_walk_body_native.h"
+
 #include <godot_cpp/classes/animation.hpp>
 #include <godot_cpp/classes/animation_player.hpp>
 #include <godot_cpp/classes/node3d.hpp>
@@ -21,7 +23,6 @@ const char *walk_mode_label(int p_mode);
 inline bool walk_is_flat(int p_mode) { return p_mode >= WALK_UAL && p_mode <= WALK_CROUCH; } // (played from its clip, its feet held where they land)
 inline bool walk_is_stair(int p_mode) { return p_mode == WALK_STAIR_UP || p_mode == WALK_STAIR_DOWN; }
 extern const char *const WALK_SIDES[2]; // Left, Right
-extern const char *const WALK_IDLE_MODEL;
 
 using GroundHeight = std::function<double(double)>; // of a world z
 
@@ -60,6 +61,7 @@ public:
 };
 
 std::vector<Transform3D> walk_global_poses(const Skeleton3D *p_skeleton);
+std::vector<Transform3D> walk_level_poses(const Skeleton3D *p_skeleton); // with both feet as flat as in the rest, the toes as they are
 
 class WalkBank {
 	struct Contact {
@@ -70,17 +72,19 @@ class WalkBank {
 		Ref<Animation> clip;
 		std::vector<std::vector<Transform3D>> poses;
 		std::vector<std::array<Quaternion, 2>> feet;
+		std::vector<std::array<Vector3, 2>> ankles, hips;
 		std::vector<std::array<double, 2>> low, drop; // the shoe's lowest vertex; and how far that is under the ankle
 		std::vector<std::array<ShoeProfile, 2>> profiles;
 		std::vector<double> lift; // of the hips, for the shoes to clear the floor
 		Contact contacts[2];
+		double toe_reach = 0.0, heel_reach = 0.0; // m the shoe goes ahead of its ankle and behind it while it stands
 		double travel = 0.0; // m a cycle, from how fast the planted feet go back
 	};
 	Mode modes[WALK_MODES];
 
-	Ref<Animation> native_clip(const String &p_name) const;
-	bool sample_clips(Node *p_parent, int p_bones);
+	bool sample_clips(Node *p_parent, const WalkBody &p_body, int p_bones);
 	void store_idle_shoe(AnimationPlayer *p_player, Skeleton3D *p_skeleton, WalkShoes &r_shoes);
+	void store_reach(int p_mode);
 	void store_contacts(Mode &r_mode, const std::vector<std::array<Vector3, 2>> &p_ankles) const;
 	double stance_travel(const Mode &p_mode, const std::vector<std::array<Vector3, 2>> &p_ankles) const;
 	double sole_height(int p_mode, double p_phase, int p_side) const;
@@ -88,17 +92,23 @@ class WalkBank {
 public:
 	static constexpr int SAMPLES = 120;
 
-	bool build(Node *p_parent, const Skeleton3D *p_target);
+	bool build(Node *p_parent, const WalkBody &p_body, const Skeleton3D *p_target);
 	Ref<Animation> clip(int p_mode) const { return modes[p_mode].clip; }
 	const std::vector<std::vector<Transform3D>> &poses(int p_mode) const { return modes[p_mode].poses; }
 	const ShoeProfile &profile(int p_mode, int p_sample, int p_side) const { return modes[p_mode].profiles[p_sample][p_side]; }
 	double travel(int p_mode) const { return modes[p_mode].travel; }
+	double toe_reach(int p_mode) const { return modes[p_mode].toe_reach; }
+	double heel_reach(int p_mode) const { return modes[p_mode].heel_reach; }
 	double touchdown_phase(int p_mode, int p_side) const { return modes[p_mode].contacts[p_side].touchdown; }
 	Vector3 touchdown_ankle(int p_mode, int p_side) const { return modes[p_mode].contacts[p_side].touchdown_ankle; }
+	double toe_off_phase(int p_mode, int p_side) const { return modes[p_mode].contacts[p_side].toe_off; }
+	Vector3 toe_off_ankle(int p_mode, int p_side) const { return modes[p_mode].contacts[p_side].toe_off_ankle; }
 	double contact_weight(int p_mode, int p_side, double p_cycle) const; // p_cycle: the phase as 0..1
 
 	// At a phase in radians:
 	std::vector<Transform3D> sample_pose(int p_mode, double p_phase) const;
+	Vector3 ankle(int p_mode, double p_phase, int p_side) const; // in the skeleton
+	Vector3 hip(int p_mode, double p_phase, int p_side) const;
 	Basis foot_basis(int p_mode, double p_phase, int p_side) const;
 	double shoe_low(int p_mode, double p_phase, int p_side) const;
 	double shoe_drop(int p_mode, double p_phase, int p_side) const;
@@ -118,7 +128,7 @@ public:
 			start_z(p_character_z - APPROACH) {}
 	double support_height(double p_z) const;
 	double root_height(double p_z) const;
-	Vector3 safe_ankle(Vector3 p_target, bool p_long_toe) const; // moved along its tread, for the shoe to clear both edges
+	Vector3 safe_ankle(Vector3 p_target, bool p_long_toe, double p_toe_reach, double p_heel_reach) const; // moved along its tread, for the shoe (as far as it reaches, or the figures of old if they are more) to clear both edges
 	bool is_climbing(double p_z) const { return start_z - p_z >= 0.0 && start_z - p_z < RUN; }
 	bool is_finished(double p_z) const { return start_z - p_z > RUN * 2.0 + TOP + 1.0; }
 	void build(Node3D *p_stage) const;

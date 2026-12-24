@@ -1,6 +1,5 @@
-[gd_scene load_steps=30 format=3]
+[gd_scene load_steps=29 format=3]
 
-[ext_resource type="PackedScene" path="res://assets/models/pistol_starter/Animation/In-Place/W1_Stand_Aim_Idle_IPC.fbx" id="1_body"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/lucide/rotate-3d.svg" id="4_rotate_icon"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/lucide/move-3d.svg" id="5_move_icon"]
 [ext_resource type="Texture2D" path="res://assets/ui/icons/lucide/zoom-out.svg" id="6_zoom_out_icon"]
@@ -102,7 +101,7 @@ visible = false
 position = Vector3(0, 2.25, 0)
 billboard = 1
 no_depth_test = true
-text = "RETARGETED - MOTUSMAN"
+text = "RETARGETED - PLAYER"
 font_size = 16
 outline_size = 6
 

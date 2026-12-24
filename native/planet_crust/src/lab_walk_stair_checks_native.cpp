@@ -62,18 +62,22 @@ LabValue<bool> WalkLab::stair_check() {
 	co_return ok;
 }
 
-// Every walk over the course: up, across and down again. Only the plain walk is asked to be smooth on it.
+// Every walk over the course: up, across and down again, with no joint that snaps. (Only the plain walk is held to how far an ankle goes in a frame: a sprint's goes 0.18 m.)
 LabValue<bool> WalkLab::course_check() {
 	WalkShoes shoes;
 	shoes.prepare(character, skeleton);
-	std::vector<int> modes = { WALK_UAL, WALK_AIM, WALK_SPRINT, WALK_CROUCH, WALK_STAIR_UP, WALK_ORIGINAL };
+	std::vector<int> modes = { WALK_UAL, WALK_AIM, WALK_SPRINT, WALK_CROUCH, WALK_STAIR_UP, WALK_STAIR_DOWN, WALK_ORIGINAL };
 	if (lab_flag("--course-walk-only")) {
 		modes = { WALK_UAL };
 	} else if (lab_flag("--course-original-only")) {
 		modes = { WALK_ORIGINAL };
 	}
+	const String only = lab_argument("--course-only"); // one gait by its name ("original" for the one that is made)
 	bool all = true;
 	for (const int one : modes) {
+		if (!only.is_empty() && only != (one == WALK_ORIGINAL ? "original" : walk_mode_name(one))) {
+			continue;
+		}
 		select_mode(one);
 		const double before = character->get_global_position().z;
 		spawn_course();
@@ -129,10 +133,10 @@ LabValue<bool> WalkLab::course_check() {
 		const bool finished = course->is_finished(character->get_global_position().z);
 		const bool route = Math::abs(ahead - WalkCourse::APPROACH) < 0.001 && peak > 1.8 && came_down && finished;
 		const bool shoe = shoe_low >= -0.01 && contact_gap <= 0.03;
-		const bool graded = one == WALK_UAL, smooth = !graded || (ankle_step < 0.08 && joint_step < 30.0);
+		const bool smooth = joint_step < 30.0 && (one != WALK_UAL || ankle_step < 0.08);
 		all = all && route && shoe && smooth;
 		UtilityFunctions::print(vformat("STAIR_COURSE %s route=%s shoe=%s smooth=%s ahead=%.2fm peak=%.2fm down=%s frames=%d finished=%s shoe_min=%.3fm@f%d contact_gap_max=%.3fm ankle_step_max=%.3fm joint_step_max=%.1fdeg", walk_mode_name(one),
-				passed_word(route), passed_word(shoe), graded ? passed_word(smooth) : "UNTESTED", ahead, peak, came_down, frames, finished, shoe_low, low_frame, contact_gap, ankle_step, joint_step));
+				passed_word(route), passed_word(shoe), passed_word(smooth), ahead, peak, came_down, frames, finished, shoe_low, low_frame, contact_gap, ankle_step, joint_step));
 		UtilityFunctions::print("STAIR_COURSE_DETAIL clip=", low_detail, " gap=", gap_detail);
 	}
 	co_return all;

@@ -85,7 +85,7 @@ void WalkStepMarks::watch(const WalkStepPlan &p_plan) {
 namespace {
 constexpr double RAW_HEIGHT = 1.7, RAW_LANE = 2.8, RAW_LIFT_RATE = 1.2; // m, m to the right (past the retargeted one), m/s
 
-int role_bone(const Skeleton3D *p_rig, const String &p_role) { // (a Mixamo rig has a prefix up to a "_", the MotusMan one has none)
+int role_bone(const Skeleton3D *p_rig, const String &p_role) { // (a Mixamo rig has a prefix up to a "_", the aim walk's has none)
 	for (int bone = 0; bone < p_rig->get_bone_count(); bone++) {
 		const String name = p_rig->get_bone_name(bone);
 		if (name == p_role || name.ends_with("_" + p_role)) {
@@ -237,7 +237,7 @@ double WalkRawActor::foot_lift(const Skeleton3D *p_rig, const WalkLabModifier *p
 std::map<StringName, double> WalkRawActor::compare(const Skeleton3D *p_target) const {
 	std::map<StringName, double> out;
 	for (const auto &role : roles) {
-		const int bone = p_target->find_bone(role.first);
+		const int bone = walk_bone(p_target, role.first);
 		if (bone >= 0) {
 			out[role.first] = lab_degrees_between(turned_from_rest(skeleton, role.second), turned_from_rest(p_target, bone));
 		}

@@ -583,7 +583,7 @@ void CharacterEditor::rebuild_custom_clip_library() {
 	player->add_animation_library("custom", library);
 }
 
-// "" for MotusMan's bare names (the player), otherwise the loaded skeleton's own prefix.
+// "" for the player (PlayerBodyAdapter gives its human the plain names), otherwise the loaded skeleton's own prefix.
 String CharacterEditor::current_bone_prefix() const {
 	if (character_kind == "player" || skeleton()->get_bone_count() == 0) {
 		return "";

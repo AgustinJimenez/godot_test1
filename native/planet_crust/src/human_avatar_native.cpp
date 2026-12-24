@@ -757,6 +757,13 @@ Ref<HumanRig> HumanAvatar::rig_of(Node *p_avatar) {
 }
 
 // The saved character `character_name` (CharacterStore, `dir`) as a game character, or null when there is no such character.
+Dictionary HumanAvatar::default_look() {
+	Dictionary look;
+	look["gender"] = "Male";
+	look["clothes"] = "villager";
+	return look;
+}
+
 Node3D *HumanAvatar::build_saved(const String &p_character_name, const String &p_dir, bool p_simulate_cloth, bool p_hair_async) {
 	const Dictionary state = CharacterStore::load_character(p_dir, p_character_name);
 	if (state.is_empty()) {

@@ -57,10 +57,7 @@ void ClipViewer::_ready() {
 		add_child(root);
 		roles = manifest["humanoid_map"];
 	} else { // the foot IK lab's character
-		Dictionary look_of;
-		look_of["gender"] = "male";
-		look_of["clothes"] = "villager";
-		root = HumanAvatar::build(look_of, 1, false);
+		root = HumanAvatar::build(HumanAvatar::default_look(), 1, false);
 		character = Object::cast_to<Node3D>(root);
 		if (viewer) {
 			attach_ik_host();

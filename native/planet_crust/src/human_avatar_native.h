@@ -34,6 +34,7 @@ public:
 	static int get_saved_hair_lod();
 	static void clear_caches();
 
+	static Dictionary default_look(); // the character of a player who has made none: the male in the villager clothes
 	static Node3D *build_saved(const String &p_character_name, const String &p_dir = "user://characters", bool p_simulate_cloth = false, bool p_hair_async = false);
 	static Node3D *build(const Dictionary &p_state, int p_hair_lod = 1, bool p_simulate_cloth = false, bool p_hair_async = false);
 	static Ref<HumanRig> rig_of(Node *p_avatar);

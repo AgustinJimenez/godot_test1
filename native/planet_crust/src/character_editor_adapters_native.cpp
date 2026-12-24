@@ -1,17 +1,18 @@
 #include "character_editor_adapters_native.h"
 
+#include "human_avatar_native.h"
 #include "player_body_native.h"
 #include "rig_map_native.h"
 
+#include <godot_cpp/classes/bone_attachment3d.hpp>
 #include <godot_cpp/classes/packed_scene.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
+#include <godot_cpp/classes/skin.hpp>
 #include <godot_cpp/core/class_db.hpp>
 
 using namespace godot;
 
 namespace {
-
-const char *PLAYER_MODEL = "res://assets/models/pistol_starter/Animation/In-Place/W1_Stand_Aim_Idle_IPC.fbx";
 
 Node3D *spawn(const String &p_path, Node3D *p_parent, const Vector3 &p_position) {
 	const Ref<PackedScene> scene = ResourceLoader::get_singleton()->load(p_path);
@@ -21,6 +22,33 @@ Node3D *spawn(const String &p_path, Node3D *p_parent, const Vector3 &p_position)
 	instance->set_position(p_position);
 	p_parent->add_child(instance);
 	return instance;
+}
+
+// The player's human with the plain names of the roles ("RightHand", not "mixamorig_RightHand"): the saved poses, the pose helpers and the MCP tools speak of the player's bones by them.
+Node3D *plainly_named_human() {
+	Node3D *human = HumanAvatar::build(HumanAvatar::default_look(), HumanAvatar::get_saved_hair_lod());
+	ERR_FAIL_NULL_V(human, nullptr);
+	const String prefix = "mixamorig_";
+	Skeleton3D *skeleton = Object::cast_to<Skeleton3D>(human->find_child("Skeleton3D", true, false));
+	for (int bone = 0; bone < skeleton->get_bone_count(); bone++) {
+		skeleton->set_bone_name(bone, String(skeleton->get_bone_name(bone)).trim_prefix(prefix));
+	}
+	const TypedArray<Node> parts = human->find_children("*", "", true, false);
+	for (int i = 0; i < parts.size(); i++) {
+		if (BoneAttachment3D *attachment = Object::cast_to<BoneAttachment3D>((Object *)parts[i])) {
+			attachment->set_bone_name(String(attachment->get_bone_name()).trim_prefix(prefix));
+		}
+		MeshInstance3D *part = Object::cast_to<MeshInstance3D>((Object *)parts[i]);
+		if (part == nullptr || part->get_skin().is_null()) {
+			continue;
+		}
+		const Ref<Skin> skin = part->get_skin()->duplicate(); // (the other humans share it)
+		for (int bind = 0; bind < skin->get_bind_count(); bind++) {
+			skin->set_bind_name(bind, String(skin->get_bind_name(bind)).trim_prefix(prefix));
+		}
+		part->set_skin(skin);
+	}
+	return human;
 }
 
 } // namespace
@@ -233,9 +261,8 @@ Ref<PlayerBodyAdapter> PlayerBodyAdapter::create(Node3D *p_parent, const Vector3
 	PlayerBody *body = memnew(PlayerBody);
 	body->set_name("Body");
 	body->set_position(p_position);
-	// MotusMan is already its default; set anyway so this tool stays pinned to it
-	body->set("character_scene", ResourceLoader::get_singleton()->load(PLAYER_MODEL));
 	body->set("autoplay_default_animation", false);
+	body->_avatar = plainly_named_human(); // (not the character of the profile)
 	p_parent->add_child(body);
 	adapter->set_node3d(body);
 	adapter->skeleton = Object::cast_to<Skeleton3D>((Object *)body->get("skeleton"));
@@ -248,7 +275,7 @@ Ref<PlayerBodyAdapter> PlayerBodyAdapter::create(Node3D *p_parent, const Vector3
 	adapter->display_name = "Player";
 	UniversalAnimationPools::build_action_pack_library(adapter->skeleton, adapter->anim_player, "");
 	UniversalAnimationPools::build_human_basic_motions_library(adapter->skeleton, adapter->anim_player, "");
-	adapter->model_path = PLAYER_MODEL;
+	adapter->model_path = "res://assets/models/humans/male_rigged.glb";
 	return adapter;
 }
 

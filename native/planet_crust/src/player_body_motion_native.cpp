@@ -46,7 +46,6 @@ const char *UAL_GAMEPLAY_NAMES[14][2] = {
 	{ "unarmed_pickup", "PickUp_Table" },
 };
 const char *UAL2_GAMEPLAY_NAMES[1][2] = { { "unarmed_torch_idle", "Idle_Lantern" } };
-const char *CLIP_KEYS[6] = { "relaxed_idle", "aim_idle", "walk", "jog", "crouch_idle", "crouch_walk" };
 const char *UAL_EXTRA[42] = {
 	"A_TPose", "Idle", "Idle_Talking", "Idle_Torch", "Walk_Formal", "Jog_Fwd", "Sprint",
 	"Crouch_Idle", "Crouch_Fwd", "Jump", "Jump_Start", "Jump_Land", "Roll",
@@ -458,10 +457,6 @@ Dictionary PlayerBody::get_animation_groups() const {
 	for (const auto &pair : UAL2_GAMEPLAY_NAMES) {
 		gameplay.append(StringName(pair[0]));
 	}
-	Array native_group = Array(Array(), Variant::STRING_NAME, StringName(), Variant());
-	for (const char *key : CLIP_KEYS) {
-		native_group.append(StringName(key));
-	}
 	Array ual_group = Array(Array(), Variant::STRING_NAME, StringName(), Variant());
 	for (const char *name : UAL_EXTRA) {
 		ual_group.append(StringName(name));
@@ -472,7 +467,6 @@ Dictionary PlayerBody::get_animation_groups() const {
 	}
 	Dictionary result;
 	result[StringName("Gameplay - Unarmed")] = gameplay;
-	result[StringName("MotusMan References")] = native_group;
 	result[StringName("Universal Animation Library")] = ual_group;
 	result[StringName("Universal Animation Library 2")] = ual2_group;
 	return result;
@@ -527,7 +521,7 @@ bool PlayerBody::ensure_clip(const StringName &p_name) {
 	if (!in_ual2 && !in_list(UAL_EXTRA, name)) {
 		return false;
 	}
-	Ref<Animation> retargeted = _retarget_clip(in_ual2 ? UAL2_PATH : UAL_PATH, p_name, _held_pose);
+	Ref<Animation> retargeted = _retarget_clip(in_ual2 ? UAL2_PATH : UAL_PATH, p_name);
 	if (retargeted.is_null()) {
 		return false;
 	}
@@ -566,7 +560,7 @@ void PlayerBody::play_debug_anim(const StringName &p_name, double p_blend_time) 
 	if (!_lib->has_animation(p_name) && (in_list(UAL_EXTRA, name) || in_list(UAL2_EXTRA, name))) {
 		anim_player->stop();
 		const String source_path = in_list(UAL2_EXTRA, name) ? UAL2_PATH : UAL_PATH;
-		_lib->add_animation(p_name, _retarget_clip(source_path, p_name, _held_pose));
+		_lib->add_animation(p_name, _retarget_clip(source_path, p_name));
 	}
 	anim_player->play(String("moves/") + name, p_blend_time);
 	anim_player->set_speed_scale(1.0);

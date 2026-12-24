@@ -3,6 +3,7 @@
 // The gait of the procedural walk lab (lab_walk_native.h): a walk made from an idle pose, or from a source clip whose feet are held where they land. It has nothing of the game's foot IK.
 
 #include "lab_walk_bank_native.h"
+#include "lab_walk_style_native.h"
 
 #include <godot_cpp/classes/skeleton_modifier3d.hpp>
 
@@ -18,6 +19,8 @@ public:
 	struct Step {
 		Vector3 target;
 		int side;
+		int number; // of the steps of this foot
+		double free_z; // where it was before it was moved along its tread: the next step is counted from here, or the moves add up (half a metre at the foot of the stairs)
 	};
 
 private:
@@ -29,7 +32,7 @@ public:
 	const Step &at(int p_index) const { return steps[p_index]; }
 	const Step &last() const { return steps.back(); }
 	int first_side() const { return steps.empty() ? -1 : steps[0].side; }
-	void append(const Vector3 &p_target, int p_side) { steps.push_back({ p_target, p_side }); }
+	void append(const Vector3 &p_target, int p_side, double p_free_z, int p_number = 0) { steps.push_back({ p_target, p_side, p_number, p_free_z }); }
 	bool consume(int p_side); // the first, if it is that foot's
 };
 
@@ -45,7 +48,10 @@ public:
 	static constexpr double STAIR_START = 1.0, STAIR_DEPTH = 0.35, STAIR_HEIGHT = 0.18; // m
 	static constexpr int STAIR_STEPS = 12; // (long enough for the walk to start again before the top)
 
-	double phase = 0.0, amount = 1.0, stride = 0.20, lift = 0.13, bob = 0.025, arm_swing = 0.22;
+	double phase = 0.0, amount = 1.0, stride = 0.31, lift = 0.13, bob = 0.025, arm_swing = 0.30;
+	static constexpr double PLAIN_STRIDE = 0.20, PLAIN_ARM_SWING = 0.22; // of the walk with no style, and the stride of any on stairs
+	WalkStyle style; // of the walk that is made
+	double walked = 0.0; // cycles, that never start again as the phase does
 	double contact_ik = 1.0; // 0 the feet as they are made, 1 on the ground under them
 	bool moving = false;
 	bool on_stair = false; // the plain stair up (the course is another thing)
@@ -53,6 +59,8 @@ public:
 	const WalkBank *bank = nullptr;
 	int mode = WALK_ORIGINAL;
 	Vector3 neutral[2]; // the ankles of the idle
+	std::optional<Basis> level_foot[2]; // of a foot flat on the ground, when the idle's own feet are not used
+	bool knees_ahead = false; // in the walk of the clip as well: this body's leg gets straight in it, and then has no side of its own to bend to
 
 	// What it did in the last frame.
 	struct Side {
@@ -77,14 +85,19 @@ private:
 		bool ground_known = false, planted = false, swinging = false;
 		Vector3 plant, swing_from, swing_to;
 		// the one from a clip:
-		Vector3 contact;
+		Vector3 contact, before; // where it stands or last stood, and before that
 		double contact_y = 0.0;
-		bool contact_valid = false;
+		bool contact_valid = false, before_valid = false;
+		Vector3 asked; // where the ankle was to be, in the world
+		int toe = -1;
+		Vector3 ball; // from the ankle to the joint of the toes, with the foot flat
 	};
 	Leg legs[2];
 	int hips = -1, spine = -1, joint_bones[WALK_JOINTS] = {};
 	bool ready = false;
-	double step_delta = 1.0 / 60.0, stair_drop = 0.0;
+	double step_delta = 1.0 / 60.0;
+	WalkStyleBody style_body;
+	double level = 1.0, stride_now = -1.0; // 0 on stairs; the stride it has got to, on its way to a shorter one for them
 	WalkStepPlan steps;
 	bool plan_ready = false;
 	double plan_phase = 0.0;
@@ -95,25 +108,39 @@ private:
 	double clear_ankle(int p_side, double p_ankle_z) const; // the height the shoe asks for on the course
 	Vector3 in_world(int p_bone) const { return get_skeleton()->get_global_transform().xform(get_skeleton()->get_bone_global_pose(p_bone).origin); }
 	void lower_hips(double p_by);
-	double drop_for_reach(int p_side, const Vector3 &p_target) const; // m the hips must come down for the leg to get there
 
 	void apply_reference_pose(Skeleton3D *p_skeleton);
 	void solve_side(Skeleton3D *p_skeleton, int p_side, const Transform3D (&p_base)[4]);
 	double on_ground(int p_side, double p_cycle, const Vector3 &p_ankle);
-	Vector3 moving_ankle(int p_side, const Vector3 &p_base, double p_cycle, double p_ahead, double p_up);
+	Vector3 moving_ankle(int p_side, const Vector3 &p_base, double p_cycle, double p_ahead, double p_up, int p_number);
 	Vector3 clear_stair_shoe(int p_side, Vector3 p_ankle) const;
 	Vector3 within_reach(int p_side, const Vector3 &p_target) const;
-	void plan_steps(int p_side, const Vector3 &p_first);
+	void plan_steps(int p_side, const Vector3 &p_first, double p_free_z, int p_number);
+	bool styled() const { return style.on && mode == WALK_ORIGINAL; }
+	double stride_wanted() const { return on_stairs() ? MIN(stride, PLAIN_STRIDE) : stride; }
+	void settle(double p_delta);
+	double foot_x(int p_side) const { return neutral[p_side].x * (styled() ? Math::lerp(1.0, style.width, level) : 1.0); }
+	double styled_height(double p_phase) const; // m the hips are off those of the idle
+	Vector3 roll_offset(int p_side, const Vector3 &p_ball, double p_pitch, double p_heel) const; // of the ankle, from the foot flat on the same place: over the ball, or 1 over the heel
 	void plan_next();
 	void update_source_plan();
 	void seed_source_plan(double p_cycle);
 	void complete_source_step(int p_side);
 	void hold_source_feet(Skeleton3D *p_skeleton);
-	void lower_for_course();
-	void lower_for_stairs();
-	void clear_source_shoe(Skeleton3D *p_skeleton, int p_side, double p_weight);
 	void solve_source_leg(Skeleton3D *p_skeleton, int p_side, const Vector3 &p_target, double p_weight);
 	void keep_pose(Skeleton3D *p_skeleton);
+
+	// On the course (lab_walk_course_native.cpp):
+	double clear_ankle_at(double p_phase, int p_side, double p_ankle_z) const;
+	Vector3 root_moves(double p_cycles) const; // of the body, so many cycles from now
+	Vector3 source_stand(int p_side, int p_which) const;
+	Vector3 source_ankle(int p_side, double p_cycles, bool &r_stands) const;
+	double sink_for(int p_side, const Vector3 &p_hip, const Vector3 &p_ankle) const; // m the hips must come down for the leg to get there
+	void walk_clip_by_plan(Skeleton3D *p_skeleton);
+	Vector3 made_stand(int p_side, int p_which) const;
+	Vector3 made_ankle(int p_side, double p_cycles, bool &r_stands) const;
+	Vector3 made_ankle_now(int p_side) const; // with the shoe up before the edges it goes over
+	void sink_for_plants();
 
 protected:
 	static void _bind_methods() {}
@@ -123,8 +150,10 @@ public:
 	void _process_modification_with_delta(double p_delta) override;
 
 	void reset_moving_state();
+	void replan() { plan_ready = false, steps.reset(); } // (the ground changed)
 	bool has_plant(int p_side) const { return legs[p_side].planted; }
 	Vector3 plant(int p_side) const { return legs[p_side].plant; }
+	Vector3 asked(int p_side) const { return legs[p_side].asked; } // (the plant, but for the roll of the foot)
 	std::optional<Vector3> source_contact(int p_side) const { return legs[p_side].contact_valid ? std::optional<Vector3>(legs[p_side].contact) : std::nullopt; }
 	const Vector3 &source_target(int p_side) const { return legs[p_side].contact; }
 	const WalkStepPlan &plan() const { return steps; }
@@ -132,7 +161,7 @@ public:
 	double root_height(double p_z) const;
 	Vector3 safe_ankle(Vector3 p_target) const;
 	static double stair_top() { return STAIR_START - STAIR_STEPS * STAIR_DEPTH; }
-	double travel() const { return 2.0 * stride * amount / (1.0 - SWING); } // m a cycle of the gait that is made
+	double travel() const { return 2.0 * (stride_now < 0.0 ? stride : stride_now) * amount / (1.0 - SWING); } // m a cycle of the gait that is made
 };
 
 } // namespace godot

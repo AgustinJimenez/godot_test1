@@ -2,7 +2,7 @@
 
 [ext_resource type="PackedScene" path="res://levels/test_room.tscn" id="2_room"]
 [ext_resource type="PackedScene" path="res://assets/models/als_mannequin_standalone/AnimMan.fbx" id="3_als"]
-[ext_resource type="PackedScene" path="res://assets/models/mixamo_characters/Y Bot.fbx" id="4_motusman"]
+[ext_resource type="PackedScene" path="res://assets/models/mixamo_characters/Y Bot.fbx" id="4_y_bot"]
 
 [node name="AlsRetargetPreview" type="AlsRetargetViewer"]
 
@@ -13,10 +13,10 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.2, 0, -3.5)
 
 [node name="AnimMan" parent="AlsStandalone" instance=ExtResource("3_als")]
 
-[node name="MotusManRetargeted" type="Node3D" parent="."]
+[node name="Retargeted" type="Node3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.2, 0, -3.5)
 
-[node name="YBot" parent="MotusManRetargeted" instance=ExtResource("4_motusman")]
+[node name="YBot" parent="Retargeted" instance=ExtResource("4_y_bot")]
 
 [node name="PreviewCamera" type="Camera3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 0.996195, 0.0871557, 0, -0.0871557, 0.996195, 0, 1.75, 3.5)

@@ -1,6 +1,6 @@
 """One command per clip: video -> native Windows GVHMR (static camera) -> motion json -> foot report -> retarget -> sheet.
 
-Usage: python tools/gvhmr/run_clip.py <video.mp4> [--name Name] [--targets brute,motusman] [--no-sheet]
+Usage: python tools/gvhmr/run_clip.py <video.mp4> [--name Name] [--targets brute,y_bot] [--no-sheet]
 Outputs (under assets/animation/gvhmr_pack/): json/<Name>.json, json/<Name>_contacts.json, out/<Name>_<target>.res,
 sheets/<Name>_<target>.png (four frames of the retargeted clip), metrics/<Name>.json. Prints a one-line verdict hint.
 Needs: E:/repo/gvhmr_win/.venv (gvhmr.exe), the body models in E:/repo/gvhmr/inputs/checkpoints, Godot 4.7.2, anaconda python.
@@ -24,14 +24,13 @@ WORK = r"E:\repo\gvhmr_work\gvhmr_out"
 PACK = os.path.join(PROJECT, "assets", "animation", "gvhmr_pack")
 TARGETS = {
     "brute": ("res://assets/models/mixamo_characters/Brute.character.json", "res://assets/models/mixamo_characters/Brute.fbx"),
-    "motusman": ("res://assets/models/pistol_starter/MotusMan/MotusMan_v55.character.json",
-                 "res://assets/models/pistol_starter/MotusMan/MotusMan_v55.fbx"),
+    "y_bot": ("res://assets/models/mixamo_characters/Y Bot.character.json", "res://assets/models/mixamo_characters/Y Bot.fbx"),
 }
 
 parser = argparse.ArgumentParser()
 parser.add_argument("video")
 parser.add_argument("--name")
-parser.add_argument("--targets", default="brute,motusman")
+parser.add_argument("--targets", default="brute,y_bot")
 parser.add_argument("--no-sheet", action="store_true")
 parser.add_argument("--speed", default="auto", help="target root speed m/s, auto (by clip name), or 0 to keep GVHMR's")
 parser.add_argument("--smooth", type=float, default=1.0, help="gaussian sigma in frames over the rotations (0 = off)")

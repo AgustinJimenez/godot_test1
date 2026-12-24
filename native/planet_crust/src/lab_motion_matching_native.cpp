@@ -17,10 +17,7 @@
 using namespace godot;
 
 void MatchStage::build(Node *p_lab, int p_font_size) {
-	Dictionary look_of;
-	look_of["gender"] = "male";
-	look_of["clothes"] = "villager";
-	Node *character = HumanAvatar::build(look_of, 1, false);
+	Node *character = HumanAvatar::build(HumanAvatar::default_look(), 1, false);
 	body = memnew(Node3D);
 	p_lab->add_child(body);
 	body->add_child(character);

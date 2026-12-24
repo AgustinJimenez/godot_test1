@@ -1,19 +1,89 @@
 # Procedural walk experiment: findings and next steps
 
-This is the focused record for the independent MotusMan walk prototype in
+This is the focused record for the independent walk prototype in
 [`tests/manual/procedural_walk/procedural_walk_lab.tscn`](../tests/manual/procedural_walk/procedural_walk_lab.tscn).
 For the broader Godot animation survey, see
 [`PROCEDURAL_ANIMATION_RESEARCH.md`](PROCEDURAL_ANIMATION_RESEARCH.md). For the stair locomotion
 decision and gameplay integration context, see
 [`AGENT_TASKS/031_stair_locomotion_strategy.md`](../AGENT_TASKS/031_stair_locomotion_strategy.md).
 
+## The body (2026-12-24)
+
+The lab walks with the general playground's character, made by `WalkBody` (`lab_walk_body_native.*`): by hand the saved
+parametric human (the profile's, else the first saved one, else the default male). A check takes the default male, the same
+on every machine, and the limits are his; `--saved-character` runs it with the saved one. MotusMan, on whom the lab was
+first made and the older figures below were measured, is gone from it, and so is `--stock-character`.
+
+Every clip is retargeted to the human: the idle is the player's (`HY_Idle_Default_v2`), the stair clips come from their
+FBX. The aim walk was MotusMan's: `assets/animation/aim_walk/aim_walk.scn` keeps the clip with the skeleton it was made
+for, and no body. The human's feet start level and side by side under the hips, and its own shoes are measured.
+
+On the stairs (`lab_walk_course_native.cpp`):
+
+- A planned step counts from where the last one was before it was moved along its tread (`Step::free_z`). Counted from the
+  moved one, the moves added up to half a metre at the foot of the stairs, and the legs locked.
+- Where each foot is at any moment of its cycle is known from the plan. The hips start down, and a swinging shoe starts up,
+  before the tread is there. A sprint asks for its hips only while its sole is on the ground.
+- A tread keeps clear what the standing shoe really reaches, toe and heel, measured for each body.
+- The sprint on flat ground uses the same foot path. Its clip opened a knee 67 degrees between two keys: it is smoothed.
+- "Descending Stairs.fbx" was exported with its feet held over a flat floor and ends in a squat.
+  `walk_restore_descent` gives the feet their treads back and closes the loop.
+
+`--course-check` takes every gait over the stairs, the stair-down one too, and asks each to be smooth (`--course-only=NAME`
+for one). All eleven checks pass.
+
+On flat ground the made walk had its swinging shoe 2 cm over the floor from the first frame to the last, so it hopped at
+every lift-off and landing: that clearance now comes and goes with the swing.
+
+## The natural walk (2026-12-24)
+
+The walk that is made looked like a robot: flat feet, stiff arms, a crouch, a shuffle of 0.67 m/s and every step the same.
+`WalkStyle` (`lab_walk_style_native.*`) gives it the rest of a walk, all of it by sliders in the panel on the right
+(*Natural motion*; off, it is the plain walk again, with its own stride and arm swing):
+
+- **Feet:** they land on the heel, go flat, and leave over the joint of the toes, which stay on the ground. The roll is about
+  that joint, not the floor under it: about the floor the shoe slid 3 cm and went 2 cm in.
+- **Hips:** they turn, tilt and sway to the foot that stands. Their height comes from the leg's length and the stride, lowest with
+  both feet down. The stride is 0.31 m to each side of the hips, 1.03 m/s; the knees go from 12 to 61 degrees.
+- **Upper body:** the chest turns against the hips over three bones, the head stays steady, the arms swing with a lag, the elbow
+  and the wrist after them, and the hands hang loose.
+- **Variation:** the arms' swing, centre, timing and elbows, the steps' length, width, lift and roll, slow drifts of chest and head, and looks aside. The arm, torso and glance ideas are those of the clip viewer's
+  `ClipWalkLayer` and `ClipGaitDrift`; here they are a function of the cycles walked and a seed, with no state, so a frame is the
+  same however it is reached. *Another variation* takes the next seed.
+- **Stairs:** on the way to them the hips and the feet go back to the plain, level ones and the stride to 0.20 m; the upper body
+  keeps its style.
+
+`--natural-check` holds it: shoes on the ground and not sliding, no snap, a head steadier than the chest, steps that differ, the
+same walk told twice, and every slider at both ends. `--lab-check` is of the plain walk.
+
+### Not a mirror (2026-12-24)
+
+With every curve the same for both sides half a cycle apart, the walk was a mirror image of itself, whatever changed from step to step.
+`WalkStyle::habit` gives each seed a walker with habits, always the same: one arm swings more, hangs further ahead, bends more and is
+later; a shoulder hangs, the head tilts, the chest faces a little aside, a foot turns out, a foot lands further ahead, a step is
+quicker, a hand is more closed. *Left / right uneven* is the size of all of them (0: a mirror again). The feet also turn a little
+differently at each step and the pace drifts (*Vary pace*). The fingers, spread in the idle, come together with *Loose hands*.
+
+The hips come down by what the longest step may ask for, or the knee gets straight and shakes. `--natural-check` asks for hands that swing
+3 cm apart (`sides`), and walks eight other seeds for the shake.
+
+### The shake (2026-12-24)
+
+As a foot landed, its knee went out, in and out again within 15 frames: its speed changed by up to 8 degrees a frame in a single one.
+There was no one cause: the foot's pitch had a corner at each key, it changed from rolling over the ball to over the heel at
+once in mid-swing, the swing started and ended with a push, the hips were lowest at the wrong moment, and a knee close to
+straight makes much of every millimetre. So the pitch is now a cubic B-spline, the swing starts and ends with no push, the pivot
+goes from ball to heel over the whole swing, and those curves with the hips' were **fitted together** (least squares, on this body's leg)
+to a person's knee curve and to little change of speed, over longer, shorter and uneven steps. Change one alone and the shake can come
+back: `--natural-check` prints it as `knee_jolt` (2.3 now, 3 is the limit).
+
 ## What exists now
 
-The scene runs MotusMan with a separate `SkeletonModifier3D`. Its **Original** mode generates a
+The scene runs the human with a separate `SkeletonModifier3D`. Its **Original** mode generates a
 leg gait plus small pelvis, spine, and arm motions from a frozen relaxed-idle pose. Six new
-reference-derived modes—UAL walk, MotusMan aim-walk, UAL sprint, UAL crouch-walk, Mixamo stair-up,
-and Mixamo stair-down—sample the repository's existing clips on the MotusMan rig. All four flat
-reference modes copy all 73 source bone poses and apply a small whole-body vertical floor-clearance
+reference-derived modes—UAL walk, aim-walk, UAL sprint, UAL crouch-walk, Mixamo stair-up,
+and Mixamo stair-down—sample the repository's existing clips on the human's rig. All four flat
+reference modes copy all source bone poses and apply a small whole-body vertical floor-clearance
 shift. In moving mode, an analytic two-bone solve keeps their planted feet on accepted world-space
 targets while retaining the source upper body and shoe roll. The two stair modes still apply an
 independent leg/plant solve because their

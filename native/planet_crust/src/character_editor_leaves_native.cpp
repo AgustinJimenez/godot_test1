@@ -422,14 +422,14 @@ String RawAnimationComparison::play_animation(const StringName &p_clip) {
 		position = target->get_position();
 		position.x = 0.0;
 		target->set_position(position);
-		target_label->set_text("MOTUSMAN - NO RAW SOURCE");
+		target_label->set_text("PLAYER - NO RAW SOURCE");
 		return vformat("No raw source reference for %s", p_clip);
 	}
 	has_raw_reference = true;
 	position = target->get_position();
 	position.x = TARGET_COMPARE_POSITION.x;
 	target->set_position(position);
-	target_label->set_text("RETARGETED - MOTUSMAN");
+	target_label->set_text("RETARGETED - PLAYER");
 	const TypedArray<StringName> libraries = source_player->get_animation_library_list();
 	for (int i = 0; i < libraries.size(); i++) {
 		const StringName library_name = libraries[i];
@@ -446,7 +446,7 @@ String RawAnimationComparison::play_animation(const StringName &p_clip) {
 	position = target->get_position();
 	position.x = 0.0;
 	target->set_position(position);
-	target_label->set_text("MOTUSMAN - RAW CLIP MISSING");
+	target_label->set_text("PLAYER - RAW CLIP MISSING");
 	return vformat("Raw animation not found: %s", raw_clip);
 }
 

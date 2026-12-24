@@ -162,7 +162,7 @@ def _run_godot(extra_args: list[str], want_render: bool) -> str:
 
 @mcp.tool()
 def select_character(kind: CharacterKind) -> str:
-	"""Choose which character subsequent invocation-based tool calls (capture_pose, dump_bone_poses, etc.) operate on. Only "player" has held-object/hand-grip/compare-mode support - those tools error against every other character. Clears bone overrides since they're bone-name-specific and skeletons differ across characters (PlayerBody's MotusMan names vs the Mixamo characters' mixamorig_-prefixed names)."""
+	"""Choose which character subsequent invocation-based tool calls (capture_pose, dump_bone_poses, etc.) operate on. Only "player" has held-object/hand-grip/compare-mode support - those tools error against every other character. Clears bone overrides since they're bone-name-specific and skeletons differ across characters (the player's plain names vs the Mixamo characters' mixamorig_-prefixed names)."""
 	_state.character = kind
 	_state.bone_overrides.clear()
 	return f"Character set to {kind} (bone overrides cleared)"

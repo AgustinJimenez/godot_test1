@@ -15,7 +15,6 @@ const char *const GENERATED_DIRECTORY = "res://assets/models/generated_character
 const char *const IMPORTED_DIRECTORY = "res://assets/models/imported_characters";
 // Built-in characters keep their source models where they already lived before the catalog existed: their manifests are written alongside those files.
 const char *const BUILTIN_DIRECTORIES[] = {
-	"res://assets/models/pistol_starter/MotusMan",
 	"res://assets/models/mixamo_characters",
 	"res://assets/models/action_adventure_pack",
 };

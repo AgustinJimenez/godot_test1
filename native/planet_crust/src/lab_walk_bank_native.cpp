@@ -1,21 +1,25 @@
 #include "lab_walk_bank_native.h"
 
-#include "humanoid_retargeter_native.h"
 #include "lab_check_native.h"
 #include "lab_stage_native.h"
-#include "player_body_native.h"
+#include "lab_walk_clips_native.h"
 
 #include <godot_cpp/classes/animation_library.hpp>
+#include <godot_cpp/classes/array_mesh.hpp>
+#include <godot_cpp/classes/mesh_instance3d.hpp>
 #include <godot_cpp/classes/skin.hpp>
 #include <godot_cpp/classes/skin_reference.hpp>
 
 namespace godot {
 
 const char *const WALK_SIDES[2] = { "Left", "Right" };
-const char *const WALK_IDLE_MODEL = "res://assets/models/pistol_starter/Animation/In-Place/W1_Stand_Relaxed_Idle_IPC.fbx";
 
 namespace {
 constexpr double SHOE_GAP = 0.006; // m the shoe is kept off the floor
+constexpr double SPRINT_SPREAD = 0.025; // s
+constexpr double HEEL_ROOM = 0.024; // m more behind it on the way down: it comes down past the riser it leaves
+constexpr double REACH_MARGIN = 0.006; // m of a standing shoe to a riser
+constexpr double EDGE = 0.002; // m: the profile is in whole millimetres, a riser is exact
 constexpr double LIFT_STEP = 0.008; // m the lift of the hips may change from one phase to the next (a sprint goes through several in a frame)
 constexpr double TOUCHING = 0.04; // m: a sole lower than this is on the ground
 constexpr double TOE_REACH = 0.245, LONG_TOE_REACH = 0.26, HEEL_REACH = 0.13; // m of the shoe ahead of the ankle and behind it
@@ -23,7 +27,7 @@ constexpr double UP_HEEL = 0.10, LONG_UP_HEEL = 0.075, DOWN_TOE = 0.15;
 
 const struct {
 	const char *name, *label;
-} MODES[WALK_MODES] = { { "", "Original procedural walk" }, { "walk", "Walk (UAL)" }, { "walk_aim", "Walk (MotusMan aim)" }, { "sprint", "Sprint (UAL)" }, { "crouch", "Crouch walk (UAL)" }, { "stair_up", "Stair up (Mixamo)" },
+} MODES[WALK_MODES] = { { "", "Original procedural walk" }, { "walk", "Walk (UAL)" }, { "walk_aim", "Walk (aim)" }, { "sprint", "Sprint (UAL)" }, { "crouch", "Crouch walk (UAL)" }, { "stair_up", "Stair up (Mixamo)" },
 	{ "stair_down", "Stair down (Mixamo)" } };
 
 struct Place { // between two of the samples
@@ -37,17 +41,41 @@ struct Place { // between two of the samples
 	}
 };
 
-double between(const std::vector<std::array<double, 2>> &p_samples, double p_phase, int p_side) {
+template <typename T>
+T between(const std::vector<std::array<T, 2>> &p_samples, double p_phase, int p_side) {
 	if (p_samples.empty()) {
-		return 0.0;
+		return T();
 	}
 	const Place place(p_phase);
-	return Math::lerp(p_samples[place.before][p_side], p_samples[place.after][p_side], place.weight);
+	return p_samples[place.before][p_side] + (p_samples[place.after][p_side] - p_samples[place.before][p_side]) * place.weight;
 }
 
 template <typename T>
 T *find(Node *p_root, const char *p_name) {
 	return Object::cast_to<T>(p_root->find_child(p_name, true, false));
+}
+
+// With the blend shapes that are on (the human's height, weight and muscle).
+PackedVector3Array shown_vertices(const MeshInstance3D *p_mesh, int p_surface, PackedVector3Array p_vertices) {
+	const Ref<ArrayMesh> mesh = p_mesh->get_mesh();
+	if (mesh.is_null() || mesh->get_blend_shape_count() == 0) {
+		return p_vertices;
+	}
+	const PackedVector3Array plain = p_vertices;
+	const bool normalized = mesh->get_blend_shape_mode() == Mesh::BLEND_SHAPE_MODE_NORMALIZED; // (whole positions, not moves)
+	Array shapes;
+	for (int shape = 0; shape < mesh->get_blend_shape_count(); shape++) {
+		const float weight = p_mesh->get_blend_shape_value(shape);
+		if (weight == 0.0f) {
+			continue;
+		}
+		shapes = shapes.is_empty() ? Array(mesh->surface_get_blend_shape_arrays(p_surface)) : shapes;
+		const PackedVector3Array to = Array(shapes[shape])[Mesh::ARRAY_VERTEX];
+		for (int64_t v = 0; v < MIN(to.size(), p_vertices.size()); v++) {
+			p_vertices.set(v, p_vertices[v] + (normalized ? to[v] - plain[v] : to[v]) * weight);
+		}
+	}
+	return p_vertices;
 }
 } // namespace
 
@@ -67,6 +95,16 @@ std::vector<Transform3D> walk_global_poses(const Skeleton3D *p_skeleton) {
 	return out;
 }
 
+std::vector<Transform3D> walk_level_poses(const Skeleton3D *p_skeleton) {
+	std::vector<Transform3D> out = walk_global_poses(p_skeleton);
+	for (const char *side : WALK_SIDES) {
+		const int foot = walk_bone(p_skeleton, String(side) + "Foot"), toe = walk_bone(p_skeleton, String(side) + "ToeBase");
+		out[foot].basis = p_skeleton->get_bone_global_rest(foot).basis;
+		out[toe] = out[foot] * p_skeleton->get_bone_pose(toe);
+	}
+	return out;
+}
+
 // --- the shoes ---
 
 void WalkShoes::prepare(Node3D *p_character, const Skeleton3D *p_skeleton) {
@@ -75,19 +113,19 @@ void WalkShoes::prepare(Node3D *p_character, const Skeleton3D *p_skeleton) {
 	const TypedArray<Node> meshes = p_character->find_children("*", "MeshInstance3D", true, false);
 	for (int64_t i = 0; i < meshes.size(); i++) {
 		const MeshInstance3D *mesh = Object::cast_to<MeshInstance3D>(meshes[i]);
-		if (mesh->get_mesh().is_null() || mesh->get_skin_reference().is_null() || mesh->get_skin_reference()->get_skin().is_null()) {
+		if (!mesh->is_visible() || mesh->get_mesh().is_null() || mesh->get_skin_reference().is_null() || mesh->get_skin_reference()->get_skin().is_null()) {
 			continue;
 		}
 		const Ref<Skin> skin = mesh->get_skin_reference()->get_skin();
 		Part part;
 		for (int bind = 0; bind < skin->get_bind_count(); bind++) {
 			const int direct = skin->get_bind_bone(bind), bone = direct >= 0 ? direct : p_skeleton->find_bone(skin->get_bind_name(bind));
-			const String name = bone >= 0 ? String(p_skeleton->get_bone_name(bone)) : String();
+			const String name = bone >= 0 ? walk_bone_name(p_skeleton, bone) : String();
 			part.binds.push_back({ bone, name.begins_with("Left") ? 0 : name.begins_with("Right") ? 1 : -1, name.contains("Foot") || name.contains("Toe"), skin->get_bind_pose(bind) });
 		}
 		for (int surface = 0; surface < mesh->get_mesh()->get_surface_count(); surface++) {
 			const Array arrays = mesh->get_mesh()->surface_get_arrays(surface);
-			const PackedVector3Array vertices = arrays[Mesh::ARRAY_VERTEX];
+			const PackedVector3Array vertices = shown_vertices(mesh, surface, arrays[Mesh::ARRAY_VERTEX]);
 			const PackedInt32Array bones = arrays[Mesh::ARRAY_BONES];
 			const PackedFloat32Array weights = arrays[Mesh::ARRAY_WEIGHTS];
 			if (vertices.is_empty() || bones.is_empty() || weights.is_empty()) {
@@ -158,43 +196,28 @@ std::array<double, 2> WalkShoes::sample(const Skeleton3D *p_skeleton, const std:
 
 // --- the clips ---
 
-Ref<Animation> WalkBank::native_clip(const String &p_name) const {
-	Node *root = lab_scene("res://assets/models/pistol_starter/Animation/In-Place/" + p_name + ".fbx");
-	const Ref<Animation> clip = find<AnimationPlayer>(root, "AnimationPlayer")->get_animation(p_name)->duplicate();
-	memdelete(root);
-	return clip;
-}
-
-bool WalkBank::build(Node *p_parent, const Skeleton3D *p_target) {
-	modes[WALK_AIM].clip = native_clip("W1_Walk_Aim_F_Loop_IPC");
-	Node3D *target = lab_scene<Node3D>(WALK_IDLE_MODEL); // (a model of its own: the retargeter poses its target, and the walk's own skeleton would keep that as its idle)
+bool WalkBank::build(Node *p_parent, const WalkBody &p_body, const Skeleton3D *p_target) {
+	Node3D *target = p_body.make(false); // (a body of its own: the retargeter poses its target, and the walk's own skeleton would keep that as its idle)
 	target->set_visible(false);
 	p_parent->add_child(target);
-	Skeleton3D *target_skeleton = find<Skeleton3D>(target, "Skeleton3D");
-	Dictionary roles;
-	for (int bone = 0; bone < target_skeleton->get_bone_count(); bone++) {
-		const String name = target_skeleton->get_bone_name(bone);
-		roles[name] = name;
-	}
-	Node *ual = lab_scene("res://assets/models/universal_animation_library/UAL1_Standard.glb");
-	const Ref<HumanoidBoneMapConfig> config = HumanoidRetargeter::build_bone_map_config(PlayerBody::bone_map(), roles);
-	const std::pair<int, const char *> from_ual[] = { { WALK_UAL, "Walk" }, { WALK_SPRINT, "Sprint" }, { WALK_CROUCH, "Crouch_Fwd" } };
-	for (const auto &one : from_ual) {
-		modes[one.first].clip = HumanoidRetargeter::retarget_clip(find<Skeleton3D>(ual, "Skeleton3D"), find<AnimationPlayer>(ual, "AnimationPlayer")->get_animation(one.second), target_skeleton, config, true);
-	}
-	memdelete(ual);
+	Skeleton3D *skeleton = find<Skeleton3D>(target, "Skeleton3D");
+	modes[WALK_AIM].clip = p_body.aim_walk(skeleton);
+	modes[WALK_UAL].clip = p_body.from_ual("Walk", skeleton);
+	modes[WALK_SPRINT].clip = p_body.from_ual("Sprint", skeleton);
+	walk_smooth_legs(modes[WALK_SPRINT].clip, skeleton, SPRINT_SPREAD);
+	modes[WALK_CROUCH].clip = p_body.from_ual("Crouch_Fwd", skeleton);
+	modes[WALK_STAIR_UP].clip = p_body.stair_clip(true, skeleton);
+	modes[WALK_STAIR_DOWN].clip = p_body.stair_clip(false, skeleton);
 	target->queue_free();
-	modes[WALK_STAIR_UP].clip = lab_load<Animation>("res://assets/models/stair_clips/stair_walk_up.res")->duplicate();
-	modes[WALK_STAIR_DOWN].clip = lab_load<Animation>("res://assets/models/stair_clips/stair_walk_down.res")->duplicate();
 	for (int mode = WALK_UAL; mode < WALK_MODES; mode++) {
 		ERR_FAIL_COND_V_MSG(modes[mode].clip.is_null(), false, vformat("Procedural walk lab: missing reference clip %s", walk_mode_name(mode)));
 		modes[mode].clip->set_loop_mode(Animation::LOOP_LINEAR);
 	}
-	return sample_clips(p_parent, p_target->get_bone_count());
+	return sample_clips(p_parent, p_body, p_target->get_bone_count());
 }
 
-bool WalkBank::sample_clips(Node *p_parent, int p_bones) {
-	Node3D *root = lab_scene<Node3D>(WALK_IDLE_MODEL);
+bool WalkBank::sample_clips(Node *p_parent, const WalkBody &p_body, int p_bones) {
+	Node3D *root = p_body.make(false);
 	root->set_name("ReferenceSampler");
 	root->set_visible(false);
 	p_parent->add_child(root);
@@ -216,7 +239,8 @@ bool WalkBank::sample_clips(Node *p_parent, int p_bones) {
 	}
 	player->add_animation_library("references", library);
 	store_idle_shoe(player, skeleton, shoes);
-	const int feet[2] = { skeleton->find_bone("LeftFoot"), skeleton->find_bone("RightFoot") };
+	const int hips[2] = { walk_bone(skeleton, "LeftUpLeg"), walk_bone(skeleton, "RightUpLeg") };
+	const int feet[2] = { walk_bone(skeleton, "LeftFoot"), walk_bone(skeleton, "RightFoot") };
 	for (int index = WALK_UAL; index < WALK_MODES; index++) {
 		Mode &mode = modes[index];
 		std::vector<std::array<Vector3, 2>> ankles;
@@ -237,6 +261,8 @@ bool WalkBank::sample_clips(Node *p_parent, int p_bones) {
 			const Vector3 in_world[2] = { world.xform(ankle[0]), world.xform(ankle[1]) };
 			const std::array<double, 2> low = shoes.sample(skeleton, global, GroundHeight(), in_world);
 			ankles.push_back(ankle);
+			mode.ankles.push_back(ankle);
+			mode.hips.push_back({ global[hips[0]].origin, global[hips[1]].origin });
 			mode.feet.push_back({ global[feet[0]].basis.get_rotation_quaternion(), global[feet[1]].basis.get_rotation_quaternion() });
 			mode.low.push_back(low);
 			mode.drop.push_back({ ankle[0].y - low[0], ankle[1].y - low[1] });
@@ -255,6 +281,7 @@ bool WalkBank::sample_clips(Node *p_parent, int p_bones) {
 			mode.travel = stance_travel(mode, ankles);
 			store_contacts(mode, ankles);
 		}
+		store_reach(index);
 	}
 	double sprint = 0.0; // (its feet are on the ground too briefly to count samples: by how far they go from touchdown to toe-off)
 	for (const Contact &contact : modes[WALK_SPRINT].contacts) {
@@ -270,17 +297,35 @@ bool WalkBank::sample_clips(Node *p_parent, int p_bones) {
 void WalkBank::store_idle_shoe(AnimationPlayer *p_player, Skeleton3D *p_skeleton, WalkShoes &r_shoes) {
 	p_player->stop();
 	p_skeleton->reset_bone_poses();
-	p_player->play("W1_Stand_Relaxed_Idle_IPC");
+	p_player->play(WALK_IDLE);
 	p_player->seek(0.0, true);
 	p_player->advance(0.0);
-	const std::vector<Transform3D> global = walk_global_poses(p_skeleton);
+	const std::vector<Transform3D> global = walk_level_poses(p_skeleton); // (as WalkLab::stand_level)
 	Vector3 ankles[2];
 	for (int side = 0; side < 2; side++) {
-		ankles[side] = p_skeleton->get_global_transform().xform(global[p_skeleton->find_bone(String(WALK_SIDES[side]) + "Foot")].origin);
+		ankles[side] = p_skeleton->get_global_transform().xform(global[walk_bone(p_skeleton, String(WALK_SIDES[side]) + "Foot")].origin);
 	}
 	const std::array<double, 2> low = r_shoes.sample(p_skeleton, global, GroundHeight(), ankles);
 	modes[WALK_ORIGINAL].profiles.assign(SAMPLES, { r_shoes.profile[0], r_shoes.profile[1] });
+	store_reach(WALK_ORIGINAL);
 	modes[WALK_ORIGINAL].drop.assign(SAMPLES, { ankles[0].y - low[0], ankles[1].y - low[1] });
+}
+
+void WalkBank::store_reach(int p_mode) {
+	constexpr double MADE_SWING = 0.4; // (WalkLabModifier::SWING)
+	Mode &mode = modes[p_mode];
+	for (int sample = 0; sample < SAMPLES; sample++) {
+		for (int side = 0; side < 2; side++) {
+			const double at = (double)sample / SAMPLES;
+			const Contact &contact = mode.contacts[side];
+			const bool stands = walk_is_flat(p_mode) ? Math::fposmod(at - contact.touchdown, 1.0) <= Math::fposmod(contact.toe_off - contact.touchdown, 1.0) : Math::fposmod(at + side * 0.5, 1.0) >= MADE_SWING;
+			const ShoeProfile &shoe = mode.profiles[sample][side];
+			if (stands && !shoe.empty()) {
+				mode.toe_reach = MAX(mode.toe_reach, shoe.rbegin()->first * 0.001 + REACH_MARGIN);
+				mode.heel_reach = MAX(mode.heel_reach, REACH_MARGIN - shoe.begin()->first * 0.001);
+			}
+		}
+	}
 }
 
 // A foot touches down where it is furthest ahead and leaves where it is furthest back.
@@ -356,6 +401,14 @@ std::vector<Transform3D> WalkBank::sample_pose(int p_mode, double p_phase) const
 	return out;
 }
 
+Vector3 WalkBank::ankle(int p_mode, double p_phase, int p_side) const {
+	return between(modes[p_mode].ankles, p_phase, p_side);
+}
+
+Vector3 WalkBank::hip(int p_mode, double p_phase, int p_side) const {
+	return between(modes[p_mode].hips, p_phase, p_side);
+}
+
 Basis WalkBank::foot_basis(int p_mode, double p_phase, int p_side) const {
 	const auto &feet = modes[p_mode].feet;
 	if (feet.empty()) {
@@ -393,7 +446,8 @@ double WalkBank::shoe_clearance_ankle(int p_mode, double p_phase, int p_side, do
 	double required = -INFINITY;
 	for (const int sample : { p_mode == WALK_UAL ? place.before : nearest, p_mode == WALK_UAL ? place.after : nearest }) {
 		for (const auto &point : profiles[sample][p_side]) {
-			required = MAX(required, p_ground(p_ankle_z - point.first * 0.001) + point.second);
+			const double at = p_ankle_z - point.first * 0.001;
+			required = MAX(required, MAX(p_ground(at - EDGE), p_ground(at + EDGE)) + point.second);
 		}
 	}
 	return required;
@@ -425,13 +479,14 @@ double WalkCourse::root_height(double p_z) const {
 	return (distance < RUN ? distance / RUN : distance < RUN + TOP ? 1.0 : 1.0 - (distance - RUN - TOP) / RUN) * STEPS * HEIGHT;
 }
 
-Vector3 WalkCourse::safe_ankle(Vector3 p_target, bool p_long_toe) const {
+Vector3 WalkCourse::safe_ankle(Vector3 p_target, bool p_long_toe, double p_toe_reach, double p_heel_reach) const {
 	const double distance = start_z - p_target.z;
 	const bool up = distance >= 0.0 && distance < RUN, down = distance >= RUN + TOP && distance < RUN * 2.0 + TOP;
 	if (up || down) {
 		const double from = down ? RUN + TOP : 0.0;
 		const double rear = start_z - (from + Math::floor((distance - from) / DEPTH) * DEPTH), front = rear - DEPTH;
-		p_target.z = CLAMP((double)p_target.z, front + (down ? DOWN_TOE : p_long_toe ? LONG_TOE_REACH : TOE_REACH), rear - (down ? HEEL_REACH : p_long_toe ? LONG_UP_HEEL : UP_HEEL));
+		const double least = front + (down ? DOWN_TOE : MAX(p_toe_reach, p_long_toe ? LONG_TOE_REACH : TOE_REACH));
+		p_target.z = CLAMP((double)p_target.z, least, MAX(least, rear - (down ? MAX(p_heel_reach + HEEL_ROOM, HEEL_REACH) : p_long_toe ? LONG_UP_HEEL : UP_HEEL)));
 	}
 	return p_target;
 }

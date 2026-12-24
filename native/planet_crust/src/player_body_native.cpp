@@ -37,12 +37,8 @@ using namespace godot;
 
 namespace {
 
-const char *CLIP_DIR = "res://assets/models/pistol_starter/Animation/In-Place/";
-const char *SKIN_TEXTURE = "res://assets/models/pistol_starter/MotusMan/sourceimages/MCG_diff.jpg";
-const char *MOTUSMAN_MODEL_DIR = "res://assets/models/pistol_starter/";
 const char *FLASHLIGHT_MODEL_PATH = "res://assets/models/flashlight/flashlight.glb";
 const char *FLASHLIGHT_GRIP_POSE_PATH = "res://actors/player/flashlight_grip_pose.json";
-const char *DEFAULT_CHARACTER_PATH = "res://assets/models/pistol_starter/Animation/In-Place/W1_Stand_Aim_Idle_IPC.fbx";
 const double FLASHLIGHT_MODEL_SCALE = 0.12;
 const char *UAL_PATH = "res://assets/models/universal_animation_library/UAL1_Standard.glb";
 const char *UAL2_PATH = "res://assets/models/universal_animation_library_2/UAL2_Standard.glb";
@@ -53,14 +49,6 @@ struct ClipName {
 	const char *source;
 };
 
-const ClipName CLIPS[6] = {
-	{ "relaxed_idle", "W1_Stand_Relaxed_Idle_IPC" },
-	{ "aim_idle", "W1_Stand_Aim_Idle_IPC" },
-	{ "walk", "W1_Walk_Aim_F_Loop_IPC" },
-	{ "jog", "W1_Jog_Aim_F_Loop_IPC" },
-	{ "crouch_idle", "W1_Crouch_Aim_Idle_IPC" },
-	{ "crouch_walk", "W1_CrouchWalk_Aim_F_Loop_IPC" },
-};
 const ClipName UAL_GAMEPLAY_CLIPS[14] = {
 	{ "unarmed_idle", "Idle" },
 	{ "unarmed_walk", "Walk" },
@@ -251,7 +239,7 @@ void PlayerBody::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("_cloth_pose_taps_last"), &PlayerBody::_cloth_pose_taps_last);
 	ClassDB::bind_method(D_METHOD("_is_arm_track", "path"), &PlayerBody::_is_arm_track);
 	ClassDB::bind_method(D_METHOD("_on_animation_finished", "animation_name"), &PlayerBody::_on_animation_finished);
-	ClassDB::bind_method(D_METHOD("_retarget_clip", "fbx_path", "anim_name", "held_pose", "force_loop"), &PlayerBody::_retarget_clip, DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("_retarget_clip", "fbx_path", "anim_name", "force_loop"), &PlayerBody::_retarget_clip, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("_setup_generated_idle"), &PlayerBody::_setup_generated_idle);
 	ClassDB::bind_method(D_METHOD("_play_motion", "target", "blend_time", "speed"), &PlayerBody::_play_motion, DEFVAL(1.0));
 	ClassDB::bind_method(D_METHOD("_motion_matching_release"), &PlayerBody::_motion_matching_release);
@@ -360,10 +348,9 @@ Transform3D PlayerBody::get_visual_bone_global_pose(int p_bone_idx) const {
 // character scene
 
 void PlayerBody::_ready() {
-	if (character_scene.is_null()) {
-		character_scene = ResourceLoader::get_singleton()->load(DEFAULT_CHARACTER_PATH);
+	if (_avatar == nullptr) { // (a tool or a lab may have given one)
+		_apply_stored_profile_character();
 	}
-	_apply_stored_profile_character();
 	_setup_character_scene();
 	_build_character_visuals();
 	Node *parent = get_parent();
@@ -413,7 +400,7 @@ Dictionary PlayerBody::_stored_profile_info() const {
 
 void PlayerBody::_apply_stored_profile_character() {
 	if (!OS::get_singleton()->get_environment("PLAYER_STOCK_CHARACTER").is_empty()) {
-		return; // (the checks' own character: the results must not depend on the character saved on this machine)
+		return; // (the default human: the results must not depend on the character saved on this machine)
 	}
 	Node *profile = get_tree()->get_root()->get_node_or_null("PlayerProfile");
 	if (profile == nullptr) {
@@ -426,7 +413,7 @@ void PlayerBody::_apply_stored_profile_character() {
 		if (_avatar != nullptr) {
 			return;
 		}
-		UtilityFunctions::push_warning(String("PlayerBody: the saved character '") + human_character + String("' could not be loaded; the default character instead"));
+		UtilityFunctions::push_warning(String("PlayerBody: the saved character '") + human_character + String("' could not be loaded; the default human instead"));
 	}
 	if (!(bool)profile->get("has_profile")) {
 		return;
@@ -442,7 +429,7 @@ void PlayerBody::_apply_stored_profile_character() {
 }
 
 void PlayerBody::_apply_stored_profile_cosmetics() {
-	if (_character_is_avatar) {
+	if (_character_is_avatar || character_scene.is_null()) {
 		return;
 	}
 	const Dictionary info = _stored_profile_info();
@@ -459,8 +446,11 @@ void PlayerBody::_apply_stored_profile_cosmetics() {
 			(String)profile->get("facial_hair_id"), (String)profile->get("eyebrows_id"), (String)profile->get("hair_color_id"), _cosmetic_attachments);
 }
 
-// Instantiates character_scene and finds its Skeleton3D / AnimationPlayer / mesh generically.
+// Instantiates character_scene (none: the default human) and finds its Skeleton3D / AnimationPlayer / mesh generically.
 void PlayerBody::_setup_character_scene() {
+	if (_avatar == nullptr && character_scene.is_null()) {
+		_avatar = HumanAvatar::build(HumanAvatar::default_look(), HumanAvatar::get_saved_hair_lod(), simulate_avatar_cloth, true);
+	}
 	// a character built in code (the editor's saved human, HumanAvatar, task 106) instead of a scene file
 	_character_is_avatar = _avatar != nullptr;
 	character = _avatar != nullptr ? _avatar : Object::cast_to<Node3D>(character_scene->instantiate());
@@ -488,7 +478,6 @@ void PlayerBody::_build_character_visuals() {
 	// Lets the debug menu's animation preview keep looping while the pause menu has the rest of the game frozen.
 	anim_player->set_process_mode(Node::PROCESS_MODE_ALWAYS);
 	anim_player->set_callback_mode_process(AnimationMixer::ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS);
-	_apply_skin_texture_fallback();
 	_look_pose_modifier = memnew(PlayerLookPoseModifier);
 	if (_look_pose_modifier != nullptr) {
 		Object::cast_to<Node>(_look_pose_modifier)->set_name("LookPoseModifier");
@@ -515,28 +504,16 @@ void PlayerBody::_build_character_visuals() {
 	const bool fresh = lib.is_null();
 	if (fresh) {
 		lib.instantiate();
-		for (const ClipName &clip : CLIPS) {
-			Ref<PackedScene> scene = ResourceLoader::get_singleton()->load(String(CLIP_DIR) + String(clip.source) + String(".fbx"));
-			Node *clip_root = scene->instantiate();
-			AnimationPlayer *clip_ap = Object::cast_to<AnimationPlayer>(clip_root->find_child("AnimationPlayer", true, false));
-			Ref<Animation> anim = clip_ap->get_animation(clip.source)->duplicate();
-			anim->set_loop_mode(Animation::LOOP_LINEAR);
-			lib->add_animation(clip.gameplay, anim);
-			memdelete(clip_root);
-		}
-		_held_pose = lib->get_animation("relaxed_idle");
 		for (const ClipName &clip : UAL_GAMEPLAY_CLIPS) {
-			Ref<Animation> retargeted = _retarget_clip(UAL_PATH, clip.source, _held_pose, in_list(UAL_LOOPING_GAMEPLAY_CLIPS, clip.gameplay));
+			Ref<Animation> retargeted = _retarget_clip(UAL_PATH, clip.source, in_list(UAL_LOOPING_GAMEPLAY_CLIPS, clip.gameplay));
 			if (String(clip.gameplay) == "unarmed_idle") {
 				HumanoidRetargeter::smooth_idle_leg_loop(retargeted, _target_humanoid_map);
 			}
 			lib->add_animation(clip.gameplay, retargeted);
 		}
 		for (const ClipName &clip : UAL2_GAMEPLAY_CLIPS) {
-			lib->add_animation(clip.gameplay, _retarget_clip(UAL2_PATH, clip.source, _held_pose, in_list(UAL_LOOPING_GAMEPLAY_CLIPS, clip.gameplay)));
+			lib->add_animation(clip.gameplay, _retarget_clip(UAL2_PATH, clip.source, in_list(UAL_LOOPING_GAMEPLAY_CLIPS, clip.gameplay)));
 		}
-	} else {
-		_held_pose = lib->get_animation("relaxed_idle");
 	}
 	if (lib->has_animation("unarmed_torch_idle")) {
 		// while the body plays another clip (walking, running, crouching, falling) the torch arm is held in the torch idle's pose
@@ -593,6 +570,9 @@ void PlayerBody::swap_character(const Ref<PackedScene> &p_scene, Node3D *p_avata
 	_cosmetic_attachments = Dictionary();
 	character_scene = p_scene;
 	_avatar = p_avatar;
+	if (p_scene.is_null() && p_avatar == nullptr) { // (the character of the profile)
+		_apply_stored_profile_character();
+	}
 	_setup_character_scene();
 	_build_character_visuals();
 	set_equipped_item(previous_item);
@@ -614,7 +594,7 @@ void PlayerBody::set_skeleton_visible(bool p_enabled) {
 }
 
 // Copies a differently-rigged clip's tracks onto this skeleton through the humanoid retargeter.
-Ref<Animation> PlayerBody::_retarget_clip(const String &p_path, const StringName &p_anim_name, const Ref<Animation> &p_held_pose, bool p_force_loop) {
+Ref<Animation> PlayerBody::_retarget_clip(const String &p_path, const StringName &p_anim_name, bool p_force_loop) {
 	Ref<PackedScene> scene = ResourceLoader::get_singleton()->load(p_path);
 	Node *clip_root = scene->instantiate();
 	AnimationPlayer *clip_ap = Object::cast_to<AnimationPlayer>(clip_root->find_child("AnimationPlayer", true, false));
@@ -673,22 +653,4 @@ void PlayerBody::_setup_generated_idle() {
 	if (was_playing != StringName()) {
 		anim_player->play(was_playing);
 	}
-}
-
-void PlayerBody::_apply_skin_texture_fallback() {
-	if (mesh == nullptr || _character_is_avatar) {
-		return; // (a built character keeps its own skin)
-	}
-	Ref<BaseMaterial3D> existing = mesh->get_active_material(0);
-	if (existing.is_valid() && existing->get_texture(BaseMaterial3D::TEXTURE_ALBEDO).is_valid()) {
-		return;
-	}
-	if (!character_scene->get_path().begins_with(MOTUSMAN_MODEL_DIR)) {
-		return;
-	}
-	Ref<StandardMaterial3D> material;
-	material.instantiate();
-	material->set_texture(BaseMaterial3D::TEXTURE_ALBEDO, ResourceLoader::get_singleton()->load(SKIN_TEXTURE));
-	material->set_roughness(0.85);
-	mesh->set_material_override(material);
 }

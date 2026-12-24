@@ -103,7 +103,7 @@ public:
 	Dictionary serialize() const;
 };
 
-// The raw UAL reference shown beside the editable MotusMan target.
+// The raw UAL reference shown beside the editable player.
 class RawAnimationComparison : public RefCounted {
 	GDCLASS(RawAnimationComparison, RefCounted)
 
