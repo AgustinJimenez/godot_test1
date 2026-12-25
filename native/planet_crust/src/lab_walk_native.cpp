@@ -112,6 +112,8 @@ void WalkLab::_unhandled_input(const Ref<InputEvent> &p_event) {
 	} else if (key.is_valid() && key->is_pressed() && !key->is_echo()) {
 		if (key->get_keycode() == KEY_SPACE) {
 			on_play();
+		} else if (key->get_keycode() == KEY_S) {
+			on_stop_go();
 		} else if (key->get_keycode() == KEY_LEFT || key->get_keycode() == KEY_RIGHT) {
 			step_frame(key->get_keycode() == KEY_LEFT ? -1 : 1);
 		}
@@ -334,9 +336,10 @@ void WalkLab::show_walking_speed() {
 void WalkLab::advance_moving(double p_delta) {
 	const bool plain_stair = walk->on_stair && !course;
 	const double before = travelled;
-	travelled = plain_stair ? MIN(MAX_STAIR_CYCLES, travelled + p_delta * speed_now(travelled)) : travelled + p_delta * speed_now(travelled);
+	const double step = p_delta * speed_now(travelled);
+	travelled = plain_stair ? MIN(MAX_STAIR_CYCLES, travelled + step) : travelled + (can_stop() || !walk->pace.steady() ? walk->advance(travelled, step, p_delta) : step);
 	Vector3 at = character->get_global_position();
-	at.z -= (travelled - before) * travel_per_cycle();
+	at.z -= (mode == WALK_ORIGINAL ? walk->pace.way(before, travelled) : travelled - before) * travel_per_cycle();
 	double height = walk->root_height(at.z);
 	if (walk->on_stair || (course && course->is_climbing(at.z))) {
 		for (int side = 0; side < 2; side++) { // (no higher than the foot behind can reach)
@@ -378,6 +381,7 @@ void WalkLab::set_moving(bool p_moving) {
 	place_reference();
 	walk->moving = moving;
 	walk->reset_moving_state();
+	show_stop_go();
 	playing = true;
 	set_frame(0.0);
 	frame_slider->set_editable(!moving);
@@ -389,6 +393,7 @@ void WalkLab::spawn_course() {
 	if (!moving) {
 		set_moving(true);
 	}
+	walk->pace.wanted = true; // (he does not stop on a stair)
 	walk->course = nullptr;
 	course = std::make_unique<WalkCourse>(character->get_global_position().z);
 	walk->course = course.get();
@@ -396,6 +401,7 @@ void WalkLab::spawn_course() {
 	trace.begin();
 	course->build(stairs);
 	stairs->set_visible(true);
+	show_stop_go();
 	playing = true;
 	update_info();
 }
@@ -494,6 +500,7 @@ void WalkLab::build_ui() {
 	moving_box = add_box(list, "Move forward + lock planted feet", false, callable_mp(this, &WalkLab::set_moving));
 	HBoxContainer *route = memnew(HBoxContainer);
 	list->add_child(route);
+	go_button = add_button(route, "Stop", callable_mp(this, &WalkLab::on_stop_go));
 	add_button(route, "Reset walk", callable_mp(this, &WalkLab::reset_walk));
 	add_button(route, "Spawn up + down stairs (3 m ahead)", callable_mp(this, &WalkLab::spawn_course));
 	speed_slider = add_parameter(list, "Pace (cycles / second)", 0.2, 2.0, &speed);
@@ -506,7 +513,7 @@ void WalkLab::build_ui() {
 	add_box(list, "Show leg joints (purple left / blue right)", true, callable_mp(this, &WalkLab::on_show_joints));
 	joint_label = add_label(list, String(), 52.0);
 	metric_label = add_label(list, String(), 52.0);
-	add_label(list, "Drag empty space: orbit   Wheel: zoom   Space: pause\nIn-place: scrub/step both ways   Moving: step forward/reset");
+	add_label(list, "Drag empty space: orbit   Wheel: zoom   Space: pause   S: stop / walk\nIn-place: scrub/step both ways   Moving: step forward/reset");
 	build_style_ui(layer);
 	update_camera();
 	update_info();
@@ -553,6 +560,11 @@ void WalkLab::build_style_ui(CanvasLayer *p_layer) {
 	add_parameter(grid, "Left / right uneven", 0.0, 1.0, &style.uneven);
 	add_parameter(grid, "Look aside (deg)", 0.0, 45.0, &style.glance, 0.5);
 	add_parameter(grid, "Steps between looks", 6.0, 60.0, &style.glance_steps, 1.0);
+	add_parameter(grid, "Steps to set off", 1.0, 5.0, &style.start_steps, 1.0);
+	add_parameter(grid, "Steps to stop", 2.0, 5.0, &style.stop_steps, 1.0);
+	add_parameter(grid, "Weight shift first (s)", 0.1, 0.8, &style.brace);
+	add_parameter(grid, "Lean to start / stop (deg)", 0.0, 12.0, &style.push_lean, 0.1);
+	add_parameter(grid, "Breathing as he stands (deg)", 0.0, 3.0, &style.breath, 0.1);
 	add_button(list, "Another variation", callable_mp(this, &WalkLab::on_new_variation));
 }
 
@@ -628,6 +640,22 @@ void WalkLab::on_new_variation() {
 	if (!playing) {
 		skeleton->advance(0.0);
 	}
+}
+
+// He stops, or sets off again. (in place there is nowhere to stop)
+void WalkLab::on_stop_go() {
+	if (!can_stop()) {
+		return;
+	}
+	walk->pace.wanted = !walk->pace.wanted;
+	playing = true;
+	show_stop_go();
+	update_info();
+}
+
+void WalkLab::show_stop_go() {
+	go_button->set_text(walk->pace.wanted ? "Stop" : "Walk");
+	go_button->set_disabled(!can_stop());
 }
 
 void WalkLab::on_play() {

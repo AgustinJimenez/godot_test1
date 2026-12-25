@@ -25,6 +25,12 @@ constexpr double SETTLE = 1.0, STRIDE_RATE = 0.12, AMOUNT_RATE = 0.4; // a secon
 constexpr double HIPS_EARLY = 0.6; // seconds before the feet the hips come down for longer steps
 constexpr double FOLLOW = 10.0; // a second
 
+constexpr double SIZE_SOON = 0.18, LEG_SOON = 0.15; // of a cycle: what follows with no jolt is that late
+constexpr double SMALL_LIFT = 0.45; // of the foot lift, in the smallest step
+constexpr double PUSH = 1.5, PUSH_SOON = 0.15; // of the full speed a cycle, that asks for the whole lean; cycles before
+constexpr double OVER_FOOT = 0.03, STILL_SWAY = 0.004; // m aside
+constexpr double BREATH = 4.2, STILL_SWAY_TIME = 7.3; // seconds
+
 const Vector3 AHEAD(0, 0, 1); // the way the model looks, in the skeleton; the world has it along -Z
 
 double eased(double p_t) {
@@ -81,12 +87,39 @@ void WalkLabModifier::reset_moving_state() {
 	arm_now.set(arm_swing);
 	hips_stride.set(stride_now);
 	hips_amount.set(amount_now);
+	pace.reset();
+	size.set(1.0);
+	bend.set(0.0);
+	aside.set(0.0);
+	still_time = 0.0;
 	for (Leg &leg : legs) {
+		leg.size.set(1.0);
+		leg.same_step = INT_MIN;
 		leg.contact_valid = leg.before_valid = leg.planted = leg.swinging = false;
 		leg.plant = leg.swing_from = leg.swing_to = Vector3();
 		leg.stride = stride_now;
 		leg.amount = amount_now;
 	}
+}
+
+void WalkLabModifier::stand() {
+	pace.reset(false);
+	size.set(0.0);
+	legs[0].size.set(0.0);
+	legs[1].size.set(0.0);
+}
+
+double WalkLabModifier::advance(double p_cycles, double p_step, double p_delta) {
+	bool other = false;
+	if (pace.standing() && pace.wanted) {
+		const bool still = MAX(size.at, MAX(legs[0].size.at, legs[1].size.at)) < 0.005; // (sooner, the arms still swing: he goes on with the next foot)
+		const int next = WalkPace::next_foot(p_cycles);
+		other = style.first_foot(starts++) != next && still;
+		if (other) { // (the one that was to leave has half a cycle more to stand, which counts as its next step)
+			legs[next].same_step = (int)Math::round(p_cycles + 0.5 + next * 0.5 - Math::fposmod(p_cycles + 0.5 + next * 0.5, 1.0));
+		}
+	}
+	return pace.advance(p_cycles, p_step, p_delta, style.start_steps, style.stop_steps, style.brace, other);
 }
 
 // --- the stairs ---
@@ -167,7 +200,7 @@ void WalkLabModifier::_process_modification_with_delta(double p_delta) {
 	const double plain_height = amount_now * (-STANDING_FLEX + bob * (1.0 - Math::cos(phase * 2.0)) * 0.5);
 	if (styled()) {
 		style_body.remember(skeleton);
-		style_body.pose_pelvis(skeleton, shown, phase, walked, amount_now, level, Math::lerp(plain_height, styled_height(phase) * hips_amount.at, level), stride_now);
+		style_body.pose_pelvis(skeleton, shown, phase, walked, amount_now * size.at, level, Math::lerp(plain_height, styled_height(phase) * hips_amount.at, level), stride_now, aside.at);
 	} else {
 		Transform3D hip_pose = skeleton->get_bone_global_pose(hips);
 		hip_pose.origin.y += plain_height;
@@ -180,7 +213,8 @@ void WalkLabModifier::_process_modification_with_delta(double p_delta) {
 		solve_side(skeleton, side, base[side]);
 	}
 	if (styled()) {
-		style_body.pose_upper(skeleton, shown, phase, walked, amount_now, level, arm_now.at);
+		const double still = 1.0 - CLAMP(size.at, 0.0, 1.0);
+		style_body.pose_upper(skeleton, shown, phase, walked, amount_now * size.at, level, arm_now.at, bend.at - still * style.breath * (0.5 - 0.5 * Math::cos(still_time * Math_TAU / BREATH)));
 	} else if (spine >= 0 && mode == WALK_ORIGINAL) {
 		Transform3D pose = skeleton->get_bone_global_pose(spine);
 		pose.basis = Basis(Vector3(0, 1, 0), Math::sin(phase) * 0.035 * amount_now) * pose.basis;
@@ -238,10 +272,17 @@ void WalkLabModifier::Follower::go(double p_to, double p_delta) {
 	}
 }
 
+void WalkLabModifier::Follower::go_gently(double p_to, double p_delta) {
+	constexpr double ASKED_RATE = 6.0; // a second
+	asked = Math::move_toward(asked, p_to, ASKED_RATE * p_delta);
+	go(asked, p_delta);
+}
+
 void WalkLabModifier::settle(double p_delta) {
 	const double delta = MAX(0.0, p_delta), wanted = stride_wanted();
 	level_way = Math::move_toward(level_way, on_stairs() ? 0.0 : 1.0, SETTLE * delta);
 	level = eased(level_way);
+	settle_pace(delta);
 	if (delta > 0.0) {
 		shown.ease_to(style, delta);
 		lift_now.go(lift, delta);
@@ -262,11 +303,39 @@ void WalkLabModifier::settle(double p_delta) {
 	amount_now = Math::move_toward(amount_now, amount, AMOUNT_RATE * delta);
 	hips_stride.go(MAX(MAX(legs[0].stride, legs[1].stride), MIN(MAX(wanted, stride_now), stride_now + STRIDE_RATE * HIPS_EARLY)), delta);
 	hips_amount.go(MAX(MAX(legs[0].amount, legs[1].amount), MIN(MAX(amount, amount_now), amount_now + AMOUNT_RATE * HIPS_EARLY)), delta);
-	if (travel() != plan_travel || foot_back() != plan_back) { // (another size of steps than the plan was made with)
+	if (travel() != plan_travel || foot_back() != plan_back || pace.changes != plan_changes) { // (another size of steps than the plan was made with)
 		plan_travel = travel();
 		plan_back = foot_back();
+		plan_changes = pace.changes;
 		plan_again();
 	}
+}
+
+// How large the walk is by now, and what he does with his weight as it changes.
+void WalkLabModifier::settle_pace(double p_delta) {
+	if (!moving || !styled() || pace.steady()) {
+		size.set(1.0);
+		bend.set(0.0);
+		aside.set(0.0);
+		legs[0].size.set(1.0);
+		legs[1].size.set(1.0);
+		return;
+	}
+	const auto apart = [&](double p_from) { return pace.way(p_from, p_from + WalkPace::HALF_STAND) / WalkPace::HALF_STAND; };
+	const double soon = walked + SIZE_SOON; // (as far as the foot that lands then is ahead, or the one that leaves behind: lower than that, he crouched before his first step)
+	size.go_gently(CLAMP(MAX(apart(soon), apart(soon - WalkPace::HALF_STAND)), 0.0, 1.0), p_delta);
+	bend.go(style.push_lean * CLAMP(pace.push(walked + PUSH_SOON) / PUSH, -1.2, 1.2), p_delta);
+	still_time += p_delta;
+	double over = 0.0; // + the left foot
+	for (int side = 0; side < 2; side++) {
+		const double at = Math::fposmod(walked + side * 0.5, 1.0), landing = walked - at + SWING + (at > 0.6 ? 1.0 : 0.0);
+		const bool comes_down = at > LEG_SOON && at <= 0.6; // (on its heel by the speed he lands with; off the ground by the length of the step)
+		legs[side].size.go_gently(CLAMP(comes_down ? apart(landing) : pace.way(landing + WalkPace::HALF_STAND - 1.0, landing + WalkPace::HALF_STAND), 0.0, 1.0), p_delta);
+		const bool leaves = at < SWING * 0.6 || (!pace.standing() && at > 0.9); // (over the middle again as it lands)
+		over += leaves ? (side == 0 ? -1.0 : 1.0) : 0.0;
+	}
+	const double still = 1.0 - CLAMP(size.at, 0.0, 1.0);
+	aside.go(over * OVER_FOOT * still + (pace.standing() ? STILL_SWAY * Math::sin(still_time * Math_TAU / STILL_SWAY_TIME) : 0.0), p_delta);
 }
 
 // m from the middle of a step, in the skeleton: over the ground the body goes on at one speed.
@@ -286,7 +355,7 @@ double WalkLabModifier::styled_height(double p_phase) const {
 	constexpr int LOOKS = 48;
 	const Skeleton3D *skeleton = get_skeleton();
 	const Vector3 centre = skeleton->get_bone_global_pose(hips).origin;
-	const double stride_at = hips_stride.at, more = shown.longer_step(walked);
+	const double part = CLAMP(size.at, 0.0, 1.0), stride_at = hips_stride.at * part, more = shown.longer_step(walked) * part;
 	double low = 1.0;
 	for (int side = 0; side < 2; side++) {
 		const Leg &leg = legs[side];
@@ -295,17 +364,17 @@ double WalkLabModifier::styled_height(double p_phase) const {
 		for (int look = 0; look < LOOKS; look++) {
 			const double at = (double)look / LOOKS, body = at * Math_TAU - side * Math_PI;
 			const bool swing = at < SWING;
-			const double t = swing ? at / SWING : (at - SWING) / (1.0 - SWING), pitch = WalkStyle::roll_curve(at) * shown.foot_roll;
+			const double t = swing ? at / SWING : (at - SWING) / (1.0 - SWING), pitch = WalkStyle::roll_curve(at) * shown.foot_roll * part;
 			const double toes = MAX(0.0, -pitch) * (swing ? 1.0 - 0.5 * WalkStyle::swing_eased(MIN(1.0, 2.0 * t)) : 1.0);
-			Vector3 ankle(neutral[side].x * shown.width, neutral[side].y + (swing ? shown.swing_lift(t) * lift_now.at / WalkStyle::USUAL_LIFT : 0.0), neutral[side].z - shown.foot_back * MIN(1.0, shown.foot_roll));
-			ankle.z += step_ahead(stride_at, swing, t, WalkStyle::swing_eased(t)) + (side == 0 ? 1.0 : -1.0) * WalkStyle::HABIT_REACH * shown.habit_step();
+			Vector3 ankle(neutral[side].x * Math::lerp(1.0, shown.width, part), neutral[side].y + (swing ? shown.swing_lift(t) * lift_now.at / WalkStyle::USUAL_LIFT : 0.0), neutral[side].z - shown.foot_back * MIN(1.0, shown.foot_roll) * part);
+			ankle.z += step_ahead(stride_at, swing, t, WalkStyle::swing_eased(t)) + (side == 0 ? 1.0 : -1.0) * WalkStyle::HABIT_REACH * shown.habit_step() * part;
 			ankle += rolled(side, leg.ball, pitch, toes, stride_at, swing, t);
-			const Vector3 hip = centre + shown.pelvis_move(body, 1.0, stride_at) + shown.pelvis_basis(body, 1.0).xform(joint - centre);
+			const Vector3 hip = centre + shown.pelvis_move(body, part, stride_at) + shown.pelvis_basis(body, part).xform(joint - centre);
 			const double along = Math::abs(ankle.z - hip.z) + more, across = ankle.x - hip.x;
-			low = MIN(low, ankle.y + Math::sqrt(MAX(0.01, reach * reach - along * along - across * across)) - hip.y - shown.hips_way(body, stride_at));
+			low = MIN(low, ankle.y + Math::sqrt(MAX(0.01, reach * reach - along * along - across * across)) - hip.y - shown.hips_way(body, stride_at) * part);
 		}
 	}
-	return low + shown.hips_way(p_phase, stride_at);
+	return low + shown.hips_way(p_phase, stride_at) * part;
 }
 
 Vector3 WalkLabModifier::roll_offset(int p_side, const Vector3 &p_ball, double p_pitch, double p_heel) const {
@@ -326,19 +395,21 @@ void WalkLabModifier::solve_side(Skeleton3D *p_skeleton, int p_side, const Trans
 	const double along = swing ? Math::lerp(eased(t), WalkStyle::swing_eased(t), styled() ? level : 0.0) : 0.0;
 	Basis aside; // the foot, turned out: another way at each step, from one to the next in the air
 	if (styled()) {
-		const double yaw = swing ? Math::lerp(shown.foot_yaw(p_side, number - 1), shown.foot_yaw(p_side, number), along) : shown.foot_yaw(p_side, number);
+		const auto out = [&](int p_step) { return shown.foot_yaw(p_side, p_step == leg.same_step && moving ? p_step - 1 : p_step); };
+		const double yaw = swing ? Math::lerp(out(number - 1), out(number), along) : out(number);
 		aside = Basis(Vector3(0, 1, 0), Math::deg_to_rad(yaw * (p_side == 0 ? 1.0 : -1.0) * level * amount_now));
 	}
 	const Vector3 ball = aside.xform(leg.ball);
 	double pitch = 0.0, toes = 0.0; // degrees: of the foot, + on its heel; and of the toes against it
-	const Vector3 anchor(foot_x(p_side), neutral[p_side].y, neutral[p_side].z - foot_back()); // (the idle is one still pose)
+	const double share = moving ? share_of(landing_of(p_side, number)) : 1.0;
+	const Vector3 anchor(foot_x(p_side, share), neutral[p_side].y, neutral[p_side].z - foot_back() * share); // (the idle is one still pose)
 	leg.anchor_x = anchor.x;
 	Vector3 ankle = anchor + Vector3(0.0, up * amount_now, ahead * amount_now);
 	if (styled()) {
-		pitch = shown.foot_pitch(p_side, at, number) * level * amount_now;
+		pitch = shown.foot_pitch(p_side, at, number) * level * amount_now * leg.size.at;
 		toes = MAX(0.0, -pitch) * (swing ? 1.0 - 0.5 * WalkStyle::swing_eased(MIN(1.0, 2.0 * t)) : 1.0);
-		up = swing ? Math::lerp(up, shown.swing_lift(t) * lift_now.at / WalkStyle::USUAL_LIFT * shown.lift_share(p_side, number, t), level) : 0.0;
-		ahead = step_ahead(stride_now, swing, t, along);
+		up = swing ? Math::lerp(up, shown.swing_lift(t) * lift_now.at / WalkStyle::USUAL_LIFT * shown.lift_share(p_side, number, t) * Math::lerp(SMALL_LIFT, 1.0, leg.size.at), level) : 0.0;
+		ahead = step_ahead(stride_now, swing, t, along) * leg.size.at;
 	}
 	if (moving) {
 		ankle = moving_ankle(p_side, anchor, at, ahead, up, number);
@@ -349,7 +420,7 @@ void WalkLabModifier::solve_side(Skeleton3D *p_skeleton, int p_side, const Trans
 		ankle.y = on_ground(p_side, at, ankle); // (moving, the plant is on its tread already)
 	}
 	if (styled()) {
-		ankle += rolled(p_side, ball, pitch, toes, stride_now * level * amount_now, swing, t);
+		ankle += rolled(p_side, ball, pitch, toes, stride_now * level * amount_now * leg.size.at, swing, t);
 	}
 	leg.asked = p_skeleton->get_global_transform().xform(ankle);
 	// The idle's knee is almost on the line from hip to ankle: a pole read from it flips sides, 50 degrees in a frame. It always bends to the front.
@@ -396,11 +467,13 @@ double WalkLabModifier::on_ground(int p_side, double p_cycle, const Vector3 &p_a
 }
 
 // Where a foot in the air is to land, in the world: ahead of where the body will be by then.
-Vector3 WalkLabModifier::aimed(int p_side, const Vector3 &p_base, double p_cycle, int p_number, double &r_free_z) const {
+Vector3 WalkLabModifier::aimed(int p_side, double p_cycle, int p_number, double &r_free_z) const {
 	const Transform3D world = get_skeleton()->get_global_transform();
-	Vector3 at = world.xform(p_base + Vector3(0.0, 0.0, stride_now * amount_now)) + Vector3(0, 0, -1) * (travel() * (SWING - p_cycle));
+	const double lands = walked + SWING - p_cycle, share = share_of(lands); // (half way through its stand the body is over it)
+	Vector3 at = world.xform(Vector3(foot_x(p_side, share), neutral[p_side].y, neutral[p_side].z)) + Vector3(0, 0, -1) * (travel() * pace.way(walked, lands + WalkPace::HALF_STAND));
 	r_free_z = at.z;
-	return styled() && !on_stairs() ? at + world.basis.xform(shown.step_offset(p_side, p_number)) * amount_now : at;
+	at.z += foot_back() * share;
+	return styled() && !on_stairs() ? at + world.basis.xform(shown.step_offset(p_side, p_number)) * (amount_now * share) : at;
 }
 
 Vector3 WalkLabModifier::moving_ankle(int p_side, const Vector3 &p_base, double p_cycle, double p_ahead, double p_up, int p_number) {
@@ -416,7 +489,7 @@ Vector3 WalkLabModifier::moving_ankle(int p_side, const Vector3 &p_base, double 
 		if (!leg.swinging) {
 			leg.swing_from = leg.planted ? leg.plant : world.xform(p_base + Vector3(0.0, 0.0, -stride_now * amount_now));
 			double free_z = 0.0;
-			Vector3 proposed = aimed(p_side, p_base, p_cycle, p_number, free_z);
+			Vector3 proposed = aimed(p_side, p_cycle, p_number, free_z);
 			proposed = on_stairs() ? within_reach(p_side, on_tread(proposed), SWING - p_cycle) : proposed;
 			plan_steps(p_side, proposed, free_z, p_number);
 			leg.swing_to = steps.at(0).target;
@@ -428,7 +501,12 @@ Vector3 WalkLabModifier::moving_ankle(int p_side, const Vector3 &p_base, double 
 		if (by_plan && level <= 0.0) {
 			return world.affine_inverse().xform(made_ankle_now(p_side));
 		}
-		Vector3 at = leg.swing_from.lerp(leg.swing_to, Math::lerp(eased(p_cycle / SWING), WalkStyle::swing_eased(p_cycle / SWING), styled() ? level : 0.0));
+		double along = Math::lerp(eased(p_cycle / SWING), WalkStyle::swing_eased(p_cycle / SWING), styled() ? level : 0.0);
+		if (!pace.steady()) { // (a short step into a quick walk: there as late as in a whole one, or the foot waits ahead of a body that is still far)
+			const double middle = walked - p_cycle + SWING + WalkPace::HALF_STAND, late = CLAMP(pace.way(middle - WalkPace::HALF_STAND, middle) / WalkPace::HALF_STAND / MAX(0.05, pace.way(middle - 1.0, middle)), 1.0, 4.0);
+			along = 1.0 - (1.0 - along) * late / (1.0 + (late - 1.0) * (1.0 - along));
+		}
+		Vector3 at = leg.swing_from.lerp(leg.swing_to, along);
 		at.y += p_up * amount_now;
 		return world.affine_inverse().xform(by_plan ? made_ankle_now(p_side).lerp(at, level) : clear_stair_shoe(p_side, at));
 	}
@@ -509,7 +587,7 @@ void WalkLabModifier::plan_again() {
 	Leg &leg = legs[side];
 	const int number = (int)Math::round(walked + side * 0.5 - at) + (!leg.swinging && at >= SWING ? 1 : 0);
 	double free_z = 0.0;
-	Vector3 target = aimed(side, Vector3(foot_x(side), neutral[side].y, neutral[side].z - foot_back()), SWING - until, number, free_z);
+	Vector3 target = aimed(side, SWING - until, number, free_z);
 	if (on_stairs()) {
 		target = safe_ankle(target);
 		target.y = stair_height(target.z) + neutral[side].y;
@@ -531,17 +609,19 @@ void WalkLabModifier::plan_next() {
 	}
 	const int side = 1 - steps.last().side;
 	Vector3 target = steps.last().target;
-	const double free_z = target.z = steps.last().free_z - travel() * 0.5;
-	const Vector3 own = get_skeleton()->get_global_transform().xform(Vector3(foot_x(side), neutral[side].y, neutral[side].z));
+	const int number = steps.last().number + (side == 1 ? 1 : 0); // (the right foot's first is half a cycle before the left's)
+	const double middle = landing_of(side, number) + WalkPace::HALF_STAND, share = share_of(landing_of(side, number));
+	const double free_z = steps.last().free_z - travel() * pace.way(middle - 0.5, middle);
+	target.z = free_z + foot_back() * share;
+	const Vector3 own = get_skeleton()->get_global_transform().xform(Vector3(foot_x(side, share), neutral[side].y, neutral[side].z));
 	target.x = own.x;
 	target.y = own.y; // (its own shoe's: with the other foot's it stood 6 mm in the ground)
 	if (on_stairs()) {
 		target = safe_ankle(target);
 		target.y = stair_height(target.z) + neutral[side].y;
 	}
-	const int number = steps.last().number + (side == 1 ? 1 : 0); // (the right foot's first is half a cycle before the left's)
 	if (styled() && !on_stairs()) {
-		target += get_skeleton()->get_global_transform().basis.xform(shown.step_offset(side, number)) * amount_now;
+		target += get_skeleton()->get_global_transform().basis.xform(shown.step_offset(side, number)) * (amount_now * share);
 	}
 	steps.append(target, side, free_z, number);
 }

@@ -32,7 +32,7 @@ double WalkLabModifier::clear_ankle_at(double p_phase, int p_side, double p_ankl
 }
 
 Vector3 WalkLabModifier::root_moves(double p_cycles) const {
-	const double z = get_skeleton()->get_global_position().z, by = p_cycles * (walk_is_flat(mode) ? bank->travel(mode) : travel());
+	const double z = get_skeleton()->get_global_position().z, by = walk_is_flat(mode) ? p_cycles * bank->travel(mode) : pace.way(walked, walked + p_cycles) * travel();
 	return Vector3(0.0, root_height(z - by) - root_height(z), -by);
 }
 

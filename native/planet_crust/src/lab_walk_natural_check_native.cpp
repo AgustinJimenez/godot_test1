@@ -197,8 +197,8 @@ LabValue<bool> WalkLab::natural_check() {
 		UtilityFunctions::print(vformat("NATURAL_WALK_OTHER seed=%d %s knee_jolt=%.2fdeg straightest=%.0fdeg landing_turns=%d", other, passed_word(ok), legs.jolt, legs.straight, legs.turns));
 	}
 	walk->style.seed = seed;
-	const bool sliders = co_await natural_sliders(), moved = co_await natural_changes(), scrubbed = co_await natural_scrub();
-	co_return all && sliders && moved && scrubbed;
+	const bool sliders = co_await natural_sliders(), moved = co_await natural_changes(), scrubbed = co_await natural_scrub(), stopped = co_await natural_stops();
+	co_return all && sliders && moved && scrubbed && stopped;
 }
 
 // Each slider at both of its ends, the others as they are, and some strides between.
@@ -307,4 +307,116 @@ LabValue<bool> WalkLab::natural_scrub() {
 	const bool ok = worst < 0.05;
 	UtilityFunctions::print(vformat("NATURAL_WALK_SCRUB %s worst=%.2fdeg", passed_word(ok), worst));
 	co_return ok;
+}
+
+// He stops and sets off again, asked at moments all over a cycle, and asked again before he is done; with a few steps and with many.
+LabValue<bool> WalkLab::natural_stops() {
+	constexpr int MOMENTS = 8;
+	struct Case {
+		double steps, brace, stride;
+		int again; // frames after which he is asked the other way, or 0: he stands first
+	};
+	const Case cases[] = { { 2, 0.3, 0.375, 0 }, { 4, 0.3, 0.375, 0 }, { 2, 0.1, 0.45, 0 }, { 1, 0.1, 0.375, 0 }, { 2, 0.3, 0.375, 25 }, { 2, 0.3, 0.375, 60 } };
+	WalkShoes shoes;
+	shoes.prepare(character, skeleton);
+	const double glance = walk->style.glance;
+	walk->style.glance = 0.0;
+	bool all = true;
+	int first[2] = {}; // starts with each foot
+	for (const Case &one : cases) {
+		Worst jolt, foot, error, slide, longest, turn, apart, twitch[2]; // (as he is told to go: with the next foot, and with the other)
+		double low = INFINITY, straight = 180.0, still = 0.0, speed_left = 0.0, body_jolt = 0.0;
+		String where;
+		walk->style.start_steps = walk->style.stop_steps = one.steps;
+		walk->style.brace = one.brace;
+		walk->stride = one.stride;
+		for (int moment = 0; moment < MOMENTS; moment++) {
+			set_moving(true);
+			double knee[2][2] = {};
+			Vector3 ankle[2][2], ball[2], body_at[3];
+			bool stood[2] = {}, done = false;
+			std::vector<Transform3D> last;
+			const int asked = 75 + moment * 9;
+			int rested = -1, went = -1, next = -1, frame_count = one.again > 0 ? asked + one.again + 260 : 100000;
+			for (int now = 0; now < frame_count && !done; now++) {
+				if (now == asked) {
+					on_stop_go();
+				} else if (one.again > 0 && (now == asked + one.again || now == asked + one.again * 2)) {
+					on_stop_go();
+				} else if (one.again == 0 && rested >= 0 && now == rested + 80) {
+					apart.see(Math::abs((double)walk->joints[WALK_ANKLE].z - walk->joints[4 + WALK_ANKLE].z), moment);
+					speed_left = MAX(speed_left, (double)(body_at[0] - body_at[1]).length());
+					still = MAX(still, MAX(walk->seen[0].knee_flex, walk->seen[1].knee_flex));
+					on_stop_go();
+					frame_count = now + 240;
+					went = now;
+					next = WalkPace::next_foot(travelled);
+				}
+				co_await lab_physics_frame(this);
+				if (rested < 0 && now > asked && walk->pace.standing()) {
+					rested = now;
+					longest.see((now - asked) / 60.0, moment);
+				}
+				done = one.again == 0 && now > asked + 700 && rested < 0; // (he never stands)
+				body_at[2] = body_at[1];
+				body_at[1] = body_at[0];
+				body_at[0] = walk->poses[walk_bone(skeleton, "Hips")].origin + Vector3(0.0, 0.0, -character->get_global_position().z);
+				const std::array<double, 2> feet = shoes.sample(skeleton, walk->poses);
+				for (int side = 0; side < 2; side++) {
+					const double flex = walk->seen[side].knee_flex, at = Math::fposmod(walk->phase / Math_TAU + side * 0.5, 1.0);
+					const Vector3 place = walk->joints[side * 4 + WALK_ANKLE], toe = walk->joints[side * 4 + WALK_TOE];
+					if (now >= SETTLED) {
+						const int since = now - asked;
+						jolt.see(Math::abs(flex - 2.0 * knee[side][0] + knee[side][1]), since, vformat("@%.2f of %d", at, moment));
+						foot.see((place - ankle[side][0] * 2.0 + ankle[side][1]).length(), since, vformat("@%.2f of %d", at, moment));
+						error.see(walk->seen[side].target_error, since, vformat("@%.2f of %d", at, moment));
+						if (flex < straight) {
+							straight = flex;
+							where = vformat("f%d@%.2f of %d", since, at, moment);
+						}
+						low = MIN(low, feet[side]);
+						const bool stands = at > 0.5;
+						if (stands && stood[side]) {
+							slide.see(Vector2(toe.x - ball[side].x, toe.z - ball[side].z).length(), since, vformat("@%.2f of %d", at, moment));
+						} else if (stands) {
+							ball[side] = toe;
+						}
+						stood[side] = stands;
+						if (now > SETTLED + 2) {
+							body_jolt = MAX(body_jolt, (double)(body_at[0] - body_at[1] * 2.0 + body_at[2]).length());
+						}
+					}
+					knee[side][1] = knee[side][0];
+					knee[side][0] = flex;
+					ankle[side][1] = ankle[side][0];
+					ankle[side][0] = place;
+				}
+				for (int bone = 0; now > SETTLED && bone < (int)last.size(); bone++) {
+					turn.see(turn_between(walk->poses[bone], last[bone]), now - asked, skeleton->get_bone_name(bone));
+				}
+				if (went == now) { // (the other foot or the same: nothing of him may show it)
+					for (int bone = 0; bone < (int)last.size(); bone++) {
+						twitch[WalkPace::next_foot(travelled) != next].see(turn_between(walk->poses[bone], last[bone]), moment, skeleton->get_bone_name(bone));
+					}
+					first[WalkPace::next_foot(travelled)]++;
+				}
+				last = walk->poses;
+			}
+			all = all && !done;
+			if (!walk->pace.wanted) {
+				walk->pace.wanted = true;
+			}
+		}
+		const bool ok = jolt.value < 4.0 && foot.value < ANKLE_JOLT && error.value < 0.005 && straight > 3.0 && slide.value < 0.012 && low > -0.005 && apart.value < 0.01 && speed_left < 0.001 && still < 25.0 && turn.value < 12.0 && body_jolt < 0.004 && MAX(twitch[0].value, twitch[1].value) < 0.6;
+		all = all && ok;
+		UtilityFunctions::print(vformat("NATURAL_WALK_STOP %s steps=%d brace=%.1f stride=%.2f again=%d: knee_jolt=%.2fdeg f%d%s ankle_jolt=%.1fcm f%d%s over_reach=%.1fmm f%d%s straightest=%.1fdeg %s", passed_word(ok), (int)one.steps, one.brace, one.stride, one.again, jolt.value, jolt.frame, jolt.bone, foot.value * 100.0, foot.frame, foot.bone, error.value * 1000.0, error.frame, error.bone, straight, where) +
+				vformat(" slide=%.1fmm f%d%s shoe_min=%.1fmm feet_apart=%.1fmm still_speed=%.2fmm standing_knee=%.1fdeg turn=%.1fdeg f%d %s body_jolt=%.2fmm longest=%.2fs", slide.value * 1000.0, slide.frame, slide.bone, low * 1000.0, apart.value * 1000.0, speed_left * 1000.0, still, turn.value, turn.frame, turn.bone, body_jolt * 1000.0, longest.value) + vformat(" twitch=%.2fdeg %s, other foot %.2fdeg %s", twitch[0].value, twitch[0].bone, twitch[1].value, twitch[1].bone));
+	}
+	const bool both = MIN(first[0], first[1]) >= 5;
+	all = all && both;
+	UtilityFunctions::print(vformat("NATURAL_WALK_FIRST_FOOT %s left=%d right=%d", passed_word(both), first[0], first[1]));
+	on_reset_parameters();
+	walk->style.glance = glance;
+	set_moving(true);
+	co_return all;
 }

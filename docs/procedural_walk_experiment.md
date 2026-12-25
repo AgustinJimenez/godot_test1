@@ -99,6 +99,25 @@ A review found that the walk only held at its defaults, and looked seated: 32 de
   a landing over stairs was cut short by the reach from where the hip was as the foot left the ground; and by a rounding the
   hips' look ahead saw the landing in one frame and not in the next.
 
+### Setting off and coming to a stand (2026-12-25)
+
+*Stop* / *Walk* (or S). Before, the walk had one speed and nothing else. `WalkPace` (`lab_walk_pace_native.*`) is the share of the full
+speed over the cycles walked, and **a foot lands where the body will be half way through its stand**. At full speed that is the
+old place; as he sets off the steps are short, and as he stops the last but one lands where he will stand and the last beside it.
+
+- A change is only taken up with both feet down, so no foot in the air changes its aim. He rests in the double support.
+  He can be asked again before he is done.
+- **The first foot** is chance (`WalkStyle::first_foot`), a little more often the one this walker likes (*Left / right uneven*). For the other
+  foot the cycle goes on by a half as he stands, when nothing of it shows; asked again before the arms are still, he goes on with the next.
+- What the walk does (arms, chest, hips, roll, lift) is as large as the feet are apart. The hips come down only for that: with a
+  safer figure he crouched before his first step.
+- A short step into a quick walk arrives as late as a whole one, or the foot waits too far ahead of the body and the knee locks.
+- His weight goes over the foot that stays, he leans into it, and he breathes as he stands. Sliders: *Steps to set off*, *Steps to
+  stop*, *Weight shift first*, *Lean to start / stop*, *Breathing as he stands*.
+
+`--natural-check` asks him to stop at eight moments of a cycle, to set off again, and to change his mind on the way (`NATURAL_WALK_STOP`).
+Not on stairs (the course sends him on), not in the plain walk or the clips, and he does not turn yet. The idle he stands in is one still pose.
+
 ## What exists now
 
 The scene runs the human with a separate `SkeletonModifier3D`. Its **Original** mode generates a

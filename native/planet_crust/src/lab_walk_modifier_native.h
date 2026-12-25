@@ -3,10 +3,12 @@
 // The gait of the procedural walk lab (lab_walk_native.h): a walk made from an idle pose, or from a source clip whose feet are held where they land. It has nothing of the game's foot IK.
 
 #include "lab_walk_bank_native.h"
+#include "lab_walk_pace_native.h"
 #include "lab_walk_style_native.h"
 
 #include <godot_cpp/classes/skeleton_modifier3d.hpp>
 
+#include <climits>
 #include <functional>
 #include <optional>
 #include <unordered_map>
@@ -50,6 +52,7 @@ public:
 
 	double phase = 0.0, amount = 1.0, stride = WalkStyle::USUAL_STRIDE, lift = WalkStyle::USUAL_LIFT, bob = 0.025, arm_swing = 0.30;
 	static constexpr double PLAIN_STRIDE = 0.20, PLAIN_ARM_SWING = 0.22; // of the walk with no style, and the stride of any on stairs
+	WalkPace pace; // it sets off and stops, when it moves on flat ground with its style
 	WalkStyle style, shown; // of the walk that is made: as it is asked for, and as it is by now
 	double walked = 0.0; // cycles, that never start again as the phase does
 	double contact_ik = 1.0; // 0 the feet as they are made, 1 on the ground under them
@@ -78,6 +81,12 @@ public:
 	std::function<void()> on_pose; // when the pose is done
 
 private:
+	struct Follower { // gets there with no jolt
+		double at = 0.0, rate = 0.0, asked = 0.0;
+		void set(double p_at) { at = asked = p_at, rate = 0.0; }
+		void go(double p_to, double p_delta);
+		void go_gently(double p_to, double p_delta); // and starts with none, when it is asked for a lot at once
+	};
 	struct Leg {
 		int upper = -1, lower = -1, foot = -1, arm = -1;
 		// the gait that is made:
@@ -85,6 +94,8 @@ private:
 		bool ground_known = false, planted = false, swinging = false;
 		Vector3 plant, swing_from, swing_to;
 		double stride = 0.0, amount = 0.0; // its last step was made with
+		int same_step = INT_MIN; // its place is still that of the step before it: he set off with the other foot
+		Follower size; // of the step it makes or gets ready for, 0..1: the first and the last are smaller
 		// the one from a clip:
 		Vector3 contact, before; // where it stands or last stood, and before that
 		double contact_y = 0.0;
@@ -98,15 +109,14 @@ private:
 	bool ready = false;
 	double step_delta = 1.0 / 60.0;
 	WalkStyleBody style_body;
-	struct Follower { // gets there with no jolt
-		double at = 0.0, rate = 0.0;
-		void set(double p_at) { at = p_at, rate = 0.0; }
-		void go(double p_to, double p_delta);
-	};
 	double level_way = 1.0, level = 1.0; // 0 on stairs; `level` without a corner at its ends
 	double stride_now = -1.0, amount_now = 1.0; // it has got to, on the way to what is asked for (a shorter one for stairs)
 	Follower lift_now, arm_now, hips_stride, hips_amount; // the hips wait for the feet that were put down with the longer steps
+	Follower size, bend, aside; // of the whole walk, 0 as he stands; degrees he leans into a start or a stop; m the hips are over the foot that stays
+	double still_time = 0.0; // seconds
+	int starts = 0;
 	double plan_travel = 0.0, plan_back = 0.0;
+	int plan_changes = 0;
 	WalkStepPlan steps;
 	bool plan_ready = false;
 	double plan_phase = 0.0;
@@ -131,8 +141,11 @@ private:
 	double foot_back() const { return styled() ? shown.foot_back * MIN(1.0, shown.foot_roll) * level : 0.0; }
 	double step_ahead(double p_stride, bool p_swing, double p_t, double p_along) const;
 	Vector3 rolled(int p_side, const Vector3 &p_ball, double p_pitch, double p_toes, double p_stride, bool p_swing, double p_t) const;
-	Vector3 aimed(int p_side, const Vector3 &p_base, double p_cycle, int p_number, double &r_free_z) const;
-	double foot_x(int p_side) const { return neutral[p_side].x * (styled() ? Math::lerp(1.0, shown.width, level) : 1.0); }
+	Vector3 aimed(int p_side, double p_cycle, int p_number, double &r_free_z) const;
+	double foot_x(int p_side, double p_share) const { return neutral[p_side].x * (styled() ? Math::lerp(1.0, shown.width, level * p_share) : 1.0); }
+	static double landing_of(int p_side, int p_number) { return p_number - p_side * 0.5 + SWING; } // cycles
+	double share_of(double p_landing) const { return CLAMP(pace.share(p_landing + WalkPace::HALF_STAND), 0.0, 1.0); } // of the full speed, half way through its stand
+	void settle_pace(double p_delta);
 	double styled_height(double p_phase) const; // m the hips are off those of the idle
 	Vector3 roll_offset(int p_side, const Vector3 &p_ball, double p_pitch, double p_heel) const; // of the ankle, from the foot flat on the same place: over the ball, or 1 over the heel
 	void plan_next();
@@ -164,6 +177,8 @@ public:
 	void _process_modification_with_delta(double p_delta) override;
 
 	void reset_moving_state();
+	void stand(); // still, from the start
+	double advance(double p_cycles, double p_step, double p_delta); // of the step asked for, the cycles it goes on
 	void replan() { plan_ready = false, plan_travel = -1.0, steps.reset(); } // (the ground changed)
 	bool has_plant(int p_side) const { return legs[p_side].planted; }
 	Vector3 plant(int p_side) const { return legs[p_side].plant; }

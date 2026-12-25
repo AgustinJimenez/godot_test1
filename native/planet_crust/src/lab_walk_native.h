@@ -174,7 +174,7 @@ class WalkLab : public Node3D {
 	Label *info = nullptr, *joint_label = nullptr, *metric_label = nullptr;
 	HSlider *frame_slider = nullptr, *speed_slider = nullptr, *walking_slider = nullptr;
 	CheckBox *moving_box = nullptr, *raw_box = nullptr;
-	Button *back_button = nullptr;
+	Button *back_button = nullptr, *go_button = nullptr;
 	std::vector<Parameter> parameters;
 	Ref<ImmediateMesh> joint_lines;
 	Ref<StandardMaterial3D> side_paint[2];
@@ -216,6 +216,9 @@ class WalkLab : public Node3D {
 	void on_parameter(double p_value, int p_index);
 	void on_style(bool p_on);
 	void on_new_variation();
+	bool can_stop() const { return moving && mode == WALK_ORIGINAL && walk->style.on && !course; }
+	void on_stop_go();
+	void show_stop_go();
 	void on_reset_parameters();
 	void reset_walk() { set_moving(moving); }
 	void spawn_course();
@@ -240,6 +243,7 @@ class WalkLab : public Node3D {
 	LabValue<bool> natural_sliders();
 	LabValue<bool> natural_changes();
 	LabValue<bool> natural_scrub();
+	LabValue<bool> natural_stops();
 	LabValue<WalkLegs> watch_legs(int p_from, int p_frames);
 	LabValue<bool> stair_check();
 	LabValue<bool> course_check();

@@ -13,7 +13,7 @@ constexpr double GLANCE_CYCLES = 2.2; // a look aside takes
 
 // What is varied. Those of the arms and the steps take two: a side each.
 enum Channel { ARM_SIZE, ARM_CENTRE = 2, ARM_TIME = 4, ARM_ELBOW = 6, CHEST_SIZE = 8, PELVIS_SIZE, DRIFT_LEAN, DRIFT_TURN, DRIFT_TILT, HEAD_PITCH, HEAD_YAW, HEAD_ROLL, STEP_LONG, STEP_WIDE = 18, STEP_LIFT = 20, STEP_ROLL = 22, GLANCE = 24, HAND_CURL = 27, PACE = 29, STEP_YAW = 30,
-	HABIT_ARM = 40, HABIT_CENTRE, HABIT_ELBOW, HABIT_TIME, HABIT_OUT, HABIT_SHOULDER, HABIT_CHEST, HABIT_HEAD, HABIT_HIP, HABIT_FOOT, HABIT_STEP, HABIT_PACE, HABIT_ROLL, HABIT_HAND };
+	HABIT_ARM = 40, HABIT_CENTRE, HABIT_ELBOW, HABIT_TIME, HABIT_OUT, HABIT_SHOULDER, HABIT_CHEST, HABIT_HEAD, HABIT_HIP, HABIT_FOOT, HABIT_STEP, HABIT_PACE, HABIT_ROLL, HABIT_HAND, HABIT_FIRST, FIRST_FOOT };
 
 double random_at(int p_seed, int p_channel, int p_index) { // -1..1
 	uint32_t h = (uint32_t)p_seed * 374761393u + (uint32_t)p_channel * 668265263u + (uint32_t)p_index * 2246822519u;
@@ -103,6 +103,10 @@ double WalkStyle::pace_at(double p_cycles) const {
 
 double WalkStyle::foot_yaw(int p_side, int p_step) const {
 	return toe_out + (p_side == 0 ? 3.0 : -3.0) * habit(HABIT_FOOT) + 4.0 * step_variety * at_step(STEP_YAW + p_side, p_step);
+}
+
+int WalkStyle::first_foot(int p_start) const {
+	return random_at(seed, FIRST_FOOT, p_start) < 0.35 * habit(HABIT_FIRST) ? 0 : 1;
 }
 
 double WalkStyle::glance_at(double p_cycles) const {
@@ -263,15 +267,15 @@ void WalkStyleBody::loosen(Skeleton3D *p_skeleton, int p_side, double p_curl, do
 	}
 }
 
-void WalkStyleBody::pose_pelvis(Skeleton3D *p_skeleton, const WalkStyle &p_style, double p_phase, double p_cycles, double p_amount, double p_level, double p_height, double p_stride) const {
+void WalkStyleBody::pose_pelvis(Skeleton3D *p_skeleton, const WalkStyle &p_style, double p_phase, double p_cycles, double p_amount, double p_level, double p_height, double p_stride, double p_aside) const {
 	const double size = p_amount * p_level * p_style.pelvis_size(p_cycles);
 	Transform3D pose = p_skeleton->get_bone_global_pose(bones[HIPS]);
-	pose.origin += p_style.pelvis_move(p_phase, size, p_stride) + Vector3(0.0, p_height, 0.0);
+	pose.origin += p_style.pelvis_move(p_phase, size, p_stride) + Vector3(p_aside, p_height, 0.0);
 	pose.basis = p_style.pelvis_basis(p_phase, size) * before[bones[HIPS]].basis;
 	p_skeleton->set_bone_global_pose(bones[HIPS], pose);
 }
 
-void WalkStyleBody::pose_upper(Skeleton3D *p_skeleton, const WalkStyle &p_style, double p_phase, double p_cycles, double p_amount, double p_level, double p_arm_swing) const {
+void WalkStyleBody::pose_upper(Skeleton3D *p_skeleton, const WalkStyle &p_style, double p_phase, double p_cycles, double p_amount, double p_level, double p_arm_swing, double p_bend) const {
 	const auto drift = [&](int p_channel, double p_rate) { return p_style.drift * p_style.wander(p_channel, p_cycles, p_rate); };
 	const double lag = p_style.arm_lag * 0.01 * Math_TAU, chest_ahead = -Math::cos(p_phase + FEET_LEAD - lag * 0.5);
 	const double pelvis_size = p_level * p_style.pelvis_size(p_cycles), pelvis_yaw = p_style.pelvis_yaw(p_phase) * pelvis_size, pelvis_roll = p_style.pelvis_roll(p_phase) * pelvis_size;
@@ -280,7 +284,7 @@ void WalkStyleBody::pose_upper(Skeleton3D *p_skeleton, const WalkStyle &p_style,
 	const double roll = 0.35 * p_style.pelvis_tilt * Math::sin(p_phase + FEET_LEAD) + 1.4 * drift(DRIFT_TILT, 0.31) + 2.2 * p_style.habit(HABIT_SHOULDER);
 	const double pitch = p_style.lean + 0.6 * Math::cos(2.0 * (p_phase + FEET_LEAD)) + 1.5 * drift(DRIFT_LEAN, 0.27);
 	const auto spine = [&](double p_share) {
-		return turned(Y, Math::lerp(pelvis_yaw, yaw, p_share) * p_amount) * turned(Z, Math::lerp(pelvis_roll, roll, p_share) * p_amount) * turned(X, pitch * p_share * p_amount);
+		return turned(Y, Math::lerp(pelvis_yaw, yaw, p_share) * p_amount) * turned(Z, Math::lerp(pelvis_roll, roll, p_share) * p_amount) * turned(X, (pitch * p_amount + p_bend) * p_share);
 	};
 	turn(p_skeleton, SPINE, spine(0.3));
 	turn(p_skeleton, SPINE1, spine(0.65));
@@ -290,7 +294,7 @@ void WalkStyleBody::pose_upper(Skeleton3D *p_skeleton, const WalkStyle &p_style,
 	const double head_yaw = yaw * loose + 3.0 * drift(HEAD_YAW, 0.35) + glance, head_roll = roll * loose + 1.6 * drift(HEAD_ROLL, 0.29) + 2.5 * p_style.habit(HABIT_HEAD) - glance * 0.08;
 	const double head_pitch = pitch * loose - 0.8 * p_style.head_steady * Math::cos(2.0 * (p_phase + FEET_LEAD)) + 2.2 * drift(HEAD_PITCH, 0.33) + Math::abs(glance) * 0.1;
 	const auto gaze = [&](double p_share) {
-		return turned(Y, Math::lerp(yaw, head_yaw, p_share) * p_amount) * turned(Z, Math::lerp(roll, head_roll, p_share) * p_amount) * turned(X, Math::lerp(pitch, head_pitch, p_share) * p_amount);
+		return turned(Y, Math::lerp(yaw, head_yaw, p_share) * p_amount) * turned(Z, Math::lerp(roll, head_roll, p_share) * p_amount) * turned(X, Math::lerp(pitch * p_amount + p_bend, head_pitch * p_amount + p_bend * loose, p_share));
 	};
 	turn(p_skeleton, NECK, gaze(0.45));
 	turn(p_skeleton, HEAD, gaze(1.0));
