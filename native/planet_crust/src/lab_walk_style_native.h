@@ -22,6 +22,7 @@ struct WalkStyle {
 	double width = 0.7; // between the feet, of that of the idle
 	// the pelvis: degrees, and m
 	double pelvis_turn = 5.0, pelvis_tilt = 2.5, sway = 0.022, bob = 0.031, surge = 0.008; // (surge: ahead and back, twice a cycle)
+	double landing_give = 0.015; // m the hips sink just after a foot lands: its knee takes the weight
 	// the chest and the head: degrees
 	double chest_turn = 6.0, lean = 2.5, head_steady = 0.85;
 	// the arms: the elbow in degrees; the lag in hundredths of a cycle
@@ -34,7 +35,7 @@ struct WalkStyle {
 	double glance = 14.0, glance_steps = 14.0;
 
 	// Of the style that is shown, on its way to the one that is asked for: no figure jumps, and another variation comes in over the last.
-	static constexpr double WalkStyle::*EASED[] = { &WalkStyle::foot_roll, &WalkStyle::toe_out, &WalkStyle::foot_back, &WalkStyle::width, &WalkStyle::pelvis_turn, &WalkStyle::pelvis_tilt, &WalkStyle::sway, &WalkStyle::bob, &WalkStyle::surge,
+	static constexpr double WalkStyle::*EASED[] = { &WalkStyle::foot_roll, &WalkStyle::toe_out, &WalkStyle::foot_back, &WalkStyle::width, &WalkStyle::pelvis_turn, &WalkStyle::pelvis_tilt, &WalkStyle::sway, &WalkStyle::bob, &WalkStyle::surge, &WalkStyle::landing_give,
 		&WalkStyle::chest_turn, &WalkStyle::lean, &WalkStyle::head_steady, &WalkStyle::elbow, &WalkStyle::arm_lag, &WalkStyle::loose_hands, &WalkStyle::arm_variety, &WalkStyle::step_variety, &WalkStyle::drift, &WalkStyle::pace, &WalkStyle::uneven, &WalkStyle::glance };
 	int last_seed = 7;
 	double last_glance_steps = 14.0, fresh = 1.0; // 0: all of the last variation, 1: all of this one
@@ -72,6 +73,7 @@ struct WalkStyle {
 	double swing_lift(double p_t) const; // m over what the roll lifts, at the default foot lift; with no roll it only goes up and down
 	static double swing_reach(double p_t); // m ahead of the even way, at the default stride
 	static double hips_rise(double p_phase); // 0..1 of the bob
+	double hips_way(double p_phase, double p_stride) const; // m over their lowest: the bob, less what the landing takes
 	static constexpr double USUAL_LIFT = 0.13, USUAL_STRIDE = 0.375; // m, that they were fitted for
 
 private:

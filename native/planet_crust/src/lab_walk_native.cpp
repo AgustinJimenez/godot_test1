@@ -539,6 +539,7 @@ void WalkLab::build_style_ui(CanvasLayer *p_layer) {
 	add_parameter(grid, "Hip sway (m)", 0.0, 0.06, &style.sway, 0.001);
 	add_parameter(grid, "Hip bob (m)", 0.0, 0.07, &style.bob, 0.001);
 	add_parameter(grid, "Hip surge (m)", 0.0, 0.03, &style.surge, 0.001);
+	add_parameter(grid, "Knee give at landing (m)", 0.0, 0.03, &style.landing_give, 0.001);
 	add_parameter(grid, "Torso turn (deg)", 0.0, 15.0, &style.chest_turn, 0.1);
 	add_parameter(grid, "Lean ahead (deg)", -5.0, 12.0, &style.lean, 0.1);
 	add_parameter(grid, "Steady head", 0.0, 1.0, &style.head_steady);

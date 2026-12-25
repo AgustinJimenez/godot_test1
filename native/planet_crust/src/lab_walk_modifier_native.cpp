@@ -302,10 +302,10 @@ double WalkLabModifier::styled_height(double p_phase) const {
 			ankle += rolled(side, leg.ball, pitch, toes, stride_at, swing, t);
 			const Vector3 hip = centre + shown.pelvis_move(body, 1.0, stride_at) + shown.pelvis_basis(body, 1.0).xform(joint - centre);
 			const double along = Math::abs(ankle.z - hip.z) + more, across = ankle.x - hip.x;
-			low = MIN(low, ankle.y + Math::sqrt(MAX(0.01, reach * reach - along * along - across * across)) - hip.y - shown.bob * WalkStyle::hips_rise(body));
+			low = MIN(low, ankle.y + Math::sqrt(MAX(0.01, reach * reach - along * along - across * across)) - hip.y - shown.hips_way(body, stride_at));
 		}
 	}
-	return low + shown.bob * WalkStyle::hips_rise(p_phase);
+	return low + shown.hips_way(p_phase, stride_at);
 }
 
 Vector3 WalkLabModifier::roll_offset(int p_side, const Vector3 &p_ball, double p_pitch, double p_heel) const {

@@ -127,8 +127,8 @@ public:
 
 // How the legs went for a while (lab_walk_natural_check_native.cpp).
 struct WalkLegs {
-	static constexpr int MOMENTS = 3;
-	static constexpr double MOMENT[MOMENTS] = { 0.41, 0.65, 0.90 }; // of a cycle: the landing, half way through the stand, the other foot's landing
+	static constexpr int MOMENTS = 6;
+	static constexpr double MOMENT[MOMENTS] = { 0.41, 0.65, 0.90, 0.45, 0.50, 0.55 }; // of a cycle: the landing, half way through the stand, the other foot's landing; and as the knee takes the weight
 	double jolt = 0.0, jolt_at = 0.0, ankle_jolt = 0.0, error = 0.0, straight = 180.0, behind = 0.0;
 	double knee[MOMENTS] = {}, pitch[MOMENTS] = {};
 	int count[MOMENTS] = {}, turns = 0;

@@ -90,6 +90,8 @@ A review found that the walk only held at its defaults, and looked seated: 32 de
 - **The feet land nearer and leave further behind** (*Feet behind the hips*), as a person's do. The knee left behind has 22 degrees
   now. A person's knees are straighter still (about 10 in the late stand): the height is held down by the landing leg and
   the standing leg alike, so only a shorter stride would lift it.
+- **The knee takes the weight** (*Knee give at landing*): the hips sink 15 mm, deepest an eighth of a cycle after the foot is
+  down, so the knee lands at 23 degrees and gives to 32. Sunk sooner, it was already bent as it landed. `--natural-check` asks for 4.
 - **What is changed while it walks** comes in over about a second (`WalkStyle::ease_to`, `settle`), and the planned steps are made
   again (`plan_again`). Before, *Walk blend* left the feet up to 0.8 m from the body for good, and stairs moved the foot
   by 11 cm in a frame.

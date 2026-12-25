@@ -168,6 +168,12 @@ double WalkStyle::hips_rise(double p_phase) {
 	return 0.5 - 0.5 * Math::cos(2.0 * p_phase + 1.09011) + 0.10708 * Math::cos(4.0 * p_phase) - 0.01319 * Math::sin(4.0 * p_phase);
 }
 
+double WalkStyle::hips_way(double p_phase, double p_stride) const {
+	constexpr double DEEPEST = 0.53; // of a cycle: the foot is down since 0.4 (sooner, the knee was already bent as it landed)
+	const double near = 0.5 + 0.5 * Math::cos(2.0 * (p_phase - DEEPEST * Math_TAU));
+	return bob * hips_rise(p_phase) - landing_give * MIN(1.2, p_stride / USUAL_STRIDE) * near * near * near;
+}
+
 Vector3 WalkStyle::step_offset(int p_side, int p_step) const {
 	return Vector3(at_step(STEP_WIDE + p_side, p_step) * 0.025, 0.0, at_step(STEP_LONG + p_side, p_step) * STEP_REACH) * step_variety + Vector3(0.0, 0.0, (p_side == 0 ? HABIT_REACH : -HABIT_REACH) * habit_step());
 }

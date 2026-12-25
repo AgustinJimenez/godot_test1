@@ -183,9 +183,9 @@ LabValue<bool> WalkLab::natural_check() {
 	// As a person's legs: degrees at the landing, half way through the stand, and as the other foot lands.
 	set_moving(true);
 	const WalkLegs shape = co_await watch_legs(SETTLED, 600);
-	const bool person = shape.knee[0] > 8.0 && shape.knee[0] < 26.0 && shape.knee[1] > 8.0 && shape.knee[1] < 27.0 && shape.knee[2] < 27.0 && shape.pitch[2] < shape.pitch[1] - 5.0 && shape.turns <= 2;
+	const bool person = shape.knee[0] > 8.0 && shape.knee[0] < 26.0 && shape.knee[1] > 8.0 && shape.knee[1] < 27.0 && shape.knee[2] < 27.0 && shape.pitch[2] < shape.pitch[1] - 5.0 && shape.turns <= 2 && MAX(shape.knee[4], shape.knee[5]) > shape.knee[0] + 4.0; // (the last: it takes the weight)
 	all = all && person;
-	UtilityFunctions::print(vformat("NATURAL_WALK_SHAPE %s knee_landing=%.0fdeg knee_standing=%.0fdeg knee_trailing=%.0fdeg heel_up_trailing=%.0fdeg landing_turns=%d", passed_word(person), shape.knee[0], shape.knee[1], shape.knee[2], shape.pitch[1] - shape.pitch[2], shape.turns));
+	UtilityFunctions::print(vformat("NATURAL_WALK_SHAPE %s knee_landing=%.0fdeg knee_standing=%.0fdeg knee_trailing=%.0fdeg heel_up_trailing=%.0fdeg landing_turns=%d taking_weight=%.0f/%.0f/%.0fdeg", passed_word(person), shape.knee[0], shape.knee[1], shape.knee[2], shape.pitch[1] - shape.pitch[2], shape.turns, shape.knee[3], shape.knee[4], shape.knee[5]));
 	// Other walkers: none may shake.
 	const int seed = walk->style.seed;
 	for (int other = seed + 1; other <= seed + 8; other++) {
