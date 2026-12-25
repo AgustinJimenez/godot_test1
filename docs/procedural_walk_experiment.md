@@ -43,8 +43,10 @@ The walk that is made looked like a robot: flat feet, stiff arms, a crouch, a sh
 
 - **Feet:** they land on the heel, go flat, and leave over the joint of the toes, which stay on the ground. The roll is about
   that joint, not the floor under it: about the floor the shoe slid 3 cm and went 2 cm in.
-- **Hips:** they turn, tilt and sway to the foot that stands. Their height comes from the leg's length and the stride, lowest with
-  both feet down. The stride is 0.31 m to each side of the hips, 1.03 m/s; the knees go from 12 to 61 degrees.
+- **Hips:** they turn, tilt, sway to the foot that stands and surge ahead twice a cycle. Their height is as much as the legs allow
+  ("The legs"). The stride is 0.375 m to each side of the middle of a step at 0.82 cycles/s, 1.02 m/s.
+- **Speed:** *Walking speed* sets pace, stride, arm swing, hip turn and bob together, as a person does it (6.5 mm of step for each
+  step a minute); each can be changed after it.
 - **Upper body:** the chest turns against the hips over three bones, the head stays steady, the arms swing with a lag, the elbow
   and the wrist after them, and the hands hang loose.
 - **Variation:** the arms' swing, centre, timing and elbows, the steps' length, width, lift and roll, slow drifts of chest and head, and looks aside. The arm, torso and glance ideas are those of the clip viewer's
@@ -54,7 +56,8 @@ The walk that is made looked like a robot: flat feet, stiff arms, a crouch, a sh
   keeps its style.
 
 `--natural-check` holds it: shoes on the ground and not sliding, no snap, a head steadier than the chest, steps that differ, the
-same walk told twice, and every slider at both ends. `--lab-check` is of the plain walk.
+same walk told twice, the knees as a person's at three moments, each slider alone at both ends, and what is changed while it walks
+(blend, stride, variation, stairs in mid-step): nothing may jump. `--lab-check` is of the plain walk.
 
 ### Not a mirror (2026-12-24)
 
@@ -64,7 +67,7 @@ later; a shoulder hangs, the head tilts, the chest faces a little aside, a foot 
 quicker, a hand is more closed. *Left / right uneven* is the size of all of them (0: a mirror again). The feet also turn a little
 differently at each step and the pace drifts (*Vary pace*). The fingers, spread in the idle, come together with *Loose hands*.
 
-The hips come down by what the longest step may ask for, or the knee gets straight and shakes. `--natural-check` asks for hands that swing
+`--natural-check` asks for hands that swing
 3 cm apart (`sides`), and walks eight other seeds for the shake.
 
 ### The shake (2026-12-24)
@@ -75,7 +78,24 @@ once in mid-swing, the swing started and ended with a push, the hips were lowest
 straight makes much of every millimetre. So the pitch is now a cubic B-spline, the swing starts and ends with no push, the pivot
 goes from ball to heel over the whole swing, and those curves with the hips' were **fitted together** (least squares, on this body's leg)
 to a person's knee curve and to little change of speed, over longer, shorter and uneven steps. Change one alone and the shake can come
-back: `--natural-check` prints it as `knee_jolt` (2.3 now, 3 is the limit).
+back: `--natural-check` prints it as `knee_jolt` (1.4 now, 3 is the limit). `tools/walk_gait_fit/fit_step_curves.py` is the fit.
+
+### The legs (2026-12-24)
+
+A review found that the walk only held at its defaults, and looked seated: 32 degrees in the knee that is left behind.
+
+- **Hip height** was a formula with the stride in it, right for one setting. `styled_height` now goes through a whole cycle of the
+  very steps the legs take, both sides, and puts the hips as high as every moment allows, whatever the sliders say. The margin for
+  random steps is not fixed: `longer_step` knows the next ones, and the hips come down only for the long ones.
+- **The feet land nearer and leave further behind** (*Feet behind the hips*), as a person's do. The knee left behind has 22 degrees
+  now. A person's knees are straighter still (about 10 in the late stand): the height is held down by the landing leg and
+  the standing leg alike, so only a shorter stride would lift it.
+- **What is changed while it walks** comes in over about a second (`WalkStyle::ease_to`, `settle`), and the planned steps are made
+  again (`plan_again`). Before, *Walk blend* left the feet up to 0.8 m from the body for good, and stairs moved the foot
+  by 11 cm in a frame.
+- **Three older faults** of the plan: every planned step took its height from the first one's foot, whose shoe is 6 mm different;
+  a landing over stairs was cut short by the reach from where the hip was as the foot left the ground; and by a rounding the
+  hips' look ahead saw the landing in one frame and not in the next.
 
 ## What exists now
 
@@ -128,12 +148,12 @@ their legs toward the accepted world target during stance. Sprint releases its f
 airborne interval. Live review must still check whether contact transitions look natural.
 Step rate, foot travel, lift, blend, and arm swing have temporary sliders. Their settings are not
 saved. **Reset parameters** restores all six slider values, including Contact IK, without restarting
-the walk; Steps / second returns to the selected clip's native cadence (1.0 for Original). The first
+the walk; the pace returns to the selected clip's native cadence (0.82 for Original, 1.0 for the plain walk). The first
 240 physics frames after each mode selection are also written to bounded
 `user://procedural_walk_metrics_<mode>.jsonl` logs. Every record includes per-joint pose error,
 procedural/source rotation step, knee flex, ankle target error, root position, and gait phase.
 
-Current default parameters are approximately:
+The plain walk's parameters are approximately:
 
 | Parameter | Value | Meaning |
 | --- | ---: | --- |

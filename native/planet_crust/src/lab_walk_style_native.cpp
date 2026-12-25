@@ -28,7 +28,20 @@ Basis turned(const Vector3 &p_axis, double p_degrees) {
 }
 
 // Of the foot's pitch over a cycle, degrees: a cubic B-spline through none of them, but with no corner anywhere. Flat between a half and 0.7.
-constexpr double ROLL[] = { -27.12, -41.07, -36.35, -25.6, -15.83, -8.81, -1.73, 3.61, 12.78, 28.16, 14.42, 2.83, 0.43, 0.0, 0.0, 0.0, 0.0, 0.0, -1.48, -1.37, 0.1, -0.09, 0.32, -2.16, -11.84 };
+constexpr double ROLL[] = { -52.34, -72.67, -52.08, -35.84, -20.90, -12.41, -4.42, 0.65, 10.95, 25.03, 9.94, 1.73, -0.03, 0.0, 0.0, 0.0, 0.0, -1.48, -2.40, -2.25, -1.55, -1.94, -5.27, -13.26, -28.24 };
+
+constexpr double EASE = 8.0, FADE = 1.0; // a second, how soon a figure is where it is asked to be; seconds from one variation to the next
+
+double wander_of(int p_seed, int p_channel, double p_cycles, double p_rate) {
+	const double at = p_cycles * p_rate + p_channel * 0.37; // (they do not all turn at the same moment)
+	const int cell = (int)Math::floor(at);
+	return Math::cubic_interpolate(random_at(p_seed, p_channel, cell), random_at(p_seed, p_channel, cell + 1), random_at(p_seed, p_channel, cell - 1), random_at(p_seed, p_channel, cell + 2), at - cell);
+}
+
+double habit_of(int p_seed, int p_channel) {
+	const double one = random_at(p_seed, p_channel, 0);
+	return (one < 0.0 ? -1.0 : 1.0) * (0.6 + 0.4 * Math::abs(one));
+}
 
 double swing_bump(double p_t) {
 	return 64.0 * Math::pow(p_t * (1.0 - p_t), 3.0);
@@ -37,19 +50,47 @@ double swing_bump(double p_t) {
 const Vector3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1); // the body's left, up and ahead
 } // namespace
 
+void WalkStyle::take(const WalkStyle &p_wanted) {
+	*this = p_wanted;
+	last_seed = seed;
+	last_glance_steps = glance_steps;
+	fresh = 1.0;
+	rates = {};
+}
+
+void WalkStyle::ease_to(const WalkStyle &p_wanted, double p_delta) {
+	const double delta = MIN(p_delta, 1.0 / 30.0);
+	on = p_wanted.on;
+	for (size_t i = 0; i < std::size(EASED); i++) {
+		double &value = this->*EASED[i];
+		const double off = p_wanted.*EASED[i] - value;
+		rates[i] += (EASE * EASE * off - 2.0 * EASE * rates[i]) * delta;
+		value += rates[i] * delta;
+		if (Math::abs(off) < 1e-5 && Math::abs(rates[i]) < 1e-5) {
+			value = p_wanted.*EASED[i];
+			rates[i] = 0.0;
+		}
+	}
+	if (fresh >= 1.0 && (seed != p_wanted.seed || glance_steps != p_wanted.glance_steps)) { // (one at a time: a third would cut the second short)
+		last_seed = seed;
+		last_glance_steps = glance_steps;
+		seed = p_wanted.seed;
+		glance_steps = p_wanted.glance_steps;
+		fresh = 0.0;
+	}
+	fresh = MIN(1.0, fresh + delta / FADE);
+}
+
 double WalkStyle::at_step(int p_channel, int p_step) const {
-	return random_at(seed, p_channel, p_step);
+	return fade(random_at(last_seed, p_channel, p_step), random_at(seed, p_channel, p_step));
 }
 
 double WalkStyle::wander(int p_channel, double p_cycles, double p_rate) const {
-	const double at = p_cycles * p_rate + p_channel * 0.37; // (they do not all turn at the same moment)
-	const int cell = (int)Math::floor(at);
-	return Math::cubic_interpolate(random_at(seed, p_channel, cell), random_at(seed, p_channel, cell + 1), random_at(seed, p_channel, cell - 1), random_at(seed, p_channel, cell + 2), at - cell);
+	return fade(wander_of(last_seed, p_channel, p_cycles, p_rate), wander_of(seed, p_channel, p_cycles, p_rate));
 }
 
 double WalkStyle::habit(int p_channel) const {
-	const double one = random_at(seed, p_channel, 0);
-	return (one < 0.0 ? -1.0 : 1.0) * (0.6 + 0.4 * Math::abs(one)) * uneven;
+	return fade(habit_of(last_seed, p_channel), habit_of(seed, p_channel)) * uneven;
 }
 
 double WalkStyle::habit_step() const {
@@ -61,50 +102,90 @@ double WalkStyle::pace_at(double p_cycles) const {
 }
 
 double WalkStyle::foot_yaw(int p_side, int p_step) const {
-	return (p_side == 0 ? 7.0 : -7.0) * habit(HABIT_FOOT) + 4.0 * step_variety * at_step(STEP_YAW + p_side, p_step);
+	return toe_out + (p_side == 0 ? 3.0 : -3.0) * habit(HABIT_FOOT) + 4.0 * step_variety * at_step(STEP_YAW + p_side, p_step);
 }
 
 double WalkStyle::glance_at(double p_cycles) const {
-	const double every = MAX(GLANCE_CYCLES * 1.3, glance_steps * 0.5);
-	const int cell = (int)Math::floor(p_cycles / every);
-	const double since = p_cycles - cell * every - (0.5 + 0.5 * random_at(seed, GLANCE, cell)) * (every - GLANCE_CYCLES), t = since / GLANCE_CYCLES;
-	const double side = random_at(seed, GLANCE + 1, cell) > 0.0 ? 1.0 : -1.0, size = 0.8 + 0.2 * random_at(seed, GLANCE + 2, cell);
-	return side * size * glance * Math::smoothstep(0.0, 0.3, t) * (1.0 - Math::smoothstep(0.55, 1.0, t));
+	return fade(glance_of(last_seed, last_glance_steps, p_cycles), glance_of(seed, glance_steps, p_cycles)) * glance;
 }
 
-double WalkStyle::foot_pitch(int p_side, double p_cycle, int p_step) const {
+double WalkStyle::glance_of(int p_seed, double p_steps, double p_cycles) const {
+	const double every = MAX(GLANCE_CYCLES * 1.3, p_steps * 0.5);
+	const int cell = (int)Math::floor(p_cycles / every);
+	const double since = p_cycles - cell * every - (0.5 + 0.5 * random_at(p_seed, GLANCE, cell)) * (every - GLANCE_CYCLES), t = since / GLANCE_CYCLES;
+	const double side = random_at(p_seed, GLANCE + 1, cell) > 0.0 ? 1.0 : -1.0, size = 0.8 + 0.2 * random_at(p_seed, GLANCE + 2, cell);
+	return side * size * Math::smoothstep(0.0, 0.3, t) * (1.0 - Math::smoothstep(0.55, 1.0, t));
+}
+
+double WalkStyle::pelvis_size(double p_cycles) const {
+	return 1.0 + 0.25 * drift * wander(PELVIS_SIZE, p_cycles, 0.7);
+}
+
+double WalkStyle::pelvis_yaw(double p_phase) const {
+	return 1.5 * habit(HABIT_CHEST) + Math::cos(p_phase + FEET_LEAD) * pelvis_turn; // (the side whose foot is ahead goes with it)
+}
+
+double WalkStyle::pelvis_roll(double p_phase) const {
+	return 0.8 * habit(HABIT_HIP) - Math::sin(p_phase + 0.25 * Math_PI) * pelvis_tilt;
+}
+
+Basis WalkStyle::pelvis_basis(double p_phase, double p_size) const {
+	return turned(Y, pelvis_yaw(p_phase) * p_size) * turned(Z, pelvis_roll(p_phase) * p_size);
+}
+
+Vector3 WalkStyle::pelvis_move(double p_phase, double p_size, double p_stride) const {
+	const double over = Math::sin(p_phase + FEET_LEAD); // (over the foot that stands; it comes down more on one leg)
+	return Vector3(-over * sway, 0.0025 * habit(HABIT_HIP) * over, surge * Math::sin(2.0 * p_phase + 0.69) * p_stride / USUAL_STRIDE) * p_size;
+}
+
+double WalkStyle::roll_curve(double p_cycle) {
 	constexpr int COUNT = (int)std::size(ROLL);
 	const double at = Math::fposmod(p_cycle, 1.0) * COUNT;
 	const int i = (int)at;
 	const double t = at - i, t2 = t * t, t3 = t2 * t;
 	const auto key = [&](int k) { return ROLL[(i + k + COUNT) % COUNT]; };
-	const double pitch = ((1.0 - 3.0 * t + 3.0 * t2 - t3) * key(-1) + (3.0 * t3 - 6.0 * t2 + 4.0) * key(0) + (-3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0) * key(1) + t3 * key(2)) / 6.0;
-	return pitch * foot_roll * (1.0 + (p_side == 0 ? 0.05 : -0.05) * habit(HABIT_ROLL)) * (1.0 + 0.35 * step_variety * at_step(STEP_ROLL + p_side, p_cycle > 0.6 ? p_step + 1 : p_step)); // (from one step's size to the next's while the foot is flat)
+	return ((1.0 - 3.0 * t + 3.0 * t2 - t3) * key(-1) + (3.0 * t3 - 6.0 * t2 + 4.0) * key(0) + (-3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0) * key(1) + t3 * key(2)) / 6.0;
+}
+
+double WalkStyle::foot_pitch(int p_side, double p_cycle, int p_step) const {
+	return roll_curve(p_cycle) * foot_roll * (1.0 + (p_side == 0 ? 0.05 : -0.05) * habit(HABIT_ROLL)) * (1.0 + 0.25 * step_variety * at_step(STEP_ROLL + p_side, p_cycle > 0.6 ? p_step + 1 : p_step)); // (from one step's size to the next's while the foot is flat)
 }
 
 double WalkStyle::swing_eased(double p_t) {
 	return p_t * p_t * p_t * (10.0 - 15.0 * p_t + 6.0 * p_t * p_t);
 }
 
-double WalkStyle::swing_lift(double p_t) {
-	const double way = 2.0 * p_t - 1.0;
-	return swing_bump(p_t) * (0.06342 + 0.07449 * way + 0.19078 * way * way);
+double WalkStyle::swing_lift(double p_t) const {
+	const double roll = MIN(1.0, foot_roll), way = 2.0 * p_t - 1.0;
+	return swing_bump(p_t) * (Math::lerp(0.09, 0.065, roll) - 0.15 * roll * way + 0.28865 * roll * way * way);
 }
 
 double WalkStyle::swing_reach(double p_t) {
-	return swing_bump(p_t) * (0.11427 - 0.03372 * (2.0 * p_t - 1.0));
+	return swing_bump(p_t) * (-0.01416 - 0.05666 * (2.0 * p_t - 1.0));
 }
 
 double WalkStyle::hips_rise(double p_phase) {
-	return 0.5 - 0.5 * Math::cos(2.0 * p_phase + 0.6918) + 0.1396 * Math::cos(4.0 * p_phase) + 0.0536 * Math::sin(4.0 * p_phase);
+	return 0.5 - 0.5 * Math::cos(2.0 * p_phase + 1.09011) + 0.10708 * Math::cos(4.0 * p_phase) - 0.01319 * Math::sin(4.0 * p_phase);
 }
 
 Vector3 WalkStyle::step_offset(int p_side, int p_step) const {
 	return Vector3(at_step(STEP_WIDE + p_side, p_step) * 0.025, 0.0, at_step(STEP_LONG + p_side, p_step) * STEP_REACH) * step_variety + Vector3(0.0, 0.0, (p_side == 0 ? HABIT_REACH : -HABIT_REACH) * habit_step());
 }
 
-double WalkStyle::lift_share(int p_side, int p_step) const {
-	return 1.0 + 0.5 * step_variety * at_step(STEP_LIFT + p_side, p_step);
+double WalkStyle::lift_share(int p_side, int p_step, double p_t) const {
+	return 1.0 + 0.5 * Math::pow(4.0 * p_t * (1.0 - p_t), 2.0) * step_variety * at_step(STEP_LIFT + p_side, p_step);
+}
+
+double WalkStyle::longer_step(double p_cycles) const {
+	constexpr double FROM = 0.34, TO = 0.92; // of the half cycle a foot lands in: the legs are stretched
+	const auto off = [&](int p_half) { // of the foot that lands in it: the left one in the even ones
+		const int side = p_half & 1;
+		return at_step(STEP_LONG + side, (p_half + side) / 2) * STEP_REACH * step_variety;
+	};
+	const auto needed = [&](int p_half) { return MAX(0.0, MAX(off(p_half), -off(p_half - 1))); }; // (one lands far ahead, or the other is left far behind)
+	const double at = p_cycles * 2.0 + 1.0 - TO;
+	const int half = (int)Math::floor(at) - 1;
+	return Math::lerp(needed(half), needed(half + 1), swing_eased(MIN(1.0, (at - half - 1) / (1.0 - TO + FROM)))) + 0.25 * STEP_REACH * step_variety;
 }
 
 // --- the body ---
@@ -176,20 +257,18 @@ void WalkStyleBody::loosen(Skeleton3D *p_skeleton, int p_side, double p_curl, do
 	}
 }
 
-void WalkStyleBody::pose_pelvis(Skeleton3D *p_skeleton, const WalkStyle &p_style, double p_phase, double p_cycles, double p_amount, double p_level, double p_height) const {
-	const double size = p_amount * p_level * (1.0 + 0.25 * p_style.drift * p_style.wander(PELVIS_SIZE, p_cycles, 0.7));
-	const double left_ahead = -Math::cos(p_phase + FEET_LEAD); // 1 as the left foot is furthest ahead
+void WalkStyleBody::pose_pelvis(Skeleton3D *p_skeleton, const WalkStyle &p_style, double p_phase, double p_cycles, double p_amount, double p_level, double p_height, double p_stride) const {
+	const double size = p_amount * p_level * p_style.pelvis_size(p_cycles);
 	Transform3D pose = p_skeleton->get_bone_global_pose(bones[HIPS]);
-	pose.origin += Vector3(-Math::sin(p_phase + FEET_LEAD) * p_style.sway * size, p_height, 0.0); // (over the foot that stands)
-	pose.origin.y += 0.0025 * p_style.habit(HABIT_HIP) * Math::sin(p_phase + FEET_LEAD) * size; // (it comes down more on one leg)
-	pose.basis = turned(Y, (1.5 * p_style.habit(HABIT_CHEST) - left_ahead * p_style.pelvis_turn) * size) * turned(Z, (0.8 * p_style.habit(HABIT_HIP) - Math::sin(p_phase + 0.25 * Math_PI) * p_style.pelvis_tilt) * size) * before[bones[HIPS]].basis;
+	pose.origin += p_style.pelvis_move(p_phase, size, p_stride) + Vector3(0.0, p_height, 0.0);
+	pose.basis = p_style.pelvis_basis(p_phase, size) * before[bones[HIPS]].basis;
 	p_skeleton->set_bone_global_pose(bones[HIPS], pose);
 }
 
 void WalkStyleBody::pose_upper(Skeleton3D *p_skeleton, const WalkStyle &p_style, double p_phase, double p_cycles, double p_amount, double p_level, double p_arm_swing) const {
 	const auto drift = [&](int p_channel, double p_rate) { return p_style.drift * p_style.wander(p_channel, p_cycles, p_rate); };
-	const double lag = p_style.arm_lag * 0.01 * Math_TAU, left_ahead = -Math::cos(p_phase + FEET_LEAD), chest_ahead = -Math::cos(p_phase + FEET_LEAD - lag * 0.5);
-	const double pelvis_yaw = -left_ahead * p_style.pelvis_turn * p_level, pelvis_roll = -Math::sin(p_phase + 0.25 * Math_PI) * p_style.pelvis_tilt * p_level;
+	const double lag = p_style.arm_lag * 0.01 * Math_TAU, chest_ahead = -Math::cos(p_phase + FEET_LEAD - lag * 0.5);
+	const double pelvis_size = p_level * p_style.pelvis_size(p_cycles), pelvis_yaw = p_style.pelvis_yaw(p_phase) * pelvis_size, pelvis_roll = p_style.pelvis_roll(p_phase) * pelvis_size;
 	// The chest turns against the pelvis, and leans a little to the side that stands; it goes ahead a little as each foot lands.
 	const double yaw = chest_ahead * p_style.chest_turn * (1.0 + 0.4 * drift(CHEST_SIZE, 0.8)) + 2.5 * drift(DRIFT_TURN, 0.23) - 4.0 * p_style.habit(HABIT_CHEST);
 	const double roll = 0.35 * p_style.pelvis_tilt * Math::sin(p_phase + FEET_LEAD) + 1.4 * drift(DRIFT_TILT, 0.31) + 2.2 * p_style.habit(HABIT_SHOULDER);
@@ -218,13 +297,13 @@ void WalkStyleBody::pose_upper(Skeleton3D *p_skeleton, const WalkStyle &p_style,
 		const double swing = Math::rad_to_deg(p_arm_swing) * MAX(0.0, (1.0 + 0.5 * vary * p_style.wander(ARM_SIZE + side, p_cycles, 1.1)) * (1.0 + 0.55 * own));
 		const double centre = -2.0 + 5.0 * p_style.habit(HABIT_CENTRE) * out + 5.0 * vary * p_style.wander(ARM_CENTRE + side, p_cycles, 0.4);
 		const double arm = centre + swing * ahead(0.0); // degrees ahead
-		const double bend = MAX(0.0, p_style.elbow * (0.45 + 0.55 * ahead(0.35)) * (1.0 + 0.6 * p_style.habit(HABIT_ELBOW) * out) * (1.0 + 0.45 * vary * p_style.wander(ARM_ELBOW + side, p_cycles, 0.7)));
+		const double bend = MAX(0.0, p_style.elbow * (0.55 + 0.45 * ahead(0.35)) * (1.0 + 0.6 * p_style.habit(HABIT_ELBOW) * out) * (1.0 + 0.45 * vary * p_style.wander(ARM_ELBOW + side, p_cycles, 0.7)));
 		const Basis chest = turned(Y, yaw * 0.5 * p_amount); // (all of it would pull the hands in)
 		turn(p_skeleton, SHOULDER + side, spine(1.0) * turned(Y, -out * ahead(0.0) * 0.12 * swing * p_amount));
 		// (what goes ahead also comes in a little)
-		const Basis upper = chest * turned(Z, out * (2.0 + 2.5 * p_style.habit(HABIT_OUT) * out) * p_amount) * turned((X - Y * out * 0.14).normalized(), -arm * p_amount);
+		const Basis upper = chest * turned(Z, out * (2.0 + 2.5 * p_style.habit(HABIT_OUT) * out) * p_amount) * turned((X + Y * out * 0.14).normalized(), -arm * p_amount);
 		turn(p_skeleton, ARM + side, upper);
-		const Basis fore = upper * turned((X - Y * out * 0.25).normalized(), -bend * p_amount);
+		const Basis fore = upper * turned((X + Y * out * 0.25).normalized(), -bend * p_amount);
 		turn(p_skeleton, FOREARM + side, fore);
 		const Vector3 wrist = before[bones[HAND + side]].origin, middle = fingers[side].empty() ? wrist : (before[knuckles[side][0]].origin + before[knuckles[side][1]].origin) * 0.5;
 		const Quaternion straight = fingers[side].empty() ? Quaternion() : Quaternion(lab_turn_to((middle - wrist).normalized(), (wrist - before[bones[FOREARM + side]].origin).normalized()));

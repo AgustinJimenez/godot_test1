@@ -133,15 +133,17 @@ Vector3 WalkLabModifier::made_stand(int p_side, int p_which) const {
 Vector3 WalkLabModifier::made_ankle(int p_side, double p_cycles, bool &r_stands) const {
 	double since = Math::fposmod(phase / Math_TAU + p_side * 0.5, 1.0);
 	since += legs[p_side].planted && since < SWING * 0.5 ? 1.0 : 0.0; // (its stand has just ended, the leg does not know yet)
-	since += p_cycles;
+	since += p_cycles + 1e-7; // (the looks fall on the very moment it lands: by the rounding it stood in one frame and not in the next, and the hips shook)
 	const int which = (int)Math::floor(since);
 	const double part = since - which;
 	Vector3 ankle = made_stand(p_side, which);
 	r_stands = part >= SWING;
 	if (!r_stands) {
 		const double t = part / SWING;
-		ankle = made_stand(p_side, which - 1).lerp(ankle, Math::smoothstep(STEP_UPRIGHT, 1.0 - STEP_UPRIGHT, t));
-		ankle.y += Math::pow(Math::sin(Math_PI * t), 2.0) * lift * amount * 1.8;
+		const Vector3 from = made_stand(p_side, which - 1), to = ankle;
+		ankle = from.lerp(to, Math::smoothstep(STEP_UPRIGHT, 1.0 - STEP_UPRIGHT, t));
+		const double rise = Math::abs(stair_height(to.z) - stair_height(from.z)) / STAIR_HEIGHT; // (higher only for a tread)
+		ankle.y += Math::pow(Math::sin(Math_PI * t), 2.0) * lift_now.at * amount_now * (1.0 + 0.8 * MIN(1.0, rise));
 	} else {
 		ankle.y = stair_height(ankle.z) + neutral[p_side].y;
 	}
@@ -170,6 +172,6 @@ void WalkLabModifier::sink_for_plants() {
 			return stands ? sink_for(side, hip + root_moves(p_away), ankle) : 0.0;
 		}));
 	}
-	pelvis_drop = MIN(sink, SINK_MAX);
+	pelvis_drop = MIN(sink, SINK_MAX) * (1.0 - level); // (the natural walk keeps its own hips in reach on flat ground)
 	lower_hips(pelvis_drop);
 }

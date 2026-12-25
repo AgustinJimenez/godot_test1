@@ -6,6 +6,7 @@
 
 #include <godot_cpp/classes/skeleton3d.hpp>
 
+#include <array>
 #include <vector>
 
 namespace godot {
@@ -14,11 +15,13 @@ struct WalkStyle {
 	bool on = true; // off: the plain walk, as it was
 	int seed = 7;
 	// the feet
-	static constexpr double HEEL_PITCH = 15.0, TOE_PITCH = 42.0; // degrees, as the foot lands and at the most on the toes
-	double foot_roll = 1.0; // of these
+	static constexpr double TOE_PITCH = 42.0; // degrees, from which the ball of the shoe gives no more
+	double foot_roll = 1.0; // of the fitted one, from heel to toe
+	double toe_out = 6.0; // degrees
+	double foot_back = 0.085; // m the middle of a step is behind the hips: a person pushes off far behind and lands near
 	double width = 0.7; // between the feet, of that of the idle
 	// the pelvis: degrees, and m
-	double pelvis_turn = 5.0, pelvis_tilt = 2.5, sway = 0.022, bob = 0.035;
+	double pelvis_turn = 5.0, pelvis_tilt = 2.5, sway = 0.022, bob = 0.031, surge = 0.008; // (surge: ahead and back, twice a cycle)
 	// the chest and the head: degrees
 	double chest_turn = 6.0, lean = 2.5, head_steady = 0.85;
 	// the arms: the elbow in degrees; the lag in hundredths of a cycle
@@ -26,9 +29,18 @@ struct WalkStyle {
 	// what changes from step to step, 0..1 (1 is a lot)
 	double arm_variety = 0.7, step_variety = 0.4, drift = 0.6, pace = 0.4;
 	// how far the two sides are from a mirror, 0..1: the habits of this walker (one arm swings less, a shoulder hangs, a foot turns out, a step is quicker), always the same ones for a seed
-	double uneven = 0.5;
+	double uneven = 0.8;
 	// looks aside: degrees, and how many steps apart
 	double glance = 14.0, glance_steps = 14.0;
+
+	// Of the style that is shown, on its way to the one that is asked for: no figure jumps, and another variation comes in over the last.
+	static constexpr double WalkStyle::*EASED[] = { &WalkStyle::foot_roll, &WalkStyle::toe_out, &WalkStyle::foot_back, &WalkStyle::width, &WalkStyle::pelvis_turn, &WalkStyle::pelvis_tilt, &WalkStyle::sway, &WalkStyle::bob, &WalkStyle::surge,
+		&WalkStyle::chest_turn, &WalkStyle::lean, &WalkStyle::head_steady, &WalkStyle::elbow, &WalkStyle::arm_lag, &WalkStyle::loose_hands, &WalkStyle::arm_variety, &WalkStyle::step_variety, &WalkStyle::drift, &WalkStyle::pace, &WalkStyle::uneven, &WalkStyle::glance };
+	int last_seed = 7;
+	double last_glance_steps = 14.0, fresh = 1.0; // 0: all of the last variation, 1: all of this one
+	std::array<double, std::size(EASED)> rates = {};
+	void ease_to(const WalkStyle &p_wanted, double p_delta);
+	void take(const WalkStyle &p_wanted); // at once
 
 	// From one side to the other and back, smooth, -1..1: one value for each of p_channel, p_rate of them a cycle.
 	double wander(int p_channel, double p_cycles, double p_rate) const;
@@ -41,16 +53,30 @@ struct WalkStyle {
 	double foot_yaw(int p_side, int p_step) const; // degrees more to the outside than in the idle
 	double glance_at(double p_cycles) const; // degrees, + to the left
 
+	// The pelvis, p_size of it: degrees, and m off its place.
+	double pelvis_size(double p_cycles) const;
+	double pelvis_yaw(double p_phase) const;
+	double pelvis_roll(double p_phase) const;
+	Basis pelvis_basis(double p_phase, double p_size) const;
+	Vector3 pelvis_move(double p_phase, double p_size, double p_stride) const;
+
 	// Degrees the foot is off flat, + on its heel: p_cycle is 0 as it leaves the ground, 0.4 as it lands; p_step its number.
+	static double roll_curve(double p_cycle);
 	double foot_pitch(int p_side, double p_cycle, int p_step) const;
 	Vector3 step_offset(int p_side, int p_step) const; // m the step is off its place: x, z
-	double lift_share(int p_side, int p_step) const; // of the foot lift
+	double lift_share(int p_side, int p_step, double p_t) const; // of the foot lift: the same for all steps near the ground
+	double longer_step(double p_cycles) const; // m the legs have to reach further than in the usual step, of the two feet that are down or about to be
 
 	// The curves of a step, fitted together (docs/procedural_walk_experiment.md, "The shake"): each has no corner, or the knee shows it.
 	static double swing_eased(double p_t); // 0..1, with no speed and no push at either end
-	static double swing_lift(double p_t); // m over what the roll lifts, at the default foot lift
+	double swing_lift(double p_t) const; // m over what the roll lifts, at the default foot lift; with no roll it only goes up and down
 	static double swing_reach(double p_t); // m ahead of the even way, at the default stride
 	static double hips_rise(double p_phase); // 0..1 of the bob
+	static constexpr double USUAL_LIFT = 0.13, USUAL_STRIDE = 0.375; // m, that they were fitted for
+
+private:
+	double fade(double p_last, double p_this) const { return p_last + (p_this - p_last) * fresh * fresh * (3.0 - 2.0 * fresh); }
+	double glance_of(int p_seed, double p_steps, double p_cycles) const;
 };
 
 // The bones above the legs, and the pose they had before the walk.
@@ -70,7 +96,7 @@ public:
 	bool find(const Skeleton3D *p_skeleton);
 	void remember(const Skeleton3D *p_skeleton);
 	// p_phase in radians, the left foot leaves the ground at 0; p_level is 1 on flat ground and 0 on stairs, where the hips only do what the legs ask for.
-	void pose_pelvis(Skeleton3D *p_skeleton, const WalkStyle &p_style, double p_phase, double p_cycles, double p_amount, double p_level, double p_height) const;
+	void pose_pelvis(Skeleton3D *p_skeleton, const WalkStyle &p_style, double p_phase, double p_cycles, double p_amount, double p_level, double p_height, double p_stride) const;
 	void pose_upper(Skeleton3D *p_skeleton, const WalkStyle &p_style, double p_phase, double p_cycles, double p_amount, double p_level, double p_arm_swing) const;
 };
 

@@ -125,11 +125,21 @@ public:
 	void capture(const Node3D *p_character, const WalkLabModifier *p_walk);
 };
 
+// How the legs went for a while (lab_walk_natural_check_native.cpp).
+struct WalkLegs {
+	static constexpr int MOMENTS = 3;
+	static constexpr double MOMENT[MOMENTS] = { 0.41, 0.65, 0.90 }; // of a cycle: the landing, half way through the stand, the other foot's landing
+	double jolt = 0.0, jolt_at = 0.0, ankle_jolt = 0.0, error = 0.0, straight = 180.0, behind = 0.0;
+	double knee[MOMENTS] = {}, pitch[MOMENTS] = {};
+	int count[MOMENTS] = {}, turns = 0;
+};
+
 class WalkLab : public Node3D {
 	GDCLASS(WalkLab, Node3D)
 
 	static constexpr int FRAMES = 120; // two cycles, at 60 a second
 	static constexpr double LANE = 1.4; // m between the bodies
+	static constexpr double USUAL_PACE = 0.82, PLAIN_PACE = 1.0; // cycles/s: with the natural motion, and without
 
 	struct Parameter {
 		HSlider *slider;
@@ -155,14 +165,14 @@ class WalkLab : public Node3D {
 
 	int mode = WALK_ORIGINAL;
 	bool playing = true, moving = false, dragging = false, show_reference = false, show_joints = true;
-	double speed = 1.0, frame = 0.0, laps = 0.0, travelled = 0.0, reference_lift = 0.0; // cycles/s, frames, cycles, m
+	double speed = USUAL_PACE, walking_speed = 0.0, frame = 0.0, laps = 0.0, travelled = 0.0, reference_lift = 0.0; // cycles/s, m/s, frames, cycles, m
 	double yaw = Math_PI * 0.5, pitch = 0.12, distance = 3.7;
 
 	Camera3D *camera = nullptr;
 	PanelContainer *panel = nullptr, *style_panel = nullptr;
 	CheckBox *style_box = nullptr;
 	Label *info = nullptr, *joint_label = nullptr, *metric_label = nullptr;
-	HSlider *frame_slider = nullptr, *speed_slider = nullptr;
+	HSlider *frame_slider = nullptr, *speed_slider = nullptr, *walking_slider = nullptr;
 	CheckBox *moving_box = nullptr, *raw_box = nullptr;
 	Button *back_button = nullptr;
 	std::vector<Parameter> parameters;
@@ -178,9 +188,12 @@ class WalkLab : public Node3D {
 	void build_ui();
 	void build_style_ui(CanvasLayer *p_layer);
 	HSlider *add_parameter(Container *p_list, const String &p_title, double p_low, double p_high, double *p_value, double p_step = 0.01);
+	HSlider *slider_of(const double *p_value) const;
 	void name_parameter(const Parameter &p_parameter);
-	double speed_now(double p_cycles) const { return speed * (mode == WALK_ORIGINAL && walk->style.on ? walk->style.pace_at(p_cycles) : 1.0); }
-	void set_speed(double p_speed); // and its slider's default
+	double speed_now(double p_cycles) const { return speed * (mode == WALK_ORIGINAL && walk->style.on ? walk->shown.pace_at(p_cycles) : 1.0); }
+	void set_speed(double p_natural, double p_plain); // and its slider's defaults
+	void walk_at(double p_speed); // m/s: with the steps, the pace, the arms and the hips of a person at it
+	void show_walking_speed();
 
 	double travel_per_cycle() const;
 	void set_frame(double p_frame);
@@ -224,6 +237,10 @@ class WalkLab : public Node3D {
 	LabValue<bool> toe_check();
 	LabValue<bool> clip_check();
 	LabValue<bool> natural_check();
+	LabValue<bool> natural_sliders();
+	LabValue<bool> natural_changes();
+	LabValue<bool> natural_scrub();
+	LabValue<WalkLegs> watch_legs(int p_from, int p_frames);
 	LabValue<bool> stair_check();
 	LabValue<bool> course_check();
 	LabValue<bool> stair_source_report();

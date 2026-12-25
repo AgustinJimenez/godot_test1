@@ -283,7 +283,8 @@ void WalkLab::select_mode(int p_mode) {
 	if (mode == WALK_ORIGINAL) {
 		reference_player->stop();
 	}
-	set_speed(mode == WALK_ORIGINAL ? 1.0 : 1.0 / bank.clip(mode)->get_length());
+	const double of_clip = mode == WALK_ORIGINAL ? 1.0 : 1.0 / bank.clip(mode)->get_length();
+	set_speed(mode == WALK_ORIGINAL ? USUAL_PACE : of_clip, mode == WALK_ORIGINAL ? PLAIN_PACE : of_clip);
 	pose_reference();
 	if (walk->on_stair) {
 		moving_box->set_pressed_no_signal(true);
@@ -295,12 +296,36 @@ void WalkLab::select_mode(int p_mode) {
 	update_info();
 }
 
-void WalkLab::set_speed(double p_speed) {
-	speed_slider->set_value_no_signal(p_speed);
+void WalkLab::set_speed(double p_natural, double p_plain) {
+	speed_slider->set_value_no_signal(mode == WALK_ORIGINAL && !walk->style.on ? p_plain : p_natural);
 	speed = speed_slider->get_value(); // (as the slider rounds it)
 	for (Parameter &parameter : parameters) {
 		if (parameter.slider == speed_slider) {
-			parameter.initial = parameter.plain = speed;
+			parameter.initial = p_natural;
+			parameter.plain = p_plain;
+			name_parameter(parameter);
+		}
+	}
+	show_walking_speed();
+}
+
+// A person's step is as many times longer as it is quicker: so many m for each step a minute.
+void WalkLab::walk_at(double p_speed) {
+	constexpr double WALK_RATIO = 0.0065;
+	const double pace = Math::sqrt(p_speed * 60.0 / WALK_RATIO) / 120.0, usual = 2.0 * WalkStyle::USUAL_STRIDE / (1.0 - WalkLabModifier::SWING) * USUAL_PACE, share = p_speed / usual;
+	speed_slider->set_value(pace);
+	slider_of(&walk->stride)->set_value(p_speed * (1.0 - WalkLabModifier::SWING) * 0.5 / pace);
+	for (const Parameter &parameter : parameters) {
+		if (parameter.value == &walk->arm_swing || parameter.value == &walk->style.pelvis_turn || parameter.value == &walk->style.bob) {
+			parameter.slider->set_value(parameter.initial * share);
+		}
+	}
+}
+
+void WalkLab::show_walking_speed() {
+	walking_slider->set_value_no_signal(2.0 * walk->stride / (1.0 - WalkLabModifier::SWING) * speed);
+	for (const Parameter &parameter : parameters) {
+		if (parameter.slider == walking_slider) {
 			name_parameter(parameter);
 		}
 	}
@@ -378,7 +403,9 @@ void WalkLab::spawn_course() {
 void WalkLab::step_frame(int p_direction) {
 	playing = false;
 	if (!moving) {
-		set_frame(Math::round(frame) + p_direction);
+		const double next = Math::round(frame) + p_direction;
+		laps += Math::floor(next / FRAMES);
+		set_frame(next);
 	} else if (p_direction > 0) {
 		advance_moving(1.0 / 60.0);
 	}
@@ -469,8 +496,8 @@ void WalkLab::build_ui() {
 	list->add_child(route);
 	add_button(route, "Reset walk", callable_mp(this, &WalkLab::reset_walk));
 	add_button(route, "Spawn up + down stairs (3 m ahead)", callable_mp(this, &WalkLab::spawn_course));
-	speed_slider = add_parameter(list, "Steps / second", 0.2, 2.0, &speed);
-	add_parameter(list, "Stride (m)", 0.0, 0.45, &walk->stride);
+	speed_slider = add_parameter(list, "Pace (cycles / second)", 0.2, 2.0, &speed);
+	add_parameter(list, "Stride (m)", 0.0, 0.45, &walk->stride, 0.005);
 	add_parameter(list, "Foot lift (m)", 0.0, 0.30, &walk->lift);
 	add_parameter(list, "Walk blend", 0.0, 1.0, &walk->amount);
 	add_parameter(list, "Arm swing", 0.0, 0.6, &walk->arm_swing);
@@ -500,12 +527,18 @@ void WalkLab::build_style_ui(CanvasLayer *p_layer) {
 	grid->set_columns(2);
 	list->add_child(grid);
 	WalkStyle &style = walk->style;
+	walking_speed = 2.0 * walk->stride / (1.0 - WalkLabModifier::SWING) * speed;
+	walking_slider = add_parameter(grid, "Walking speed (m/s)", 0.4, 1.45, &walking_speed);
+	walking_slider->set_tooltip_text("Sets the pace, the stride, the arm swing, the hip turn and the hip bob together; each can still be changed after it");
 	add_parameter(grid, "Foot roll", 0.0, 1.5, &style.foot_roll);
+	add_parameter(grid, "Toes out (deg)", -5.0, 20.0, &style.toe_out, 0.5);
+	add_parameter(grid, "Feet behind the hips (m)", 0.0, 0.12, &style.foot_back, 0.005);
 	add_parameter(grid, "Step width", 0.3, 1.3, &style.width);
 	add_parameter(grid, "Hip turn (deg)", 0.0, 12.0, &style.pelvis_turn, 0.1);
 	add_parameter(grid, "Hip tilt (deg)", 0.0, 8.0, &style.pelvis_tilt, 0.1);
 	add_parameter(grid, "Hip sway (m)", 0.0, 0.06, &style.sway, 0.001);
 	add_parameter(grid, "Hip bob (m)", 0.0, 0.07, &style.bob, 0.001);
+	add_parameter(grid, "Hip surge (m)", 0.0, 0.03, &style.surge, 0.001);
 	add_parameter(grid, "Torso turn (deg)", 0.0, 15.0, &style.chest_turn, 0.1);
 	add_parameter(grid, "Lean ahead (deg)", -5.0, 12.0, &style.lean, 0.1);
 	add_parameter(grid, "Steady head", 0.0, 1.0, &style.head_steady);
@@ -533,10 +566,19 @@ HSlider *WalkLab::add_parameter(Container *p_list, const String &p_title, double
 	slider->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
 	slider->connect("value_changed", callable_mp(this, &WalkLab::on_parameter).bind((int)parameters.size()));
 	p_list->add_child(slider);
-	const double plain = p_value == &walk->stride ? WalkLabModifier::PLAIN_STRIDE : p_value == &walk->arm_swing ? WalkLabModifier::PLAIN_ARM_SWING : *p_value;
+	const double plain = p_value == &walk->stride ? WalkLabModifier::PLAIN_STRIDE : p_value == &walk->arm_swing ? WalkLabModifier::PLAIN_ARM_SWING : p_value == &speed ? PLAIN_PACE : *p_value;
 	parameters.push_back({ slider, *p_value, p_value, plain, name, p_title });
 	name_parameter(parameters.back());
 	return slider;
+}
+
+HSlider *WalkLab::slider_of(const double *p_value) const {
+	for (const Parameter &parameter : parameters) {
+		if (parameter.value == p_value) {
+			return parameter.slider;
+		}
+	}
+	return nullptr;
 }
 
 void WalkLab::name_parameter(const Parameter &p_parameter) {
@@ -546,6 +588,11 @@ void WalkLab::name_parameter(const Parameter &p_parameter) {
 void WalkLab::on_parameter(double p_value, int p_index) {
 	*parameters[p_index].value = p_value;
 	name_parameter(parameters[p_index]);
+	if (parameters[p_index].slider == walking_slider) {
+		walk_at(p_value);
+	} else if (parameters[p_index].slider == speed_slider || parameters[p_index].value == &walk->stride) {
+		show_walking_speed();
+	}
 	if (!playing) {
 		skeleton->advance(0.0);
 	}
@@ -557,6 +604,7 @@ void WalkLab::on_reset_parameters() {
 		*parameter.value = parameter.slider->get_value();
 		name_parameter(parameter);
 	}
+	show_walking_speed();
 	if (!playing) {
 		skeleton->advance(0.0);
 	}
@@ -566,7 +614,7 @@ void WalkLab::on_reset_parameters() {
 void WalkLab::on_style(bool p_on) {
 	walk->style.on = p_on;
 	for (Parameter &parameter : parameters) {
-		if (parameter.plain != parameter.initial && parameter.slider != speed_slider) {
+		if (parameter.plain != parameter.initial) {
 			parameter.slider->set_value(p_on ? parameter.initial : parameter.plain);
 		}
 	}

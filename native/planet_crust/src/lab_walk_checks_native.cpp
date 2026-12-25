@@ -3,6 +3,7 @@
 #include "lab_walk_native.h"
 
 #include "lab_check_native.h"
+#include "lab_walk_check_tools.h"
 
 #include <algorithm>
 #include <set>
@@ -11,31 +12,6 @@ using namespace godot;
 
 namespace {
 const int FLAT_MODES[] = { WALK_UAL, WALK_AIM, WALK_SPRINT, WALK_CROUCH };
-
-const char *passed_word(bool p_ok) {
-	return p_ok ? "PASS" : "FAIL";
-}
-
-double turn_between(const Transform3D &p_a, const Transform3D &p_b) {
-	return lab_degrees_between(p_a.basis.get_rotation_quaternion(), p_b.basis.get_rotation_quaternion());
-}
-
-bool is_leg(const String &p_bone) {
-	return p_bone.contains("Leg") || p_bone.contains("Foot") || p_bone.contains("Toe");
-}
-
-struct Worst { // the most of a figure, and where it was
-	double value = 0.0;
-	int frame = -1;
-	String bone;
-	void see(double p_value, int p_frame, const String &p_bone = String()) {
-		if (p_value > value) {
-			value = p_value;
-			frame = p_frame;
-			bone = p_bone;
-		}
-	}
-};
 } // namespace
 
 bool WalkLab::begin_check() {
@@ -167,157 +143,6 @@ LabValue<bool> WalkLab::moving_check() {
 	const bool ok = z < -1.5 && samples > 60 && error < 0.02 && turn < 12.0;
 	UtilityFunctions::print(vformat("PROCEDURAL_WALK_MOVING_CHECK %s distance=%.2fm samples=%d plant_error=%.4fm worst_joint=%.2fdeg", passed_word(ok), Math::abs(z), samples, error, turn));
 	co_return ok;
-}
-
-// The walk that is made, with its style: the shoes are on the ground and do not slide, no joint snaps, the head is steadier than the chest, no two steps are the same, and it can be told again.
-LabValue<bool> WalkLab::natural_check() {
-	constexpr int CYCLES = 16, SETTLED = 60;
-	WalkShoes shoes;
-	shoes.prepare(character, skeleton);
-	const int chest = walk_bone(skeleton, "Spine2"), head = walk_bone(skeleton, "Head");
-	const int hands[2] = { walk_bone(skeleton, "LeftHand"), walk_bone(skeleton, "RightHand") }, shoulders[2] = { walk_bone(skeleton, "LeftArm"), walk_bone(skeleton, "RightArm") };
-	walk->style.glance = 0.0; // (looked at apart: a look is not a shake)
-	const double travel_speed = walk->travel() * speed;
-	std::vector<Transform3D> told, last;
-	bool all = true, same = false;
-	for (int run = 0; run < 2; run++) {
-		set_moving(true);
-		Worst turn;
-		double low = INFINITY, low_at = 0.0, gap = 0.0, slide = 0.0, error = 0.0, straight = 180.0, bent = 0.0, chest_low = INFINITY, chest_high = -INFINITY, head_low = INFINITY, head_high = -INFINITY;
-		std::vector<double> swings[2], strides[2];
-		double ahead[2] = { -INFINITY, -INFINITY }, behind[2] = { INFINITY, INFINITY };
-		Vector3 ball[2], landed[2];
-		bool stood[2] = {};
-		double jolt = 0.0, jolt_at = 0.0; // degrees a frame, that the knee's speed changes by in one: the shake of a leg
-		double knee[2][2] = {};
-		for (int now = 0; now < CYCLES * 60; now++) {
-			co_await lab_physics_frame(this);
-			const std::array<double, 2> feet = shoes.sample(skeleton, walk->poses);
-			if (now >= SETTLED) {
-				for (int side = 0; side < 2; side++) {
-					if (feet[side] < low) {
-						low = feet[side];
-						low_at = Math::fposmod(walk->phase / Math_TAU + side * 0.5, 1.0);
-					}
-				}
-				const auto heading = [&](int p_bone) { return Math::rad_to_deg((walk->poses[p_bone].basis * skeleton->get_bone_global_rest(p_bone).basis.inverse()).get_euler().y); };
-				chest_low = MIN(chest_low, heading(chest));
-				chest_high = MAX(chest_high, heading(chest));
-				head_low = MIN(head_low, heading(head));
-				head_high = MAX(head_high, heading(head));
-			}
-			for (int bone = 0; !last.empty() && now > 0 && bone < (int)last.size(); bone++) {
-				turn.see(turn_between(walk->poses[bone], last[bone]), now, skeleton->get_bone_name(bone));
-			}
-			last = walk->poses;
-			for (int side = 0; side < 2; side++) {
-				const double at = Math::fposmod(walk->phase / Math_TAU + side * 0.5, 1.0), stand = (at - WalkLabModifier::SWING) / (1.0 - WalkLabModifier::SWING);
-				const bool stands = stand > 0.16; // (off its heel by now: the ball stays where it is until the foot leaves)
-				const Vector3 toe = walk->joints[side * 4 + WALK_TOE];
-				const double flex = walk->seen[side].knee_flex, change = Math::abs(flex - 2.0 * knee[side][0] + knee[side][1]);
-				if (now >= SETTLED && change > jolt) {
-					jolt = change;
-					jolt_at = at;
-				}
-				knee[side][1] = knee[side][0];
-				knee[side][0] = flex;
-				if (now >= SETTLED) {
-					error = MAX(error, walk->seen[side].target_error);
-					straight = MIN(straight, walk->seen[side].knee_flex);
-					bent = MAX(bent, walk->seen[side].knee_flex);
-					gap = stand > 0.0 ? MAX(gap, feet[side]) : gap;
-					if (stands && stood[side]) {
-						slide = MAX(slide, Vector2(toe.x - ball[side].x, toe.z - ball[side].z).length());
-					}
-				}
-				if (stands && !stood[side]) {
-					ball[side] = toe;
-					if (now >= SETTLED) {
-						strides[side].push_back(landed[side].distance_to(toe));
-						swings[side].push_back(ahead[side] - behind[side]);
-					}
-					landed[side] = toe;
-					ahead[side] = -INFINITY;
-					behind[side] = INFINITY;
-				}
-				stood[side] = stands;
-				const double hand = walk->poses[hands[side]].origin.z - walk->poses[shoulders[side]].origin.z;
-				ahead[side] = MAX(ahead[side], hand);
-				behind[side] = MIN(behind[side], hand);
-			}
-		}
-		const auto spread = [](const std::vector<double> &p_values) { return *std::max_element(p_values.begin(), p_values.end()) - *std::min_element(p_values.begin(), p_values.end()); };
-		const double swing_spread = MIN(spread(swings[0]), spread(swings[1])), stride_spread = MIN(spread(strides[0]), spread(strides[1]));
-		const auto mean = [](const std::vector<double> &p_values) {
-			double sum = 0.0;
-			for (const double value : p_values) {
-				sum += value;
-			}
-			return sum / p_values.size();
-		};
-		const double sides = Math::abs(mean(swings[0]) - mean(swings[1])); // m one hand swings more than the other
-		if (run == 0) {
-			told = last;
-		} else {
-			same = true;
-			for (int bone = 0; bone < (int)last.size(); bone++) {
-				same = same && last[bone].is_equal_approx(told[bone]);
-			}
-		}
-		const bool ok = low >= -0.004 && gap <= 0.03 && slide < 0.012 && error < 0.005 && turn.value < 12.0 && jolt < 3.0 && straight > 3.0 && bent > 45.0 && bent < 80.0 && head_high - head_low < (chest_high - chest_low) * 0.7 && swing_spread > 0.02 && sides > 0.03 &&
-				stride_spread > 0.01 && (run == 0 || same);
-		all = all && ok;
-		UtilityFunctions::print(vformat("NATURAL_WALK %s speed=%.2fmps shoe_min=%.3fm@%.2f stand_gap=%.3fm slide=%.4fm target_error=%.4fm worst_joint=%.1fdeg %s@f%d knee=%.0f..%.0fdeg", passed_word(ok), travel_speed, low, low_at, gap, slide, error, turn.value,
-				turn.bone, turn.frame, straight, bent) + vformat(" knee_jolt=%.2fdeg@%.2f", jolt, jolt_at) + vformat(" chest_turn=%.1fdeg head_turn=%.1fdeg hand_swing=%.2f/%.2fm swing_spread=%.3fm stride_spread=%.3fm sides=%.3fm told_again=%s", chest_high - chest_low, head_high - head_low, swings[0][0], swings[1][0], swing_spread, stride_spread, sides, run == 0 ? "-" : same ? "same" : "OTHER"));
-	}
-	// Other walkers: none may shake.
-	const int seed = walk->style.seed;
-	for (int other = seed + 1; other <= seed + 8; other++) {
-		walk->style.seed = other;
-		set_moving(true);
-		double jolt = 0.0, straight = 180.0, knee[2][2] = {};
-		for (int now = 0; now < 480; now++) {
-			co_await lab_physics_frame(this);
-			for (int side = 0; side < 2; side++) {
-				const double flex = walk->seen[side].knee_flex;
-				if (now >= SETTLED) {
-					jolt = MAX(jolt, Math::abs(flex - 2.0 * knee[side][0] + knee[side][1]));
-					straight = MIN(straight, flex);
-				}
-				knee[side][1] = knee[side][0];
-				knee[side][0] = flex;
-			}
-		}
-		const bool ok = jolt < 3.0 && straight > 3.0;
-		all = all && ok;
-		UtilityFunctions::print(vformat("NATURAL_WALK_OTHER seed=%d %s knee_jolt=%.2fdeg straightest=%.0fdeg", other, passed_word(ok), jolt, straight));
-	}
-	walk->style.seed = seed;
-	// Every slider at each of its ends: the walk may look odd, but it holds together.
-	for (const bool most : { false, true }) {
-		for (const bool on : { false, true }) {
-			for (Parameter &parameter : parameters) {
-				parameter.slider->set_value(parameter.slider == speed_slider ? 1.0 : most ? parameter.slider->get_max() : parameter.slider->get_min());
-			}
-			set_moving(on);
-			Worst turn;
-			bool finite = true;
-			for (int now = 0; now < 360; now++) {
-				co_await lab_physics_frame(this);
-				for (int bone = 0; bone < (int)walk->poses.size(); bone++) {
-					finite = finite && walk->poses[bone].is_finite();
-					if (now > 0) {
-						turn.see(turn_between(walk->poses[bone], last[bone]), now, skeleton->get_bone_name(bone));
-					}
-				}
-				last = walk->poses;
-			}
-			const bool ok = finite && turn.value < 30.0;
-			all = all && ok;
-			UtilityFunctions::print(vformat("NATURAL_WALK_ENDS %s %s %s finite=%s worst_joint=%.1fdeg %s@f%d", most ? "most" : "least", on ? "moving" : "in_place", passed_word(ok), finite, turn.value, turn.bone, turn.frame));
-		}
-	}
-	co_return all;
 }
 
 LabValue<bool> WalkLab::reference_check() {
