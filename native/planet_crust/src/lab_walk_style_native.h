@@ -35,6 +35,8 @@ struct WalkStyle {
 	double glance = 14.0, glance_steps = 14.0;
 	// setting off and coming to a stand (lab_walk_pace_native.h): steps it takes, seconds the weight goes over one foot before the first, degrees he leans into it; and degrees the chest breathes as he stands
 	double start_steps = 2.0, stop_steps = 2.0, brace = 0.3, push_lean = 4.0, breath = 0.8;
+	// turning: degrees he turns with each step; how much slower he goes in a sharp turn, and how far his head turns to it before he does, 0..1; degrees he leans into it
+	double turn_step = 30.0, turn_slow = 0.5, turn_look = 0.8, turn_lean = 3.0;
 
 	// Of the style that is shown, on its way to the one that is asked for: no figure jumps, and another variation comes in over the last.
 	static constexpr double WalkStyle::*EASED[] = { &WalkStyle::foot_roll, &WalkStyle::toe_out, &WalkStyle::foot_back, &WalkStyle::width, &WalkStyle::pelvis_turn, &WalkStyle::pelvis_tilt, &WalkStyle::sway, &WalkStyle::bob, &WalkStyle::surge, &WalkStyle::landing_give,
@@ -84,8 +86,14 @@ private:
 	double glance_of(int p_seed, double p_steps, double p_cycles) const;
 };
 
+// What he does with his upper body as he sets off, stops or turns, over the walk: degrees ahead, and the chest, the head (to the left) and a lean to the left.
+struct WalkPush {
+	double bend = 0.0, chest = 0.0, look = 0.0, side = 0.0;
+};
+
 // The bones above the legs, and the pose they had before the walk.
 class WalkStyleBody {
+protected:
 	enum { HIPS, SPINE, SPINE1, SPINE2, NECK, HEAD, SHOULDER, ARM = SHOULDER + 2, FOREARM = ARM + 2, HAND = FOREARM + 2, BONES = HAND + 2 };
 	int bones[BONES];
 	std::vector<int> fingers[2]; // from the knuckles out
@@ -102,7 +110,7 @@ public:
 	void remember(const Skeleton3D *p_skeleton);
 	// p_phase in radians, the left foot leaves the ground at 0; p_level is 1 on flat ground and 0 on stairs, where the hips only do what the legs ask for.
 	void pose_pelvis(Skeleton3D *p_skeleton, const WalkStyle &p_style, double p_phase, double p_cycles, double p_amount, double p_level, double p_height, double p_stride, double p_aside) const;
-	void pose_upper(Skeleton3D *p_skeleton, const WalkStyle &p_style, double p_phase, double p_cycles, double p_amount, double p_level, double p_arm_swing, double p_bend) const; // (p_bend: degrees the chest goes ahead, whatever the amount)
+	void pose_upper(Skeleton3D *p_skeleton, const WalkStyle &p_style, double p_phase, double p_cycles, double p_amount, double p_level, double p_arm_swing, const WalkPush &p_push) const; // (p_push is whatever the amount)
 };
 
 } // namespace godot

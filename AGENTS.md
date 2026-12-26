@@ -15,6 +15,7 @@ The details behind the short rules below live in `docs/`. Read the matching file
 | Godot traps, retargeting, animation | [docs/godot_gotchas.md](docs/godot_gotchas.md) |
 | Foot IK, stairs, movement | [docs/foot_ik_lessons.md](docs/foot_ik_lessons.md) |
 | Climbing, vaulting, ropes, cover, run stop, inertia lean | [docs/climbing.md](docs/climbing.md) |
+| Procedural walk and movement labs | [docs/procedural_walk_experiment.md](docs/procedural_walk_experiment.md), [docs/procedural_moves.md](docs/procedural_moves.md) |
 | Hand grip, animation snap checks, playground performance | [docs/hand_grip_and_animation_checks.md](docs/hand_grip_and_animation_checks.md) |
 | Kimodo locomotion set, pose search, motion matching | [docs/motion_matching.md](docs/motion_matching.md) |
 | H3 / GVHMR / Kimodo video and clip generation, video reviewers | [docs/animation_generation.md](docs/animation_generation.md) |

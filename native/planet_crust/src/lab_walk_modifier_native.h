@@ -94,6 +94,7 @@ private:
 		bool ground_known = false, planted = false, swinging = false;
 		Vector3 plant, swing_from, swing_to;
 		double stride = 0.0, amount = 0.0; // its last step was made with
+		double heading = 0.0, heading_from = 0.0, heading_to = 0.0; // radians, of the foot in the world: where it stands, and in the air from and to
 		int same_step = INT_MIN; // its place is still that of the step before it: he set off with the other foot
 		Follower size; // of the step it makes or gets ready for, 0..1: the first and the last are smaller
 		// the one from a clip:
@@ -112,6 +113,7 @@ private:
 	double level_way = 1.0, level = 1.0; // 0 on stairs; `level` without a corner at its ends
 	double stride_now = -1.0, amount_now = 1.0; // it has got to, on the way to what is asked for (a shorter one for stairs)
 	Follower lift_now, arm_now, hips_stride, hips_amount; // the hips wait for the feet that were put down with the longer steps
+	Follower turn_to, turn_side, turn_reach; // -1..1 the way there is still to turn; degrees he leans into it; m a leg reaches further for it
 	Follower size, bend, aside; // of the whole walk, 0 as he stands; degrees he leans into a start or a stop; m the hips are over the foot that stays
 	double still_time = 0.0; // seconds
 	int starts = 0;
@@ -145,6 +147,7 @@ private:
 	double foot_x(int p_side, double p_share) const { return neutral[p_side].x * (styled() ? Math::lerp(1.0, shown.width, level * p_share) : 1.0); }
 	static double landing_of(int p_side, int p_number) { return p_number - p_side * 0.5 + SWING; } // cycles
 	double share_of(double p_landing) const { return CLAMP(pace.share(p_landing + WalkPace::HALF_STAND), 0.0, 1.0); } // of the full speed, half way through its stand
+	Vector3 place(int p_side, int p_number) const; // of a step on flat ground, in the world: under the body half way through its stand
 	void settle_pace(double p_delta);
 	double styled_height(double p_phase) const; // m the hips are off those of the idle
 	Vector3 roll_offset(int p_side, const Vector3 &p_ball, double p_pitch, double p_heel) const; // of the ankle, from the foot flat on the same place: over the ball, or 1 over the heel
@@ -186,6 +189,7 @@ public:
 	std::optional<Vector3> source_contact(int p_side) const { return legs[p_side].contact_valid ? std::optional<Vector3>(legs[p_side].contact) : std::nullopt; }
 	const Vector3 &source_target(int p_side) const { return legs[p_side].contact; }
 	const WalkStepPlan &plan() const { return steps; }
+	double step_heading(const WalkStepPlan::Step &p_step) const { return pace.heading(landing_of(p_step.side, p_step.number) + WalkPace::HALF_STAND); } // radians
 	double stair_height(double p_z) const; // of the tread under a world z
 	double root_height(double p_z) const;
 	Vector3 safe_ankle(Vector3 p_target) const;

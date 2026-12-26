@@ -30,6 +30,7 @@
 #include "lab_ragdoll_native.h"
 #include "lab_rooms_native.h"
 #include "lab_square_compare_native.h"
+#include "lab_moves_native.h"
 #include "lab_walk_native.h"
 #include "lab_weapons_native.h"
 #include "lab_world_native.h"
@@ -163,6 +164,8 @@ void register_lab_classes() {
 	GDREGISTER_RUNTIME_CLASS(WalkLabModifier);
 	GDREGISTER_RUNTIME_CLASS(WalkStepMarks);
 	GDREGISTER_RUNTIME_CLASS(WalkLab);
+	GDREGISTER_RUNTIME_CLASS(MoveModifier);
+	GDREGISTER_RUNTIME_CLASS(MovesLab);
 	GDREGISTER_RUNTIME_CLASS(AlsLocomotionCheck);
 	GDREGISTER_RUNTIME_CLASS(AnimJointCheck);
 	GDREGISTER_RUNTIME_CLASS(ClipHeadSway);

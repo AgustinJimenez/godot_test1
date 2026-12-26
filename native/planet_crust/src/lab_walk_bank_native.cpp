@@ -54,9 +54,9 @@ template <typename T>
 T *find(Node *p_root, const char *p_name) {
 	return Object::cast_to<T>(p_root->find_child(p_name, true, false));
 }
+} // namespace
 
-// With the blend shapes that are on (the human's height, weight and muscle).
-PackedVector3Array shown_vertices(const MeshInstance3D *p_mesh, int p_surface, PackedVector3Array p_vertices) {
+PackedVector3Array walk_shown_vertices(const MeshInstance3D *p_mesh, int p_surface, PackedVector3Array p_vertices) {
 	const Ref<ArrayMesh> mesh = p_mesh->get_mesh();
 	if (mesh.is_null() || mesh->get_blend_shape_count() == 0) {
 		return p_vertices;
@@ -77,7 +77,6 @@ PackedVector3Array shown_vertices(const MeshInstance3D *p_mesh, int p_surface, P
 	}
 	return p_vertices;
 }
-} // namespace
 
 const char *walk_mode_name(int p_mode) {
 	return MODES[p_mode].name;
@@ -125,7 +124,7 @@ void WalkShoes::prepare(Node3D *p_character, const Skeleton3D *p_skeleton) {
 		}
 		for (int surface = 0; surface < mesh->get_mesh()->get_surface_count(); surface++) {
 			const Array arrays = mesh->get_mesh()->surface_get_arrays(surface);
-			const PackedVector3Array vertices = shown_vertices(mesh, surface, arrays[Mesh::ARRAY_VERTEX]);
+			const PackedVector3Array vertices = walk_shown_vertices(mesh, surface, arrays[Mesh::ARRAY_VERTEX]);
 			const PackedInt32Array bones = arrays[Mesh::ARRAY_BONES];
 			const PackedFloat32Array weights = arrays[Mesh::ARRAY_WEIGHTS];
 			if (vertices.is_empty() || bones.is_empty() || weights.is_empty()) {

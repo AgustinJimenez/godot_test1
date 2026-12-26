@@ -55,6 +55,7 @@ void WalkStepMarks::_process(double) {
 			Vector3 at = plan.at(i).target;
 			at.y = walk->stair_height(at.z) + 0.006;
 			marks[i]->set_global_position(at);
+			marks[i]->set_global_basis(Basis(Vector3(0, 1, 0), walk->step_heading(plan.at(i))));
 			const Ref<StandardMaterial3D> material = marks[i]->get_material_override();
 			material->set_albedo(sides[plan.at(i).side]);
 		}
@@ -114,6 +115,7 @@ void put_label(const Skeleton3D *p_rig, const char *p_text) {
 	label->set_name("ActorLabel");
 	label->set_text(p_text);
 	label->set_font_size(24);
+	label->set_billboard_mode(BaseMaterial3D::BILLBOARD_ENABLED); // (he turns)
 	label->set_position(Vector3(0.0, 2.15, 0.0));
 	parent->add_child(label);
 }

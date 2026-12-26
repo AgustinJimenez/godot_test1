@@ -7,6 +7,7 @@
 
 #include <godot_cpp/classes/animation.hpp>
 #include <godot_cpp/classes/animation_player.hpp>
+#include <godot_cpp/classes/mesh_instance3d.hpp>
 #include <godot_cpp/classes/node3d.hpp>
 #include <godot_cpp/classes/skeleton3d.hpp>
 
@@ -60,6 +61,7 @@ public:
 	std::array<double, 2> sample(const Skeleton3D *p_skeleton, const std::vector<Transform3D> &p_poses, const GroundHeight &p_ground = GroundHeight(), const Vector3 *p_ankles = nullptr);
 };
 
+PackedVector3Array walk_shown_vertices(const MeshInstance3D *p_mesh, int p_surface, PackedVector3Array p_vertices); // with the blend shapes that are on (the human's height, weight and muscle)
 std::vector<Transform3D> walk_global_poses(const Skeleton3D *p_skeleton);
 std::vector<Transform3D> walk_level_poses(const Skeleton3D *p_skeleton); // with both feet as flat as in the rest, the toes as they are
 

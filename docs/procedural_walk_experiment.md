@@ -116,7 +116,24 @@ old place; as he sets off the steps are short, and as he stops the last but one 
   stop*, *Weight shift first*, *Lean to start / stop*, *Breathing as he stands*.
 
 `--natural-check` asks him to stop at eight moments of a cycle, to set off again, and to change his mind on the way (`NATURAL_WALK_STOP`).
-Not on stairs (the course sends him on), not in the plain walk or the clips, and he does not turn yet. The idle he stands in is one still pose.
+Not on stairs (the course sends him on), not in the plain walk or the clips. The idle he stands in is one still pose.
+
+### Turning (2026-12-25)
+
+*Turn left* / *Turn right* (or A / D), as he walks or as he stands; asked again before he is done, it adds up. `WalkPace` has a heading over
+the cycles walked beside the speed, the body goes along the path of both, and a foot lands where the body will be half way through its
+stand **and points the way the body will**. The outside foot so steps further than the inside one, with no rule for it.
+
+- The head turns the moment he is asked, the chest takes a third of it, and the hips follow with the steps (up to 50 degrees away).
+- A foot on the ground keeps its place and its way as the body turns over it. In the air it goes round the turn: straight across, it
+  went through the other foot.
+- From a stand the foot on the side of the turn goes first. A sharp turn takes from his speed, and he leans into it.
+- Told otherwise half way, he is not where a foot was put down for: `turn_reach` lets the hips down as far as that leg needs.
+- Until he is first told to turn, everything is as it was, to the number. The stairs are only laid along the way he begins.
+- Sliders: *Turn*, *Turn in each step*, *Slower in a turn*, *Head leads the turn*, *Lean into a turn*.
+
+`--natural-check` turns him at six moments of a cycle, walking and on the spot, with a change of mind, a stop and a start on the way
+(`NATURAL_WALK_TURN`): no slide or twist of a foot on the ground, no crossing, and he ends the way he was asked to go.
 
 ## What exists now
 

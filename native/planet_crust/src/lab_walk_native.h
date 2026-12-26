@@ -165,7 +165,7 @@ class WalkLab : public Node3D {
 
 	int mode = WALK_ORIGINAL;
 	bool playing = true, moving = false, dragging = false, show_reference = false, show_joints = true;
-	double speed = USUAL_PACE, walking_speed = 0.0, frame = 0.0, laps = 0.0, travelled = 0.0, reference_lift = 0.0; // cycles/s, m/s, frames, cycles, m
+	double speed = USUAL_PACE, walking_speed = 0.0, frame = 0.0, laps = 0.0, travelled = 0.0, reference_lift = 0.0, turn_angle = 90.0; // cycles/s, m/s, frames, cycles, m, degrees
 	double yaw = Math_PI * 0.5, pitch = 0.12, distance = 3.7;
 
 	Camera3D *camera = nullptr;
@@ -174,7 +174,7 @@ class WalkLab : public Node3D {
 	Label *info = nullptr, *joint_label = nullptr, *metric_label = nullptr;
 	HSlider *frame_slider = nullptr, *speed_slider = nullptr, *walking_slider = nullptr;
 	CheckBox *moving_box = nullptr, *raw_box = nullptr;
-	Button *back_button = nullptr, *go_button = nullptr;
+	Button *back_button = nullptr, *go_button = nullptr, *turn_buttons[2] = {};
 	std::vector<Parameter> parameters;
 	Ref<ImmediateMesh> joint_lines;
 	Ref<StandardMaterial3D> side_paint[2];
@@ -218,6 +218,7 @@ class WalkLab : public Node3D {
 	void on_new_variation();
 	bool can_stop() const { return moving && mode == WALK_ORIGINAL && walk->style.on && !course; }
 	void on_stop_go();
+	void on_turn(int p_way); // 1 to the left, -1 to the right
 	void show_stop_go();
 	void on_reset_parameters();
 	void reset_walk() { set_moving(moving); }
@@ -244,6 +245,7 @@ class WalkLab : public Node3D {
 	LabValue<bool> natural_changes();
 	LabValue<bool> natural_scrub();
 	LabValue<bool> natural_stops();
+	LabValue<bool> natural_turns();
 	LabValue<WalkLegs> watch_legs(int p_from, int p_frames);
 	LabValue<bool> stair_check();
 	LabValue<bool> course_check();

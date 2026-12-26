@@ -6,6 +6,7 @@
 #include <godot_cpp/classes/animation_library.hpp>
 #include <godot_cpp/classes/button.hpp>
 #include <godot_cpp/classes/grid_container.hpp>
+#include <godot_cpp/classes/scroll_container.hpp>
 #include <godot_cpp/classes/h_box_container.hpp>
 #include <godot_cpp/classes/input_event_key.hpp>
 #include <godot_cpp/classes/input_event_mouse_button.hpp>
@@ -114,6 +115,8 @@ void WalkLab::_unhandled_input(const Ref<InputEvent> &p_event) {
 			on_play();
 		} else if (key->get_keycode() == KEY_S) {
 			on_stop_go();
+		} else if (key->get_keycode() == KEY_A || key->get_keycode() == KEY_D) {
+			on_turn(key->get_keycode() == KEY_A ? 1 : -1);
 		} else if (key->get_keycode() == KEY_LEFT || key->get_keycode() == KEY_RIGHT) {
 			step_frame(key->get_keycode() == KEY_LEFT ? -1 : 1);
 		}
@@ -339,7 +342,12 @@ void WalkLab::advance_moving(double p_delta) {
 	const double step = p_delta * speed_now(travelled);
 	travelled = plain_stair ? MIN(MAX_STAIR_CYCLES, travelled + step) : travelled + (can_stop() || !walk->pace.steady() ? walk->advance(travelled, step, p_delta) : step);
 	Vector3 at = character->get_global_position();
-	at.z -= (mode == WALK_ORIGINAL ? walk->pace.way(before, travelled) : travelled - before) * travel_per_cycle();
+	if (mode == WALK_ORIGINAL && walk->pace.was_turned()) {
+		at += character->get_global_basis().xform(walk->pace.path(before, travelled)) * travel_per_cycle();
+		character->set_rotation(Vector3(0.0, Math_PI + walk->pace.heading(travelled), 0.0));
+	} else {
+		at.z -= (mode == WALK_ORIGINAL ? walk->pace.way(before, travelled) : travelled - before) * travel_per_cycle();
+	}
 	double height = walk->root_height(at.z);
 	if (walk->on_stair || (course && course->is_climbing(at.z))) {
 		for (int side = 0; side < 2; side++) { // (no higher than the foot behind can reach)
@@ -367,6 +375,7 @@ void WalkLab::place_reference() {
 
 void WalkLab::follow_floor() {
 	Vector3 at = floor->get_position();
+	at.x = Math::round((double)character->get_global_position().x);
 	at.z = Math::round((double)character->get_global_position().z);
 	floor->set_position(at);
 }
@@ -376,6 +385,7 @@ void WalkLab::set_moving(bool p_moving) {
 	travelled = laps = 0.0;
 	const double z = course ? course->start_z + WalkCourse::APPROACH : walk->on_stair ? 1.4 : 0.0;
 	character->set_global_position(Vector3(0.0, walk->root_height(z), z));
+	character->set_rotation(Vector3(0.0, Math_PI, 0.0));
 	follow_floor();
 	reference_lift = 0.0;
 	place_reference();
@@ -390,7 +400,7 @@ void WalkLab::set_moving(bool p_moving) {
 }
 
 void WalkLab::spawn_course() {
-	if (!moving) {
+	if (!moving || walk->pace.was_turned()) { // (the stairs are along the way he begins)
 		set_moving(true);
 	}
 	walk->pace.wanted = true; // (he does not stop on a stair)
@@ -427,7 +437,7 @@ void WalkLab::update_camera() {
 }
 
 void WalkLab::update_info() {
-	const String where = moving ? String(vformat("moving %.1fm", Math::abs((double)character->get_global_position().z))) : String("in place");
+	const String where = moving ? String(vformat("moving %.1fm", Vector2(character->get_global_position().x, character->get_global_position().z).length())) : String("in place");
 	info->set_text(vformat("Procedural walk | %s | %s | frame %03d/%03d | %s", mode == WALK_ORIGINAL ? "original" : walk_mode_name(mode), where, (int)frame + 1, FRAMES, playing ? "Playing" : "Paused") +
 			raw.summary(reference_skeleton, skeleton, walk));
 	raw.label(reference_skeleton, skeleton);
@@ -501,6 +511,8 @@ void WalkLab::build_ui() {
 	HBoxContainer *route = memnew(HBoxContainer);
 	list->add_child(route);
 	go_button = add_button(route, "Stop", callable_mp(this, &WalkLab::on_stop_go));
+	turn_buttons[0] = add_button(route, "Turn left", callable_mp(this, &WalkLab::on_turn).bind(1));
+	turn_buttons[1] = add_button(route, "Turn right", callable_mp(this, &WalkLab::on_turn).bind(-1));
 	add_button(route, "Reset walk", callable_mp(this, &WalkLab::reset_walk));
 	add_button(route, "Spawn up + down stairs (3 m ahead)", callable_mp(this, &WalkLab::spawn_course));
 	speed_slider = add_parameter(list, "Pace (cycles / second)", 0.2, 2.0, &speed);
@@ -513,7 +525,7 @@ void WalkLab::build_ui() {
 	add_box(list, "Show leg joints (purple left / blue right)", true, callable_mp(this, &WalkLab::on_show_joints));
 	joint_label = add_label(list, String(), 52.0);
 	metric_label = add_label(list, String(), 52.0);
-	add_label(list, "Drag empty space: orbit   Wheel: zoom   Space: pause   S: stop / walk\nIn-place: scrub/step both ways   Moving: step forward/reset");
+	add_label(list, "Drag empty space: orbit   Wheel: zoom   Space: pause   S: stop / walk   A, D: turn\nIn-place: scrub/step both ways   Moving: step forward/reset");
 	build_style_ui(layer);
 	update_camera();
 	update_info();
@@ -522,13 +534,17 @@ void WalkLab::build_ui() {
 // What makes it look like a person: only of the walk that is made.
 void WalkLab::build_style_ui(CanvasLayer *p_layer) {
 	style_panel = memnew(PanelContainer);
-	style_panel->set_anchors_and_offsets_preset(Control::PRESET_TOP_RIGHT);
+	style_panel->set_anchors_and_offsets_preset(Control::PRESET_RIGHT_WIDE);
 	style_panel->set_h_grow_direction(Control::GROW_DIRECTION_BEGIN);
 	style_panel->set_offset(SIDE_TOP, 16.0);
 	style_panel->set_offset(SIDE_RIGHT, -16.0);
+	style_panel->set_offset(SIDE_BOTTOM, -16.0);
 	p_layer->add_child(style_panel);
+	ScrollContainer *scroll = memnew(ScrollContainer); // (more of them than fit a small window)
+	scroll->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
+	style_panel->add_child(scroll);
 	VBoxContainer *list = memnew(VBoxContainer);
-	style_panel->add_child(list);
+	scroll->add_child(list);
 	style_box = add_box(list, "Natural motion (off: the plain walk)", walk->style.on, callable_mp(this, &WalkLab::on_style));
 	GridContainer *grid = memnew(GridContainer);
 	grid->set_columns(2);
@@ -565,6 +581,11 @@ void WalkLab::build_style_ui(CanvasLayer *p_layer) {
 	add_parameter(grid, "Weight shift first (s)", 0.1, 0.8, &style.brace);
 	add_parameter(grid, "Lean to start / stop (deg)", 0.0, 12.0, &style.push_lean, 0.1);
 	add_parameter(grid, "Breathing as he stands (deg)", 0.0, 3.0, &style.breath, 0.1);
+	add_parameter(grid, "Turn (deg)", 15.0, 180.0, &turn_angle, 5.0);
+	add_parameter(grid, "Turn in each step (deg)", 15.0, 60.0, &style.turn_step, 1.0);
+	add_parameter(grid, "Slower in a turn", 0.0, 1.0, &style.turn_slow);
+	add_parameter(grid, "Head leads the turn", 0.0, 1.0, &style.turn_look);
+	add_parameter(grid, "Lean into a turn (deg)", 0.0, 10.0, &style.turn_lean, 0.1);
 	add_button(list, "Another variation", callable_mp(this, &WalkLab::on_new_variation));
 }
 
@@ -574,6 +595,7 @@ HSlider *WalkLab::add_parameter(Container *p_list, const String &p_title, double
 	slider->set_min(p_low);
 	slider->set_max(p_high);
 	slider->set_step(p_step);
+	slider->set_scrollable(false); // (the wheel is for the list)
 	slider->set_value(*p_value);
 	slider->set_custom_minimum_size(Vector2(190.0, 0.0));
 	slider->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
@@ -653,9 +675,20 @@ void WalkLab::on_stop_go() {
 	update_info();
 }
 
+// More of it before he is done adds up.
+void WalkLab::on_turn(int p_way) {
+	if (can_stop()) {
+		walk->pace.turn(p_way * Math::deg_to_rad(turn_angle));
+		playing = true;
+		update_info();
+	}
+}
+
 void WalkLab::show_stop_go() {
 	go_button->set_text(walk->pace.wanted ? "Stop" : "Walk");
 	go_button->set_disabled(!can_stop());
+	turn_buttons[0]->set_disabled(!can_stop());
+	turn_buttons[1]->set_disabled(!can_stop());
 }
 
 void WalkLab::on_play() {
